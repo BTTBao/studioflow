@@ -9,6 +9,7 @@ from app.db.base import Base
 from app.modules.identity import models as _identity_models  # noqa: F401
 from app.modules.rbac import models as _rbac_models  # noqa: F401
 from app.modules.rental import models as _rental_models  # noqa: F401
+from app.modules.tenancy import models as _tenancy_models  # noqa: F401
 
 config = context.config
 

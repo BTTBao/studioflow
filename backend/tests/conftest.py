@@ -46,6 +46,53 @@ def _find_free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _run_uvicorn_server(
+    settings: Settings,
+    *,
+    include_phase0_spike_router: bool,
+) -> Iterator[str]:
+    port = _find_free_port()
+    app = create_app(
+        settings=settings,
+        include_phase0_spike_router=include_phase0_spike_router,
+    )
+    config = uvicorn.Config(
+        app=app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        access_log=False,
+    )
+    server = uvicorn.Server(config)
+    server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + 15.0
+    ready = False
+    while time.monotonic() < deadline:
+        try:
+            response = httpx.get(f"{base_url}/health", timeout=1.0)
+            if response.status_code == 200:
+                ready = True
+                break
+        except httpx.HTTPError:
+            time.sleep(0.05)
+
+    if not ready:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+        raise RuntimeError("Failed to start local Uvicorn server for integration tests.")
+
+    try:
+        yield base_url
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10.0)
+
+
 @pytest.fixture(scope="session")
 def postgres_container() -> Iterator[PostgresContainer]:
     with PostgresContainer("postgres:16-alpine") as container:
@@ -85,43 +132,14 @@ def db_engine(test_settings: Settings) -> Iterator[Engine]:
 
 @pytest.fixture(scope="session")
 def live_server_url(test_settings: Settings) -> Iterator[str]:
-    port = _find_free_port()
-    app = create_app(settings=test_settings)
-    config = uvicorn.Config(
-        app=app,
-        host="127.0.0.1",
-        port=port,
-        log_level="warning",
-        access_log=False,
-    )
-    server = uvicorn.Server(config)
-    server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+    """Production app server (Phase 0 spike router is NOT mounted)."""
+    yield from _run_uvicorn_server(test_settings, include_phase0_spike_router=False)
 
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
 
-    base_url = f"http://127.0.0.1:{port}"
-    deadline = time.monotonic() + 15.0
-    ready = False
-    while time.monotonic() < deadline:
-        try:
-            response = httpx.get(f"{base_url}/health", timeout=1.0)
-            if response.status_code == 200:
-                ready = True
-                break
-        except httpx.HTTPError:
-            time.sleep(0.05)
-
-    if not ready:
-        server.should_exit = True
-        thread.join(timeout=5.0)
-        raise RuntimeError("Failed to start local Uvicorn server for integration tests.")
-
-    try:
-        yield base_url
-    finally:
-        server.should_exit = True
-        thread.join(timeout=10.0)
+@pytest.fixture(scope="session")
+def spike_server_url(test_settings: Settings) -> Iterator[str]:
+    """Test-only app server mounting the Phase 0 concurrency spike router."""
+    yield from _run_uvicorn_server(test_settings, include_phase0_spike_router=True)
 
 
 @pytest.fixture
@@ -129,7 +147,7 @@ def clean_db(db_engine: Engine) -> Iterator[None]:
     with db_engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE TABLE refresh_sessions, users, "
+                "TRUNCATE TABLE tenant_memberships, refresh_sessions, users, "
                 "asset_reservations, rental_assets, tenants RESTART IDENTITY;"
             )
         )
@@ -150,4 +168,13 @@ def http_client(
     clean_db: None,
 ) -> Iterator[httpx.Client]:
     with httpx.Client(base_url=live_server_url, timeout=15.0) as client:
+        yield client
+
+
+@pytest.fixture
+def spike_http_client(
+    spike_server_url: str,
+    clean_db: None,
+) -> Iterator[httpx.Client]:
+    with httpx.Client(base_url=spike_server_url, timeout=15.0) as client:
         yield client
