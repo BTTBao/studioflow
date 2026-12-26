@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from app.core.config import Settings
 from app.core.errors import register_exception_handlers
 from app.db.session import create_db_engine, create_session_factory
+from app.modules.identity.router import router as identity_router
 from app.modules.rental.router import router as rental_router
 
 
@@ -33,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = session_factory
 
     register_exception_handlers(app)
+    app.include_router(identity_router)
     app.include_router(rental_router)
 
     @app.get("/health", tags=["health"])
