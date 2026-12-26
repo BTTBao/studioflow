@@ -9,6 +9,7 @@ import pytest
 import uvicorn
 from alembic import command
 from alembic.config import Config
+from pydantic import SecretStr
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.postgres import PostgresContainer
@@ -20,6 +21,7 @@ from app.main import create_app
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ALEMBIC_INI_PATH = BACKEND_DIR / "alembic.ini"
 ALEMBIC_SCRIPTS_DIR = BACKEND_DIR / "alembic"
+TEST_JWT_SECRET = "studioflow-phase1-test-jwt-secret-key-at-least-32-bytes"
 
 
 def build_alembic_config(database_url: str) -> Config:
@@ -58,14 +60,23 @@ def migrated_database_url(postgres_container: PostgresContainer) -> str:
 
 
 @pytest.fixture(scope="session")
-def db_engine(migrated_database_url: str) -> Iterator[Engine]:
-    settings = Settings(
+def test_settings(migrated_database_url: str) -> Settings:
+    return Settings(
         DATABASE_URL=migrated_database_url,
         DB_POOL_SIZE=25,
         DB_MAX_OVERFLOW=10,
         DB_POOL_TIMEOUT=30,
+        JWT_SECRET_KEY=SecretStr(TEST_JWT_SECRET),
+        JWT_ISSUER="studioflow.test",
+        JWT_AUDIENCE="studioflow.test.clients",
+        ACCESS_TOKEN_TTL_SECONDS=300,
+        REFRESH_TOKEN_TTL_SECONDS=3600,
     )
-    engine = create_db_engine(settings)
+
+
+@pytest.fixture(scope="session")
+def db_engine(test_settings: Settings) -> Iterator[Engine]:
+    engine = create_db_engine(test_settings)
     try:
         yield engine
     finally:
@@ -73,15 +84,9 @@ def db_engine(migrated_database_url: str) -> Iterator[Engine]:
 
 
 @pytest.fixture(scope="session")
-def live_server_url(migrated_database_url: str) -> Iterator[str]:
+def live_server_url(test_settings: Settings) -> Iterator[str]:
     port = _find_free_port()
-    settings = Settings(
-        DATABASE_URL=migrated_database_url,
-        DB_POOL_SIZE=25,
-        DB_MAX_OVERFLOW=10,
-        DB_POOL_TIMEOUT=30,
-    )
-    app = create_app(settings=settings)
+    app = create_app(settings=test_settings)
     config = uvicorn.Config(
         app=app,
         host="127.0.0.1",
@@ -123,7 +128,10 @@ def live_server_url(migrated_database_url: str) -> Iterator[str]:
 def clean_db(db_engine: Engine) -> Iterator[None]:
     with db_engine.begin() as conn:
         conn.execute(
-            text("TRUNCATE TABLE asset_reservations, rental_assets, tenants RESTART IDENTITY;")
+            text(
+                "TRUNCATE TABLE refresh_sessions, users, "
+                "asset_reservations, rental_assets, tenants RESTART IDENTITY;"
+            )
         )
     yield
 
