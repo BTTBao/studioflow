@@ -1,0 +1,145 @@
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session, sessionmaker
+from testcontainers.community.postgres import PostgresContainer
+
+from app.core.config import Settings, normalize_postgres_url
+from app.db.session import create_db_engine, create_session_factory
+from app.main import create_app
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+ALEMBIC_INI_PATH = BACKEND_DIR / "alembic.ini"
+ALEMBIC_SCRIPTS_DIR = BACKEND_DIR / "alembic"
+
+
+def build_alembic_config(database_url: str) -> Config:
+    cfg = Config(str(ALEMBIC_INI_PATH))
+    cfg.set_main_option("script_location", str(ALEMBIC_SCRIPTS_DIR))
+    cfg.attributes["database_url"] = normalize_postgres_url(database_url)
+    return cfg
+
+
+def run_alembic_upgrade(database_url: str, revision: str = "head") -> None:
+    command.upgrade(build_alembic_config(database_url), revision)
+
+
+def run_alembic_downgrade(database_url: str, revision: str = "base") -> None:
+    command.downgrade(build_alembic_config(database_url), revision)
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        return int(sock.getsockname()[1])
+
+
+@pytest.fixture(scope="session")
+def postgres_container() -> Iterator[PostgresContainer]:
+    with PostgresContainer("postgres:16-alpine") as container:
+        yield container
+
+
+@pytest.fixture(scope="session")
+def migrated_database_url(postgres_container: PostgresContainer) -> str:
+    db_url = normalize_postgres_url(postgres_container.get_connection_url())
+    run_alembic_upgrade(db_url)
+    return db_url
+
+
+@pytest.fixture(scope="session")
+def db_engine(migrated_database_url: str) -> Iterator[Engine]:
+    settings = Settings(
+        DATABASE_URL=migrated_database_url,
+        DB_POOL_SIZE=25,
+        DB_MAX_OVERFLOW=10,
+        DB_POOL_TIMEOUT=30,
+    )
+    engine = create_db_engine(settings)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def live_server_url(migrated_database_url: str) -> Iterator[str]:
+    port = _find_free_port()
+    settings = Settings(
+        DATABASE_URL=migrated_database_url,
+        DB_POOL_SIZE=25,
+        DB_MAX_OVERFLOW=10,
+        DB_POOL_TIMEOUT=30,
+    )
+    app = create_app(settings=settings)
+    config = uvicorn.Config(
+        app=app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        access_log=False,
+    )
+    server = uvicorn.Server(config)
+    server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + 15.0
+    ready = False
+    while time.monotonic() < deadline:
+        try:
+            response = httpx.get(f"{base_url}/health", timeout=1.0)
+            if response.status_code == 200:
+                ready = True
+                break
+        except httpx.HTTPError:
+            time.sleep(0.05)
+
+    if not ready:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+        raise RuntimeError("Failed to start local Uvicorn server for integration tests.")
+
+    try:
+        yield base_url
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10.0)
+
+
+@pytest.fixture
+def clean_db(db_engine: Engine) -> Iterator[None]:
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("TRUNCATE TABLE asset_reservations, rental_assets, tenants RESTART IDENTITY;")
+        )
+    yield
+
+
+@pytest.fixture
+def db_session_factory(
+    db_engine: Engine,
+    clean_db: None,
+) -> sessionmaker[Session]:
+    return create_session_factory(db_engine)
+
+
+@pytest.fixture
+def http_client(
+    live_server_url: str,
+    clean_db: None,
+) -> Iterator[httpx.Client]:
+    with httpx.Client(base_url=live_server_url, timeout=15.0) as client:
+        yield client
