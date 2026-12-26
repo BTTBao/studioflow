@@ -68,6 +68,12 @@ class ReservationConflictError(AppError):
     message = "The requested time slot overlaps an existing active reservation."
 
 
+class AssetCodeConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ASSET_CODE_CONFLICT"
+    message = "A rental asset with this code already exists for this tenant."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

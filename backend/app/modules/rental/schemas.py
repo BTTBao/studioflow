@@ -6,12 +6,44 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 from app.modules.rental.models import ReservationStatus
 
 
-class CreateReservationRequest(BaseModel):
-    """Phase 0 spike request payload.
+class CreateAssetRequest(BaseModel):
+    """Create a rental asset scoped to the server-derived TenantContext."""
 
-    WARNING: tenantId is supplied directly for Phase 0 spike testing only.
-    This is NOT a production authentication or tenant-resolution design.
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    asset_code: str = Field(alias="assetCode", min_length=1, max_length=100)
+
+
+class AssetResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    id: UUID
+    tenant_id: UUID = Field(serialization_alias="tenantId")
+    asset_code: str = Field(serialization_alias="assetCode")
+
+
+class CreateTenantReservationRequest(BaseModel):
+    """Production reservation request.
+
+    tenantId is intentionally omitted and forbidden (extra='forbid'); tenant scope
+    is derived exclusively from the server-side authenticated TenantContext.
     """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    asset_id: UUID = Field(alias="assetId")
+    starts_at: AwareDatetime = Field(alias="startsAt")
+    ends_at: AwareDatetime = Field(alias="endsAt")
+
+    @model_validator(mode="after")
+    def validate_time_range(self) -> "CreateTenantReservationRequest":
+        if self.ends_at <= self.starts_at:
+            raise ValueError("endsAt must be strictly greater than startsAt")
+        return self
+
+
+class CreateReservationRequest(BaseModel):
+    """Phase 0 spike request payload (test-only router)."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
