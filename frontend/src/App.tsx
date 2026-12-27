@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { StudioFlowClient, type TenantContextInfo } from "./api/client";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { studioFlowClient, type TenantContextInfo } from "./api/client";
 import { AvailabilityCalendarPage } from "./pages/AvailabilityCalendarPage";
 import { BrandingSettingsPage } from "./pages/BrandingSettingsPage";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
@@ -44,7 +44,7 @@ function saveSelectedTenantId(tenantId: string | null): void {
 }
 
 function StudioFlowShell() {
-  const client = useMemo(() => new StudioFlowClient(), []);
+  const client = studioFlowClient;
   const { branding, setBranding, resetBranding } = useTenantBranding();
 
   const [tenantCtx, setTenantCtx] = useState<TenantContextInfo | null>(null);
@@ -79,23 +79,35 @@ function StudioFlowShell() {
 
   // Restore session after browser reload using HttpOnly refresh cookie + CSRF double-submit
   useEffect(() => {
-    if (!client.hasSessionCookieHint()) {
-      setHydrating(false);
-      return;
-    }
+    let active = true;
     const storedTenant = readSelectedTenantId();
     void client
-      .refreshSession()
-      .then(() => hydrateTenantAndBranding(storedTenant))
+      .bootstrapSession()
+      .then((ok) => {
+        if (!active) return;
+        if (!ok) {
+          saveSelectedTenantId(null);
+          setTenantCtx(null);
+          resetBranding();
+          return;
+        }
+        return hydrateTenantAndBranding(storedTenant);
+      })
       .catch(() => {
+        if (!active) return;
         saveSelectedTenantId(null);
         client.setSession(null);
         setTenantCtx(null);
         resetBranding();
       })
       .finally(() => {
-        setHydrating(false);
+        if (active) {
+          setHydrating(false);
+        }
       });
+    return () => {
+      active = false;
+    };
   }, [client, hydrateTenantAndBranding, resetBranding]);
 
   async function handleLogin(e: FormEvent) {

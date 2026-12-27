@@ -372,7 +372,12 @@ export class StudioFlowClient {
   private accessToken: string | null = null;
   private csrfToken: string | null = null;
   private tenantIdHeader: string | null = null;
-  private refreshInFlight: Promise<boolean> | null = null;
+  private refreshInFlight: Promise<{
+    accessToken: string;
+    expiresIn: number;
+    csrfToken?: string | null;
+  }> | null = null;
+  private bootstrapPromise: Promise<boolean> | null = null;
 
   constructor(baseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000") {
     this.baseUrl = baseUrl.replace(/\/$/, "");
@@ -383,6 +388,7 @@ export class StudioFlowClient {
     this.tenantIdHeader = tenantIdHeader;
     if (accessToken === null) {
       this.csrfToken = null;
+      this.bootstrapPromise = null;
     }
   }
 
@@ -446,21 +452,38 @@ export class StudioFlowClient {
   }
 
   private async tryRefreshAccessToken(): Promise<boolean> {
-    if (!this.refreshInFlight) {
-      this.refreshInFlight = this.refreshSession()
+    return this.refreshSession()
+      .then(() => true)
+      .catch(() => false);
+  }
+
+  /**
+   * Deduplicated startup session bootstrap safe under React StrictMode double-mount.
+   * Ensures a single HttpOnly refresh rotation runs per page load.
+   */
+  bootstrapSession(): Promise<boolean> {
+    if (this.accessToken) {
+      return Promise.resolve(true);
+    }
+    if (!this.hasSessionCookieHint()) {
+      return Promise.resolve(false);
+    }
+    if (!this.bootstrapPromise) {
+      this.bootstrapPromise = this.refreshSession()
         .then(() => true)
-        .catch(() => false)
-        .finally(() => {
-          this.refreshInFlight = null;
+        .catch(() => {
+          this.bootstrapPromise = null;
+          return false;
         });
     }
-    return this.refreshInFlight;
+    return this.bootstrapPromise;
   }
 
   async login(
     email: string,
     password: string,
   ): Promise<{ accessToken: string; expiresIn: number; csrfToken?: string | null }> {
+    this.bootstrapPromise = null;
     const result = await this.request<{
       accessToken: string;
       expiresIn: number;
@@ -479,31 +502,39 @@ export class StudioFlowClient {
     return result;
   }
 
-  async refreshSession(): Promise<{
+  refreshSession(): Promise<{
     accessToken: string;
     expiresIn: number;
     csrfToken?: string | null;
   }> {
-    const csrf = this.getCsrfToken();
-    const headers: Record<string, string> = { "X-Auth-Transport": "cookie" };
-    if (csrf) {
-      headers["X-CSRF-Token"] = csrf;
+    if (!this.refreshInFlight) {
+      const csrf = this.getCsrfToken();
+      const headers: Record<string, string> = { "X-Auth-Transport": "cookie" };
+      if (csrf) {
+        headers["X-CSRF-Token"] = csrf;
+      }
+      this.refreshInFlight = this.request<{
+        accessToken: string;
+        expiresIn: number;
+        csrfToken?: string | null;
+      }>(
+        "/api/v1/auth/refresh",
+        {
+          method: "POST",
+          headers,
+        },
+        false,
+      )
+        .then((result) => {
+          this.accessToken = result.accessToken;
+          this.csrfToken = result.csrfToken ?? readCookie("sf_csrf_token");
+          return result;
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
     }
-    const result = await this.request<{
-      accessToken: string;
-      expiresIn: number;
-      csrfToken?: string | null;
-    }>(
-      "/api/v1/auth/refresh",
-      {
-        method: "POST",
-        headers,
-      },
-      false,
-    );
-    this.accessToken = result.accessToken;
-    this.csrfToken = result.csrfToken ?? readCookie("sf_csrf_token");
-    return result;
+    return this.refreshInFlight;
   }
 
   async logout(): Promise<void> {
@@ -815,3 +846,5 @@ export class StudioFlowClient {
     return this.request(`/api/v1/rental/availability/calendar?${query.toString()}`);
   }
 }
+
+export const studioFlowClient = new StudioFlowClient();

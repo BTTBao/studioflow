@@ -295,4 +295,26 @@ def test_p4b_concurrent_owner_disables_preserve_last_owner_invariant(
         f2 = pool.submit(_disable_target, hdr2, m1_id)
         statuses = sorted([f1.result(), f2.result()])
 
-    assert statuses == [200, 409]
+    # First transaction disables the other owner (200) and revokes their sessions;
+    # the losing concurrent request is blocked either by last-owner lock (409)
+    # or immediately at auth/tenancy because its session/membership was revoked (401/403).
+    assert statuses[0] == 200
+    assert statuses[1] in (401, 403, 409)
+
+    with db_session_factory() as db:
+        from sqlalchemy import func
+
+        from app.modules.rbac.models import Role
+        from app.modules.tenancy.models import TenantMembership
+
+        owner_role = db.execute(select(Role).where(Role.code == RoleCode.OWNER.value)).scalar_one()
+        active_owners = int(
+            db.execute(
+                select(func.count(TenantMembership.id)).where(
+                    TenantMembership.tenant_id == tenant.id,
+                    TenantMembership.role_id == owner_role.id,
+                    TenantMembership.is_active.is_(True),
+                )
+            ).scalar_one()
+        )
+    assert active_owners == 1
