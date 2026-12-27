@@ -26,6 +26,7 @@ export function DraftOrdersPage({ client, permissions }: DraftOrdersPageProps) {
   const [priceSnapshot, setPriceSnapshot] = useState("");
 
   const canWriteOrders = permissions.includes("rental.order:write");
+  const canConfirmOrders = permissions.includes("rental.order:confirm");
   const selectedOrder = orders.find((o) => o.id === selectedOrderId) ?? orders[0] ?? null;
 
   const loadAll = useCallback(async () => {
@@ -96,6 +97,17 @@ export function DraftOrdersPage({ client, permissions }: DraftOrdersPageProps) {
     }
   }
 
+  async function handleConfirmOrder() {
+    if (!selectedOrder) return;
+    setError(null);
+    try {
+      await client.confirmOrder(selectedOrder.id, selectedOrder.version);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Order confirmation blocked by policy.");
+    }
+  }
+
   return (
     <section className="sf-grid">
       {error && <div className="sf-alert">{error}</div>}
@@ -162,9 +174,20 @@ export function DraftOrdersPage({ client, permissions }: DraftOrdersPageProps) {
 
       {selectedOrder && (
         <div className="sf-card">
-          <h3>
-            Order Detail: <code>{selectedOrder.orderCode}</code> (v{selectedOrder.version})
-          </h3>
+          <div className="sf-card-header">
+            <h3>
+              Order Detail: <code>{selectedOrder.orderCode}</code> (v{selectedOrder.version})
+            </h3>
+            {canConfirmOrders && selectedOrder.status === "draft" && (
+              <button
+                type="button"
+                data-testid="confirm-order-btn"
+                onClick={() => void handleConfirmOrder()}
+              >
+                Confirm Order
+              </button>
+            )}
+          </div>
           {canWriteOrders && selectedOrder.status === "draft" && (
             <form className="sf-inline-form" onSubmit={handleAddItem}>
               <select value={addAssetId} onChange={(e) => setAddAssetId(e.target.value)} required>

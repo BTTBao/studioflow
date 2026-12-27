@@ -118,6 +118,117 @@ export interface IncidentDTO {
   affectedReservationIds: string[];
 }
 
+export type AvailabilityState = "booked" | "custody_unavailable" | "cleaning" | "maintenance";
+
+export interface CalendarReservationItemDTO {
+  id: string;
+  orderItemId: string | null;
+  startsAt: string;
+  endsAt: string;
+  status: "active" | "released";
+  state: AvailabilityState;
+}
+
+export interface CalendarBlockItemDTO {
+  id: string;
+  sourceReservationId: string | null;
+  blockType: "cleaning" | "maintenance";
+  state: AvailabilityState;
+  status: "active" | "completed" | "cancelled";
+  startsAt: string;
+  endsAt: string;
+  notes: string | null;
+}
+
+export interface CalendarIncidentSummaryDTO {
+  id: string;
+  incidentType: "late_return" | "damage" | "lost_asset" | "maintenance_conflict";
+  severity: "low" | "medium" | "high" | "critical";
+  status: "open" | "resolved";
+  description: string;
+  reportedAt: string;
+  affectedReservationIds: string[];
+}
+
+export interface CustodyUnavailabilityDTO {
+  state: AvailabilityState;
+  custodyStatus: PhysicalAssetItem["custodyStatus"];
+  lifecycleStatus: PhysicalAssetItem["lifecycleStatus"];
+  conditionGrade: PhysicalAssetItem["conditionGrade"];
+  isOverdue: boolean;
+  knownEndAt: string | null;
+  reasons: string[];
+  openIncidentIds: string[];
+}
+
+export interface CalendarTimelineEntryDTO {
+  state: AvailabilityState;
+  sourceType: "reservation" | "custody" | "operational_block" | "incident";
+  sourceId: string;
+  startsAt: string;
+  endsAt: string | null;
+  isOpenEnded: boolean;
+  label: string;
+}
+
+export interface CalendarConflictDTO {
+  conflictType:
+    | "maintenance_overlap"
+    | "cleaning_overlap"
+    | "open_incident_impact"
+    | "custody_unavailable_overlap";
+  affectedReservationId: string;
+  sourceType: "reservation" | "custody" | "operational_block" | "incident";
+  sourceId: string;
+  severity: "low" | "medium" | "high" | "critical";
+  summary: string;
+}
+
+export interface AssetCalendarRowDTO {
+  assetId: string;
+  assetCode: string;
+  variantId: string | null;
+  sizeLabel: string | null;
+  conditionGrade: PhysicalAssetItem["conditionGrade"];
+  lifecycleStatus: PhysicalAssetItem["lifecycleStatus"];
+  custodyStatus: PhysicalAssetItem["custodyStatus"];
+  isPhysicallyAvailable: boolean;
+  activeStates: AvailabilityState[];
+  reservations: CalendarReservationItemDTO[];
+  blocks: CalendarBlockItemDTO[];
+  custodyUnavailability: CustodyUnavailabilityDTO | null;
+  openIncidents: CalendarIncidentSummaryDTO[];
+  timelineEntries: CalendarTimelineEntryDTO[];
+  conflicts: CalendarConflictDTO[];
+}
+
+export interface AvailabilityCalendarResponseDTO {
+  tenantId: string;
+  startsAt: string;
+  endsAt: string;
+  asOf: string;
+  informationalOnly: boolean;
+  total: number;
+  limit: number;
+  offset: number;
+  items: AssetCalendarRowDTO[];
+}
+
+export interface TenantBrandingDTO {
+  tenantId: string;
+  studioName: string;
+  logoUrl: string | null;
+  primaryColor: string;
+  accentColor: string;
+  surfaceColor: string;
+  primaryForegroundColor: string;
+  accentForegroundColor: string;
+  surfaceForegroundColor: string;
+  isDefault: boolean;
+  updatedByUserId: string | null;
+  updatedAt: string | null;
+}
+
 export class StudioFlowApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -178,8 +289,32 @@ export class StudioFlowClient {
     });
   }
 
+  logout(refreshToken: string): Promise<void> {
+    return this.request("/api/v1/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({ refreshToken }),
+    });
+  }
+
   getTenantContext(): Promise<TenantContextInfo> {
     return this.request("/api/v1/tenants/current");
+  }
+
+  getCurrentBranding(): Promise<TenantBrandingDTO> {
+    return this.request("/api/v1/tenants/current/branding");
+  }
+
+  updateCurrentBranding(payload: {
+    studioName?: string;
+    logoUrl?: string | null;
+    primaryColor?: string;
+    accentColor?: string;
+    surfaceColor?: string;
+  }): Promise<TenantBrandingDTO> {
+    return this.request("/api/v1/tenants/current/branding", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
   }
 
   listCustomers(limit = 50, offset = 0): Promise<PaginatedResponse<CustomerItem>> {
@@ -259,6 +394,13 @@ export class StudioFlowClient {
     );
   }
 
+  confirmOrder(orderId: string, expectedVersion: number): Promise<RentalOrderDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
   listOperationalBlocks(activeOnly = true): Promise<OperationalBlockDTO[]> {
     return this.request(`/api/v1/rental/operational-blocks?activeOnly=${activeOnly}`);
   }
@@ -298,5 +440,24 @@ export class StudioFlowClient {
       method: "POST",
       body: JSON.stringify({}),
     });
+  }
+
+  getAvailabilityCalendar(params: {
+    startsAt: string;
+    endsAt: string;
+    assetId?: string;
+    variantId?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<AvailabilityCalendarResponseDTO> {
+    const query = new URLSearchParams({
+      startsAt: params.startsAt,
+      endsAt: params.endsAt,
+    });
+    if (params.assetId) query.set("assetId", params.assetId);
+    if (params.variantId) query.set("variantId", params.variantId);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    return this.request(`/api/v1/rental/availability/calendar?${query.toString()}`);
   }
 }

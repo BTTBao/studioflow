@@ -11,6 +11,7 @@ class RoleCode(StrEnum):
 class PermissionCode(StrEnum):
     TENANT_MEMBER_READ = "tenant.member:read"
     TENANT_MEMBER_MANAGE = "tenant.member:manage"
+    TENANT_BRANDING_MANAGE = "tenant.branding:manage"
     RBAC_ROLE_READ = "rbac.role:read"
     RENTAL_CUSTOMER_READ = "rental.customer:read"
     RENTAL_CUSTOMER_WRITE = "rental.customer:write"
@@ -40,6 +41,9 @@ ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
 PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.TENANT_MEMBER_READ: "View tenant memberships and assigned roles.",
     PermissionCode.TENANT_MEMBER_MANAGE: "Create, update, or disable tenant memberships.",
+    PermissionCode.TENANT_BRANDING_MANAGE: (
+        "Manage studio branding name, trusted logo reference, and controlled color palette."
+    ),
     PermissionCode.RBAC_ROLE_READ: "View roles and capability permission mappings.",
     PermissionCode.RENTAL_CUSTOMER_READ: "View tenant-scoped customer records.",
     PermissionCode.RENTAL_CUSTOMER_WRITE: "Create or update tenant-scoped customer records.",
@@ -72,6 +76,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
         {
             PermissionCode.TENANT_MEMBER_READ,
             PermissionCode.TENANT_MEMBER_MANAGE,
+            PermissionCode.TENANT_BRANDING_MANAGE,
             PermissionCode.RBAC_ROLE_READ,
             PermissionCode.RENTAL_CUSTOMER_READ,
             PermissionCode.RENTAL_CUSTOMER_WRITE,
