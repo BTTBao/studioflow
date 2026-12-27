@@ -15,7 +15,14 @@ class SlidingWindowRateLimiter:
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
 
-    def check_and_consume(self, key: str, *, limit: int) -> None:
+    def check_and_consume(
+        self,
+        key: str,
+        *,
+        limit: int,
+        fail_closed: bool = True,
+    ) -> None:
+        _ = fail_closed
         now = time.monotonic()
         cutoff = now - self._window_seconds
         with self._lock:
