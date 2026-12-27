@@ -240,6 +240,39 @@ export interface ActiveSessionDTO {
   isCurrent: boolean;
 }
 
+export interface TenantMemberDTO {
+  membershipId: string;
+  tenantId: string;
+  userId: string;
+  email: string;
+  fullName: string;
+  role: "owner" | "manager" | "staff" | "cashier";
+  isActive: boolean;
+}
+
+export interface StaffInviteDTO {
+  id: string;
+  tenantId: string;
+  email: string;
+  fullName: string;
+  role: "owner" | "manager" | "staff" | "cashier";
+  status: "pending" | "accepted" | "revoked" | "expired";
+  expiresAt: string;
+  createdAt: string;
+  emailDeliveryStatus: string;
+}
+
+export interface MembershipAuditLogDTO {
+  id: string;
+  action: string;
+  fromRoleCode: string | null;
+  toRoleCode: string | null;
+  fromIsActive: boolean | null;
+  toIsActive: boolean | null;
+  reason: string | null;
+  createdAt: string;
+}
+
 export class StudioFlowApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -452,6 +485,72 @@ export class StudioFlowClient {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
+  }
+
+  listTenantMembers(): Promise<TenantMemberDTO[]> {
+    return this.request("/api/v1/tenants/current/members");
+  }
+
+  provisionTenantMember(payload: {
+    email: string;
+    fullName: string;
+    role: TenantMemberDTO["role"];
+    initialPassword?: string;
+  }): Promise<TenantMemberDTO> {
+    return this.request("/api/v1/tenants/current/members", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateMemberRole(
+    membershipId: string,
+    role: TenantMemberDTO["role"],
+    reason?: string,
+  ): Promise<TenantMemberDTO> {
+    return this.request(`/api/v1/tenants/current/members/${membershipId}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role, reason }),
+    });
+  }
+
+  disableMember(membershipId: string, reason?: string): Promise<TenantMemberDTO> {
+    return this.request(`/api/v1/tenants/current/members/${membershipId}/disable`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  reactivateMember(membershipId: string, reason?: string): Promise<TenantMemberDTO> {
+    return this.request(`/api/v1/tenants/current/members/${membershipId}/reactivate`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  listStaffInvites(): Promise<StaffInviteDTO[]> {
+    return this.request("/api/v1/tenants/current/members/invites");
+  }
+
+  createStaffInvite(payload: {
+    email: string;
+    fullName: string;
+    role: TenantMemberDTO["role"];
+  }): Promise<StaffInviteDTO & { inviteToken: string }> {
+    return this.request("/api/v1/tenants/current/members/invites", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  revokeStaffInvite(inviteId: string): Promise<void> {
+    return this.request(`/api/v1/tenants/current/members/invites/${inviteId}`, {
+      method: "DELETE",
+    });
+  }
+
+  listMembershipAuditLogs(): Promise<MembershipAuditLogDTO[]> {
+    return this.request("/api/v1/tenants/current/members/audit");
   }
 
   listCustomers(limit = 50, offset = 0): Promise<PaginatedResponse<CustomerItem>> {

@@ -6,9 +6,10 @@ import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
 import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
 import { DraftOrdersPage } from "./pages/DraftOrdersPage";
 import { SessionsPage } from "./pages/SessionsPage";
+import { StaffManagementPage } from "./pages/StaffManagementPage";
 import { TenantBrandingProvider, useTenantBranding } from "./theme/BrandingProvider";
 
-type ActiveTab = "catalog" | "orders" | "custody" | "calendar" | "branding" | "sessions";
+type ActiveTab = "catalog" | "orders" | "custody" | "calendar" | "staff" | "branding" | "sessions";
 
 const TENANT_PREF_KEY = "sf_active_tenant_id";
 
@@ -119,6 +120,7 @@ function StudioFlowShell() {
   }
 
   const canManageBranding = tenantCtx?.permissions.includes("tenant.branding:manage") ?? false;
+  const canReadStaff = tenantCtx?.permissions.includes("tenant.member:read") ?? false;
 
   return (
     <div className="sf-shell">
@@ -168,6 +170,15 @@ function StudioFlowShell() {
             >
               Availability Calendar
             </button>
+            {canReadStaff && (
+              <button
+                type="button"
+                className={activeTab === "staff" ? "active" : ""}
+                onClick={() => setActiveTab("staff")}
+              >
+                Staff
+              </button>
+            )}
             {canManageBranding && (
               <button
                 type="button"
@@ -242,6 +253,8 @@ function StudioFlowShell() {
           <CustodyIncidentsPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "calendar" ? (
           <AvailabilityCalendarPage client={client} permissions={tenantCtx.permissions} />
+        ) : activeTab === "staff" ? (
+          <StaffManagementPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "branding" ? (
           <BrandingSettingsPage client={client} permissions={tenantCtx.permissions} />
         ) : (
