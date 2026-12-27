@@ -130,6 +130,10 @@ class RentalOrderResponse(BaseModel):
     starts_at: datetime = Field(serialization_alias="startsAt")
     ends_at: datetime = Field(serialization_alias="endsAt")
     notes: str | None
+    policy_version_id: UUID | None = Field(default=None, serialization_alias="policyVersionId")
+    policy_snapshot_json: dict[str, object] | None = Field(
+        default=None, serialization_alias="policySnapshot"
+    )
     version: int
     created_by_user_id: UUID = Field(serialization_alias="createdByUserId")
     created_at: datetime = Field(serialization_alias="createdAt")

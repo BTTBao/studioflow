@@ -4,6 +4,7 @@ from enum import StrEnum
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -19,7 +20,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ExcludeConstraint
+from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -117,6 +118,55 @@ class IncidentSeverity(StrEnum):
     MEDIUM = "medium"
     HIGH = "high"
     CRITICAL = "critical"
+
+
+class RentalPolicyVersionStatus(StrEnum):
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    RETIRED = "retired"
+
+
+class RentalPricingMode(StrEnum):
+    PER_DAY = "per_day"
+    PER_SESSION = "per_session"
+    PER_HOUR = "per_hour"
+
+
+class DurationRoundingRule(StrEnum):
+    CEILING_24H_BLOCK = "ceiling_24h_block"
+    CALENDAR_DATE_SPAN = "calendar_date_span"
+    SESSION_BLOCK = "session_block"
+    CEILING_HOUR = "ceiling_hour"
+
+
+class ReservationDepositMode(StrEnum):
+    NONE = "none"
+    FIXED = "fixed"
+    PERCENTAGE = "percentage"
+
+
+class SecurityDepositMode(StrEnum):
+    NONE = "none"
+    FIXED = "fixed"
+    PERCENTAGE_ASSET_VALUE = "percentage_asset_value"
+
+
+class RentalPrepaymentMode(StrEnum):
+    NONE = "none"
+    FULL_AT_HANDOVER = "full_at_handover"
+    PERCENTAGE = "percentage"
+
+
+class CancellationHandlingMode(StrEnum):
+    MANUAL_REVIEW = "manual_review"
+
+
+class LateReturnHandlingMode(StrEnum):
+    MANUAL_DECISION = "manual_decision"
+
+
+class DamageHandlingMode(StrEnum):
+    MANUAL_INSPECTION_CHARGE = "manual_inspection_charge"
 
 
 class Tenant(Base):
@@ -258,6 +308,12 @@ class RentalOrder(Base):
             name="fk_rental_orders_tenant_customer",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "policy_version_id"],
+            ["rental_policy_versions.tenant_id", "rental_policy_versions.id"],
+            name="fk_rental_orders_tenant_policy_version",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint("ends_at > starts_at", name="valid_range"),
         CheckConstraint(
             "status IN ('draft', 'confirmed', 'checked_out', "
@@ -285,6 +341,8 @@ class RentalOrder(Base):
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    policy_version_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    policy_snapshot_json: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     version: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
@@ -606,3 +664,231 @@ class RentalIncidentAffectedReservation(Base):
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
     incident_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
     reservation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+
+
+class RentalPolicy(Base):
+    """Tenant-scoped rental policy container owning immutable published versions."""
+
+    __tablename__ = "rental_policies"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_rental_policies_tenant_id_id"),
+        UniqueConstraint("tenant_id", "code", name="uq_rental_policies_tenant_code"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    code: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="default",
+        server_default=text("'default'"),
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class RentalPolicyVersion(Base):
+    """Versioned tenant rental policy; published versions are strictly immutable."""
+
+    __tablename__ = "rental_policy_versions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_rental_policy_versions_tenant_id_id"),
+        UniqueConstraint(
+            "tenant_id",
+            "policy_id",
+            "version_number",
+            name="uq_rental_policy_versions_number",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "policy_id"],
+            ["rental_policies.tenant_id", "rental_policies.id"],
+            name="fk_rental_policy_versions_tenant_policy",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("version_number >= 1", name="positive_version_number"),
+        CheckConstraint("status IN ('draft', 'published', 'retired')", name="status"),
+        CheckConstraint(
+            "pricing_mode IN ('per_day', 'per_session', 'per_hour')",
+            name="pricing_mode",
+        ),
+        CheckConstraint(
+            "duration_rounding_rule IN ('ceiling_24h_block', 'calendar_date_span', "
+            "'session_block', 'ceiling_hour')",
+            name="duration_rounding_rule",
+        ),
+        CheckConstraint(
+            "session_duration_hours >= 1 AND session_duration_hours <= 24",
+            name="session_duration_hours",
+        ),
+        CheckConstraint(
+            "reservation_deposit_mode IN ('none', 'fixed', 'percentage')",
+            name="reservation_deposit_mode",
+        ),
+        CheckConstraint(
+            "reservation_deposit_fixed_vnd IS NULL OR reservation_deposit_fixed_vnd >= 0",
+            name="reservation_deposit_fixed_non_neg",
+        ),
+        CheckConstraint(
+            "reservation_deposit_percent IS NULL OR "
+            "(reservation_deposit_percent >= 0 AND reservation_deposit_percent <= 100)",
+            name="reservation_deposit_percent_range",
+        ),
+        CheckConstraint(
+            "security_deposit_mode IN ('none', 'fixed', 'percentage_asset_value')",
+            name="security_deposit_mode",
+        ),
+        CheckConstraint(
+            "security_deposit_fixed_vnd IS NULL OR security_deposit_fixed_vnd >= 0",
+            name="security_deposit_fixed_non_neg",
+        ),
+        CheckConstraint(
+            "security_deposit_percent IS NULL OR "
+            "(security_deposit_percent >= 0 AND security_deposit_percent <= 100)",
+            name="security_deposit_percent_range",
+        ),
+        CheckConstraint(
+            "rental_prepayment_mode IN ('none', 'full_at_handover', 'percentage')",
+            name="rental_prepayment_mode",
+        ),
+        CheckConstraint(
+            "rental_prepayment_percent IS NULL OR "
+            "(rental_prepayment_percent >= 0 AND rental_prepayment_percent <= 100)",
+            name="rental_prepayment_percent_range",
+        ),
+        CheckConstraint(
+            "cancellation_handling_mode IN ('manual_review')",
+            name="cancellation_handling_mode",
+        ),
+        CheckConstraint(
+            "late_return_handling_mode IN ('manual_decision')",
+            name="late_return_handling_mode",
+        ),
+        CheckConstraint(
+            "late_return_grace_minutes >= 0 AND late_return_grace_minutes <= 1440",
+            name="late_return_grace_minutes",
+        ),
+        CheckConstraint(
+            "damage_handling_mode IN ('manual_inspection_charge')",
+            name="damage_handling_mode",
+        ),
+        Index(
+            "uq_rental_policy_versions_one_published_per_tenant",
+            "tenant_id",
+            unique=True,
+            postgresql_where=text("status = 'published'"),
+        ),
+        Index("ix_rental_policy_versions_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    policy_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=RentalPolicyVersionStatus.DRAFT.value,
+        server_default=text("'draft'"),
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+
+    # A. Rental pricing & explicit duration rounding
+    pricing_mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    duration_rounding_rule: Mapped[str] = mapped_column(String(30), nullable=False)
+    session_duration_hours: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=4, server_default=text("4")
+    )
+    studio_timezone: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="Asia/Ho_Chi_Minh",
+        server_default=text("'Asia/Ho_Chi_Minh'"),
+    )
+
+    # B. Reservation deposit (đặt cọc giữ lịch)
+    reservation_deposit_mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    reservation_deposit_fixed_vnd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reservation_deposit_percent: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2), nullable=True
+    )
+
+    # C. Refundable security deposit (ký cược / thế chân) — separate from rental revenue
+    security_deposit_mode: Mapped[str] = mapped_column(String(30), nullable=False)
+    security_deposit_fixed_vnd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    security_deposit_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+
+    # D. Rental prepayment (tiền thuê trả trước) — separate from reservation & security deposits
+    rental_prepayment_mode: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=RentalPrepaymentMode.FULL_AT_HANDOVER.value,
+        server_default=text("'full_at_handover'"),
+    )
+    rental_prepayment_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+
+    # E. Cancellation / Late return / Damage (MVP manual-only guardrails)
+    cancellation_handling_mode: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=CancellationHandlingMode.MANUAL_REVIEW.value,
+        server_default=text("'manual_review'"),
+    )
+    cancellation_policy_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    late_return_handling_mode: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=LateReturnHandlingMode.MANUAL_DECISION.value,
+        server_default=text("'manual_decision'"),
+    )
+    late_return_grace_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, server_default=text("30")
+    )
+    late_return_policy_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    damage_handling_mode: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+        default=DamageHandlingMode.MANUAL_INSPECTION_CHARGE.value,
+        server_default=text("'manual_inspection_charge'"),
+    )
+    damage_policy_summary: Mapped[str] = mapped_column(Text, nullable=False)
+
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    published_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
