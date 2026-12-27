@@ -56,6 +56,7 @@ from app.modules.studio_services.production_service import (
     list_production_jobs,
     record_production_delivery,
     reopen_production_job,
+    scan_operational_reminders,
     transition_production_status,
     update_production_job,
     update_production_task,
@@ -602,6 +603,26 @@ def patch_production_task(
     db: Annotated[Session, Depends(get_db)],
 ) -> PhotoProductionTaskResponse:
     return update_production_task(db, ctx, job_id=job_id, task_id=task_id, payload=payload)
+
+
+@router.post(
+    "/notifications/scan-reminders",
+    status_code=status.HTTP_200_OK,
+)
+def post_scan_operational_reminders(
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.NOTIFICATION_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    expiring_within_hours: Annotated[int, Query(alias="expiringWithinHours", ge=1, le=168)] = 48,
+) -> dict[str, int]:
+    """Scan expiring album grants and overdue rental returns to enqueue operational reminders."""
+    return scan_operational_reminders(
+        db,
+        ctx,
+        expiring_within_hours=expiring_within_hours,
+    )
 
 
 portal_delivery_router = APIRouter(prefix="/api/v1/portal", tags=["photo-portal"])

@@ -15,6 +15,8 @@ from app.db.session import create_db_engine, create_session_factory
 from app.modules.catalog.router import router as catalog_router
 from app.modules.finance.router import router as finance_router
 from app.modules.identity.router import router as identity_router
+from app.modules.notifications.adapters import NotificationAdapterRegistry
+from app.modules.notifications.router import router as notifications_router
 from app.modules.photo_delivery.portal_router import router as photo_portal_router
 from app.modules.photo_delivery.router import router as photo_delivery_router
 from app.modules.photo_delivery.storage import create_photo_storage
@@ -34,7 +36,36 @@ from app.modules.studio_services.router import (
 )
 from app.modules.tenancy.router import router as tenancy_router
 
-EXPECTED_ALEMBIC_HEAD = "20261227_0022"
+EXPECTED_ALEMBIC_HEAD = "20261227_0023"
+
+
+def _probe_notification_outbox(app: FastAPI) -> dict[str, int | bool]:
+    try:
+        with app.state.engine.connect() as conn:
+            conn.execute(text("SET LOCAL statement_timeout = 2000"))
+            pending = int(
+                conn.execute(
+                    text(
+                        "SELECT COUNT(*) FROM notification_outbox_events "
+                        "WHERE status IN ('pending', 'failed_retryable')"
+                    )
+                ).scalar_one()
+            )
+            dead_letter = int(
+                conn.execute(
+                    text(
+                        "SELECT COUNT(*) FROM notification_outbox_events "
+                        "WHERE status = 'dead_letter'"
+                    )
+                ).scalar_one()
+            )
+            return {
+                "ok": True,
+                "pendingBacklog": pending,
+                "deadLetterCount": dead_letter,
+            }
+    except Exception:
+        return {"ok": False, "pendingBacklog": -1, "deadLetterCount": -1}
 
 
 def _probe_postgres_and_migrations(app: FastAPI) -> tuple[bool, bool, str | None]:
@@ -93,6 +124,7 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.photo_storage = create_photo_storage(resolved_settings)
+    app.state.notification_adapters = NotificationAdapterRegistry()
     app.state.redis_coordination = redis_coord
     app.state.portal_rate_limiter = rate_limiter
     app.state.zip_export_limiter = zip_limiter
@@ -132,6 +164,7 @@ def create_app(
     app.include_router(scheduling_router)
     app.include_router(studio_services_router)
     app.include_router(portal_delivery_router)
+    app.include_router(notifications_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 
@@ -155,6 +188,12 @@ def create_app(
         else:
             redis_ok, redis_detail = (False, "redis_disabled_local_mode")
 
+        notif_status = (
+            _probe_notification_outbox(request.app)
+            if (pg_ok and mig_ok)
+            else {"ok": False, "pendingBacklog": -1, "deadLetterCount": -1}
+        )
+
         is_ready = pg_ok and mig_ok and storage_ok and (redis_ok if redis_required else True)
         payload = {
             "status": "ready" if is_ready else "not_ready",
@@ -177,6 +216,12 @@ def create_app(
                     "enabled": redis_required,
                     "ok": redis_ok,
                     "detail": redis_detail,
+                },
+                "notifications": {
+                    "required": False,
+                    "ok": bool(notif_status["ok"]),
+                    "pendingBacklog": notif_status["pendingBacklog"],
+                    "deadLetterCount": notif_status["deadLetterCount"],
                 },
             },
             "optionalCloudServices": {
