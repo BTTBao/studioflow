@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 
@@ -41,7 +41,7 @@ class SchedulingAnalyticsResponse(AnalyticsBaseSchema):
     studio_sessions_by_status: dict[str, int]
     distinct_service_bookings_count: int
     distinct_service_bookings_by_status: dict[str, int]
-    upcoming_confirmed_next_7d: int
+    upcoming_confirmed_next_7d: int = Field(serialization_alias="upcomingConfirmedNext7d")
     unavailability_conflict_count: int
     resources: list[ResourceUtilizationRow]
 

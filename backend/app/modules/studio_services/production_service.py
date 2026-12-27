@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -34,6 +35,7 @@ from app.modules.rental.models import (
     AssetReservation,
     RentalAsset,
     ReservationStatus,
+    Tenant,
 )
 from app.modules.scheduling.models import StudioBooking, StudioBookingStatus
 from app.modules.studio_services.models import (
@@ -905,13 +907,20 @@ def get_portal_album_delivery_status(
     )
 
 
-def scan_operational_reminders(
+_VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def _fmt_vn_dt(dt: datetime) -> str:
+    return dt.astimezone(_VN_TZ).strftime("%d/%m/%Y %H:%M (+07:00)")
+
+
+def scan_operational_reminders_for_tenant(
     db: Session,
-    ctx: TenantContext,
     *,
+    tenant_id: UUID,
     expiring_within_hours: int = 48,
 ) -> dict[str, int]:
-    """Enqueue idempotent operational reminders for expiring album links & overdue rentals.
+    """Enqueue idempotent operational reminders for one tenant (expiring links & overdue rentals).
 
     Strictly operational reminders only: never stores raw tokens and never assesses late fees.
     """
@@ -927,7 +936,7 @@ def scan_operational_reminders(
                 & (PhotoAlbum.id == PhotoAlbumAccessToken.album_id),
             )
             .where(
-                PhotoAlbumAccessToken.tenant_id == ctx.tenant_id,
+                PhotoAlbumAccessToken.tenant_id == tenant_id,
                 PhotoAlbumAccessToken.revoked_at.is_(None),
                 PhotoAlbumAccessToken.expires_at > now,
                 PhotoAlbumAccessToken.expires_at <= expiry_horizon,
@@ -940,36 +949,36 @@ def scan_operational_reminders(
     for grant, album_title in expiring_grants:
         inserted = enqueue_notification_event(
             db,
-            tenant_id=ctx.tenant_id,
+            tenant_id=tenant_id,
             event_type=NotificationEventType.PHOTO_ALBUM_ACCESS_EXPIRING,
             dedupe_key=f"album_grant:{grant.id}:expiring",
             source_entity_type="photo_album_access_token",
             source_entity_id=grant.id,
             payload={
                 "albumTitle": album_title,
-                "expiresAt": grant.expires_at.isoformat(),
+                "expiresAt": _fmt_vn_dt(grant.expires_at),
             },
             recipient_label=grant.label or "Customer",
         )
         if inserted:
             enqueued_expiring += 1
 
-    # Overdue rental returns: asset physically with_customer past its confirmed reservation end
+    # Overdue rental returns: asset physically with_customer past its active reservation end
     overdue_assets = list(
         db.scalars(
             select(RentalAsset).where(
-                RentalAsset.tenant_id == ctx.tenant_id,
+                RentalAsset.tenant_id == tenant_id,
                 RentalAsset.custody_status == AssetCustodyStatus.WITH_CUSTOMER.value,
             )
         ).all()
     )
     enqueued_overdue = 0
-    today_tag = now.date().isoformat()
+    today_tag = now.astimezone(_VN_TZ).date().isoformat()
     for asset in overdue_assets:
         latest_res = db.scalar(
             select(AssetReservation)
             .where(
-                AssetReservation.tenant_id == ctx.tenant_id,
+                AssetReservation.tenant_id == tenant_id,
                 AssetReservation.asset_id == asset.id,
                 AssetReservation.status == ReservationStatus.ACTIVE.value,
                 AssetReservation.ends_at < now,
@@ -980,14 +989,14 @@ def scan_operational_reminders(
         if latest_res is not None:
             inserted = enqueue_notification_event(
                 db,
-                tenant_id=ctx.tenant_id,
+                tenant_id=tenant_id,
                 event_type=NotificationEventType.RENTAL_RETURN_OVERDUE,
                 dedupe_key=f"rental_overdue:{asset.id}:{latest_res.id}:{today_tag}",
                 source_entity_type="rental_asset",
                 source_entity_id=asset.id,
                 payload={
                     "assetCode": asset.asset_code,
-                    "endsAt": latest_res.ends_at.isoformat(),
+                    "endsAt": _fmt_vn_dt(latest_res.ends_at),
                 },
                 recipient_label="Studio Operations",
             )
@@ -998,4 +1007,41 @@ def scan_operational_reminders(
     return {
         "enqueuedExpiringAlbumLinks": enqueued_expiring,
         "enqueuedOverdueRentals": enqueued_overdue,
+    }
+
+
+def scan_operational_reminders(
+    db: Session,
+    ctx: TenantContext,
+    *,
+    expiring_within_hours: int = 48,
+) -> dict[str, int]:
+    return scan_operational_reminders_for_tenant(
+        db,
+        tenant_id=ctx.tenant_id,
+        expiring_within_hours=expiring_within_hours,
+    )
+
+
+def scan_all_tenants_operational_reminders(
+    db: Session,
+    *,
+    expiring_within_hours: int = 48,
+) -> dict[str, int]:
+    """Periodic worker hook scanning every tenant safely in isolated tenant-scoped queries."""
+    tenant_ids = list(db.scalars(select(Tenant.id)).all())
+    total_expiring = 0
+    total_overdue = 0
+    for tid in tenant_ids:
+        res = scan_operational_reminders_for_tenant(
+            db,
+            tenant_id=tid,
+            expiring_within_hours=expiring_within_hours,
+        )
+        total_expiring += res["enqueuedExpiringAlbumLinks"]
+        total_overdue += res["enqueuedOverdueRentals"]
+    return {
+        "tenantsScanned": len(tenant_ids),
+        "enqueuedExpiringAlbumLinks": total_expiring,
+        "enqueuedOverdueRentals": total_overdue,
     }

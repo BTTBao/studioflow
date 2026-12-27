@@ -58,6 +58,29 @@ services:
     networks:
       - studioflow_internal
 
+  worker:
+    image: ${STUDIOFLOW_API_IMAGE:-studioflow-api:staging}
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment:
+      APP_ENV: staging
+      DATABASE_URL: ${STAGING_DATABASE_URL:-postgresql+psycopg://studioflow:REPLACE_ME@postgres:5432/studioflow_staging}
+      JWT_SECRET_KEY: ${STAGING_JWT_SECRET_KEY:-REPLACE_WITH_32_BYTE_SECRET_MANAGER_VALUE}
+      REDIS_ENABLED: "true"
+      REDIS_URL: ${STAGING_REDIS_URL:-rediss://default:REPLACE_ME@redis:6379/0}
+      REDIS_TLS_ENABLED: ${STAGING_REDIS_TLS_ENABLED:-true}
+      REDIS_KEY_PREFIX: studioflow_staging
+      NOTIFICATION_WORKER_POLL_INTERVAL_SECONDS: "${NOTIFICATION_WORKER_POLL_INTERVAL_SECONDS:-5}"
+      NOTIFICATION_REMINDER_SCAN_INTERVAL_SECONDS: "${NOTIFICATION_REMINDER_SCAN_INTERVAL_SECONDS:-300}"
+      NOTIFICATION_WORKER_BATCH_SIZE: "${NOTIFICATION_WORKER_BATCH_SIZE:-20}"
+      NOTIFICATION_WORKER_LEASE_SECONDS: "${NOTIFICATION_WORKER_LEASE_SECONDS:-30}"
+      # Financial & confirmation safety gates MUST remain closed
+      RENTAL_CONFIRMATION_POLICY_APPROVED: "false"
+      RENTAL_SANDBOX_CONFIRMATION_ENABLED: "false"
+      FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED: "false"
+    networks:
+      - studioflow_internal
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped

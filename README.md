@@ -1,75 +1,99 @@
-# StudioFlow — DressRent-First Modular Platform
+# StudioFlow — Multi-Tenant Studio Operations & DressRent Platform
 
-> **Current Status:** Phase 0 PASS, Batch P1 (Foundation) ready for PR, Batch P2 (DressRent Core Domain — Non-Financial + Vertical-Slice React UI) implemented on `integration/p2-rental-core`.
-> Financial policies (deposits, cancellations, late fees, damage charges), online payments, Photo Delivery, Mobile App, and custom white-label domains remain intentionally out of scope.
+> **Current Baseline:** Batches P0–P11 merged into `develop` (Alembic head `20261227_0023`); Batch P12 pilot usability, workflow UI completeness, Vietnamese localization, and standalone notification worker daemon.
+> **Safety Gates (Always Off by Default):** `RENTAL_CONFIRMATION_POLICY_APPROVED=false`, `RENTAL_SANDBOX_CONFIRMATION_ENABLED=false`, `FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED=false`. Real external customer messaging (SMTP/SMS/Zalo) and external payment gateways remain disabled until formally approved.
 
-## Technology Stack & Dependency Baseline
+## Platform Capabilities
 
-- **Backend:** Python `3.13`, FastAPI, Pydantic v2, SQLAlchemy 2.x synchronous (`>=2.0.36,<2.2.0`; locked at `2.1.10`), psycopg 3, Alembic, PostgreSQL 16+ (`btree_gist`)
-- **Security:** `argon2-cffi` (Argon2id), `pyjwt` (HS256 signed JWT), SHA-256 hashed opaque refresh tokens
-- **Frontend:** React 19, TypeScript 5.8, Vite 6 (single shared multi-tenant app with controlled CSS-variable Tenant Branding layer)
-- **QA & Tooling:** `uv`, `ruff`, `pyright`, `import-linter`, `pytest`, `httpx`, `testcontainers` (real PostgreSQL — never SQLite), Docker Compose
+1. **Identity, Session Security & Multi-Tenant RBAC (`P1`, `P4`):** Argon2id passwords, short-lived JWT access tokens, HttpOnly refresh cookie rotation + reuse family revocation, CSRF double-submit protection, server-side `TenantContext`, 4 canonical roles (`owner`, `manager`, `staff`, `cashier`), controlled staff provisioning & one-time invite onboarding (`/accept-invite`), controlled Tenant Branding.
+2. **DressRent Inventory, Custody & Operational Availability (`P0`, `P2`–`P5`):** Products, variants, physical assets, PostgreSQL GiST exclusion constraints, draft orders with optimistic concurrency, immutable quotes & terms acceptance, whole-order handover & partial return engine, custody/cleaning/maintenance separation, incident impact tracking, read-only availability calendar.
+3. **Append-Only Double-Entry Financial Ledger (`P6`–`P7`):** PostgreSQL constraint-trigger enforced balanced journal entries, explicit separation of rental charge / reservation deposit / prepayment / security deposit / damage / late charge / refund / reversal (real-money settlement remains policy-gated).
+4. **Private Photo Delivery & Mobile Customer Portal (`P7`–`P8`):** Local & S3/R2-compatible private storage adapter, image validation + EXIF stripping, hashed `#grant=` customer access links, HttpOnly portal sessions, per-grant photo favorites, bounded ZIP download, Redis distributed rate limiting & ZIP lease coordination.
+5. **Studio Booking, Service Packages & Photo Production (`P9`–`P10`):** Multi-resource scheduling with PostgreSQL GiST exclusion constraints, immutable versioned Service Packages, multi-session Service Bookings with atomic rescheduling, Photo Production job/task workflow with delivery readiness gates.
+6. **Transactional Outbox Notifications & Operations Analytics (`P11`–`P12`):** PostgreSQL outbox + standalone `python -m app.worker` polling/reminder daemon (`FOR UPDATE SKIP LOCKED`, leases, exponential backoff, dead-letter), read-only tenant-scoped Operations Dashboard (utilization, production workload, overdue rental health, attention items), Vietnamese (`vi`) default UI with `en` toggle.
 
-## Architecture Overview
+## Technology Stack
 
-Layered modular monolith enforced by `import-linter` (6/6 contracts):
+- **Backend:** Python `3.13`, FastAPI, Pydantic v2, SQLAlchemy 2.x synchronous (`>=2.0.36,<2.2.0`; locked at `2.1.10`), PostgreSQL 16 (`btree_gist`), psycopg 3, Alembic (`0001`–`0023`), Redis 7.
+- **Frontend:** React 19, TypeScript 5.8, Vite 6 (single multi-tenant SPA + standalone Customer Portal & Staff Invite Acceptance).
+- **QA & Architecture Enforcement:** `uv`, `ruff`, `pyright`, `import-linter` (**12/12** layered contracts), `pytest`, `testcontainers`, Playwright E2E, GitHub Actions CI.
 
-```text
-app.main
-  └── app.modules.rental   (inventory assets, reservations, draft orders, custody, blocks, incidents)
-        └── app.modules.catalog  (customers, product categories, rental products, product variants)
-              └── app.modules.tenancy  (tenant_memberships, TenantContext, capability dependencies)
-                    └── app.modules.rbac     (roles, permissions, default-deny capability policies)
-                          └── app.modules.identity (users, Argon2id, JWT, refresh token rotation)
-                                └── app.db   (SQLAlchemy 2.x sync engine & per-request Session)
-                                      └── app.core (config, security primitives, sanitized errors)
+## Local Pilot Quick Start
+
+### 1. Start PostgreSQL 16 & Redis 7
+```powershell
+docker compose up -d postgres redis
 ```
 
-- **Governance:** [AGENTS.md](AGENTS.md) | [BRANCHING_AND_CI.md](BRANCHING_AND_CI.md)
-- **ADRs:**
-  - [ADR-001: Authentication and Refresh Token Strategy](docs/adr/ADR-001-authentication-and-refresh-token-strategy.md)
-  - [ADR-002: Capability-Based Authorization](docs/adr/ADR-002-capability-based-authorization.md)
-  - [ADR-003: Tenant Isolation Approach](docs/adr/ADR-003-tenant-isolation-approach.md)
-  - [ADR-004: Custody, Cleaning Buffer, and Incident Separation](docs/adr/ADR-004-custody-cleaning-buffer-and-incident-separation.md)
-  - [ADR-005: Draft Order Confirmation Policy Gate](docs/adr/ADR-005-draft-order-confirmation-policy-gate.md)
-- **PR Descriptions & Reports:**
-  - [Phase 0 Report](docs/phase-0/technical-closure-report.md)
-  - [Batch P1 Closure Report](docs/phase-1/batch-p1-closure-report.md) | [P1 PR Description](docs/phase-1/pr-p1-foundation.md)
-  - [Batch P2 Closure Report](docs/phase-2/batch-p2-closure-report.md) | [P2 PR Description](docs/phase-2/pr-p2-rental-core.md)
-
-## Migrations (`0001` – `0007`)
-
-| Revision | Scope |
-| --- | --- |
-| `20261226_0001` | `btree_gist`, `tenants`, `rental_assets`, `asset_reservations`, GiST no-overlap exclusion constraint |
-| `20261226_0002` | `users`, `refresh_sessions` (Argon2id + SHA-256 refresh rotation/family revocation) |
-| `20261226_0003` | `roles`, `permissions`, `role_permissions` + canonical 4-role seed |
-| `20261226_0004` | `tenant_memberships` (server-side tenant isolation) |
-| `20261227_0005` | `customers`, `product_categories`, `rental_products`, `product_variants`, extended `rental_assets` + P2-A permissions |
-| `20261227_0006` | `rental_orders` (optimistic `version`, no `pending_hold`), `rental_order_items`, order-item reservation link + P2-B permissions |
-| `20261227_0007` | `asset_custody_events`, `asset_operational_blocks` (canonical cleaning GiST exclusion), `rental_incidents`, `rental_incident_affected_reservations` + P2-C permissions |
-
-## Quick Start & Verification
-
-### Backend
-```bash
+### 2. Migrate & Seed Synthetic Pilot Studio (Development/Test Only)
+```powershell
 cd backend
 uv sync --python 3.13
-uv run ruff check .
-uv run pyright
-uv run lint-imports
-uv run pytest -v   # requires Docker Engine running for real PostgreSQL 16 Testcontainers
+$env:APP_ENV = "development"
+$env:DATABASE_URL = "postgresql+psycopg://studioflow:studioflow_dev@127.0.0.1:5432/studioflow_dev"
+$env:JWT_SECRET_KEY = "studioflow-local-dev-jwt-secret-key-at-least-32-bytes"
+uv run alembic upgrade head
+uv run python scripts/seed_pilot_demo.py
 ```
 
-### Frontend (React + TypeScript)
-```bash
+### 3. Run Backend API, Notification Worker & Frontend
+```powershell
+# Terminal 1 — FastAPI API
+cd backend
+$env:REDIS_ENABLED = "true"
+$env:REDIS_URL = "redis://127.0.0.1:6379/0"
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+
+# Terminal 2 — Standalone Notification Outbox & Reminder Worker
+cd backend
+$env:REDIS_ENABLED = "true"
+$env:REDIS_URL = "redis://127.0.0.1:6379/0"
+uv run python -m app.worker
+
+# Terminal 3 — React Frontend (http://localhost:5173)
 cd frontend
-npm install
-npm run build      # tsc --noEmit && vite build
-npm run dev        # http://localhost:5173
+npm ci
+npm run dev
 ```
 
-### Docker Compose Validation
-```bash
-docker compose config --quiet
+Or validate the full Docker Compose stack (including `api` + `worker` services):
+```powershell
+docker compose --profile full config -q
+docker compose -f deploy/staging/docker-compose.staging.yml config -q
 ```
+
+### 4. Production / Staging Tenant Provisioning CLI (Non-Demo)
+```powershell
+cd backend
+# Invite-first (recommended — outputs one-time /accept-invite#token=... link once)
+uv run python scripts/provision_tenant.py `
+  --tenant-name "Atelier Saigon" `
+  --owner-email "owner@atelier.vn" `
+  --owner-name "Nguyen Lan Anh" `
+  --mode invite
+```
+
+## Verification Commands
+
+```powershell
+# Backend static checks & full integration suite (requires Docker for PostgreSQL/Redis Testcontainers)
+cd backend
+uv run ruff check app tests scripts alembic
+uv run pyright app tests scripts/seed_pilot_demo.py scripts/provision_tenant.py
+uv run lint-imports
+uv run pytest -v
+
+# Frontend typecheck, build & Playwright E2E
+cd frontend
+npm run typecheck
+npm run build
+npm run test:e2e
+```
+
+## Governance & Key Documentation
+
+- [AGENTS.md](AGENTS.md) | [BRANCHING_AND_CI.md](BRANCHING_AND_CI.md)
+- [ADR-015: Notifications & Analytics](docs/adr/ADR-015-transactional-outbox-notifications-and-analytics.md)
+- [Pilot Setup & Demo Seed Guide](docs/phase-11/pilot-setup-and-demo-seed-guide.md)
+- [Studio Owner & Staff Workflow Guide](docs/phase-11/studio-owner-and-staff-workflow-guide.md)
+- [Staging Smoke & Acceptance Criteria](docs/phase-11/staging-smoke-and-acceptance-criteria.md)

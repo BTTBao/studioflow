@@ -93,6 +93,21 @@ export function CustodyIncidentsPage({ client, permissions }: CustodyIncidentsPa
     }
   }
 
+  const assetCodeById = new Map(assets.map((a) => [a.id, a.assetCode]));
+
+  function formatLocalTime(iso: string): string {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso;
+    return dt.toLocaleString("vi-VN", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
   return (
     <section className="sf-grid">
       {error && <div className="sf-alert">{error}</div>}
@@ -139,8 +154,9 @@ export function CustodyIncidentsPage({ client, permissions }: CustodyIncidentsPa
         <ul className="sf-list">
           {blocks.map((b) => (
             <li key={b.id}>
-              <span className="sf-badge">{b.blockType}</span> Asset{" "}
-              <code>{b.assetId.slice(0, 8)}</code> ({b.startsAt} → {b.endsAt})
+              <span className="sf-badge">{b.blockType}</span>{" "}
+              <code>{assetCodeById.get(b.assetId) ?? b.assetId.slice(0, 8)}</code> (
+              {formatLocalTime(b.startsAt)} → {formatLocalTime(b.endsAt)})
             </li>
           ))}
           {blocks.length === 0 && <li className="sf-muted">No active operational blocks.</li>}
@@ -182,6 +198,7 @@ export function CustodyIncidentsPage({ client, permissions }: CustodyIncidentsPa
           <table className="sf-table">
             <thead>
               <tr>
+                <th>Asset Code</th>
                 <th>Type</th>
                 <th>Status</th>
                 <th>Impacted Future Bookings</th>
@@ -192,6 +209,7 @@ export function CustodyIncidentsPage({ client, permissions }: CustodyIncidentsPa
             <tbody>
               {incidents.map((inc) => (
                 <tr key={inc.id}>
+                  <td><code>{assetCodeById.get(inc.assetId) ?? inc.assetId.slice(0, 8)}</code></td>
                   <td><code>{inc.incidentType}</code></td>
                   <td>
                     <span className={inc.status === "open" ? "sf-badge sf-badge-danger" : "sf-badge"}>
@@ -211,7 +229,7 @@ export function CustodyIncidentsPage({ client, permissions }: CustodyIncidentsPa
               ))}
               {incidents.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="sf-muted">No incidents recorded.</td>
+                  <td colSpan={6} className="sf-muted">No incidents recorded.</td>
                 </tr>
               )}
             </tbody>
