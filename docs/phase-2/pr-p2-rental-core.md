@@ -1,8 +1,8 @@
 # PR: Batch P2 — DressRent Core Domain (Non-Financial Foundation) + Vertical-Slice React UI
 
 - **Source Branch:** `integration/p2-rental-core`
-- **Target Branch:** `develop` *(explicitly stacked on `integration/p1-foundation` because P1 has not yet merged into `develop`)*
-- **Status:** Ready for review (not pushed / PR not opened yet — awaiting explicit authorization)
+- **Target Branch:** `develop` *(reconciled with merged PR #1 `45131b6` and hygiene commit `67ade76`)*
+- **Status:** Ready for hosted CI & merge review
 
 ## Summary
 
@@ -13,6 +13,7 @@ Delivers the non-financial DressRent operational core across three sequential fe
 1. **`feature/p2-catalog-inventory`** (`a2edaeb`, merged `aac16df`): Customers, product categories, rental products, product variants, extended physical asset lifecycle/custody metadata (`Product != Physical Asset`), paginated tenant-scoped APIs, historical asset delete protection (`409 ASSET_IN_USE`), migration `20261227_0005`, and initial React + TypeScript Vite app with Tenant Branding CSS theme layer and Catalog/Assets UI slice.
 2. **`feature/p2-rental-orders`** (`afd2e71`, merged `69566ec`): Draft rental orders & items (including `cancelled` item status and explicit price snapshot fields without unapproved pricing calculations), optimistic concurrency control (`version` -> `409 STALE_VERSION`), explicit confirmation policy gate (`409 CONFIRMATION_POLICY_NOT_APPROVED`), separate atomic technical reservation service, migration `20261227_0006`, and Draft Orders UI slice.
 3. **`feature/p2-asset-custody-blocks`** (merged into `integration/p2-rental-core`): Separate physical custody ledger (`asset_custody_events`), canonical operational cleaning/maintenance blocks (`asset_operational_blocks` with partial GiST non-overlap for active cleaning blocks), operational incidents (`late_return`, `damage`, `lost_asset`, `maintenance_conflict`) with affected future reservation tracking, `POST /api/v1/rental-incidents/{id}/resolve`, conflict query endpoint, migration `20261227_0007`, and Custody & Incidents UI slice.
+4. **Repository Hygiene & Parallel CI (`chore/repository-hygiene` `67ade76` + CI extension):** Hardened monorepo `.gitignore`, added `.dockerignore` and `.env.example` (with `RENTAL_CONFIRMATION_POLICY_APPROVED=false`), and extended `.github/workflows/phase0-ci.yml` with a concurrent `frontend-verify` job (`npm ci`, `tsc --noEmit`, `vite build`).
 
 ## Migration Changes
 
