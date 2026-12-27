@@ -1718,6 +1718,26 @@ export class StudioFlowClient {
       { method: "POST" },
     );
   }
+
+  // Batch P11-B: Studio Operations Analytics
+  getOperationsAnalyticsOverview(options?: {
+    startDate?: string;
+    endDate?: string;
+    timezone?: string;
+    workingHoursPerDay?: number;
+    resourceType?: string;
+  }): Promise<OperationsOverviewDTO> {
+    const params = new URLSearchParams();
+    if (options?.startDate) params.set("startDate", options.startDate);
+    if (options?.endDate) params.set("endDate", options.endDate);
+    if (options?.timezone) params.set("timezone", options.timezone);
+    if (options?.workingHoursPerDay) {
+      params.set("workingHoursPerDay", String(options.workingHoursPerDay));
+    }
+    if (options?.resourceType) params.set("resourceType", options.resourceType);
+    const qs = params.toString();
+    return this.request(`/api/v1/analytics/overview${qs ? `?${qs}` : ""}`);
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -2363,6 +2383,102 @@ export interface ProcessOutboxResultDTO {
   processed: number;
   retried: number;
   deadLettered: number;
+}
+
+export interface AnalyticsWindowMetaDTO {
+  startDate: string;
+  endDate: string;
+  timezone: string;
+  windowStartUtc: string;
+  windowEndUtc: string;
+  workingHoursPerDay: number;
+  utilizationFormula: string;
+  financialDisclaimer: string;
+}
+
+export interface ResourceUtilizationRowDTO {
+  resourceId: string;
+  resourceCode: string;
+  resourceName: string;
+  resourceType: string;
+  isActive: boolean;
+  confirmedSessionCount: number;
+  bookedMinutes: number;
+  availableDenominatorMinutes: number;
+  utilizationRate: number;
+  activeUnavailabilityCount: number;
+  affectedBookingConflictCount: number;
+}
+
+export interface SchedulingAnalyticsDTO {
+  meta: AnalyticsWindowMetaDTO;
+  studioSessionsByStatus: Record<string, number>;
+  distinctServiceBookingsCount: number;
+  distinctServiceBookingsByStatus: Record<string, number>;
+  upcomingConfirmedNext7d: number;
+  unavailabilityConflictCount: number;
+  resources: ResourceUtilizationRowDTO[];
+}
+
+export interface StaffWorkloadRowDTO {
+  staffUserId: string | null;
+  staffName: string;
+  activeJobsCount: number;
+  deliveredJobsCount: number;
+}
+
+export interface ProductionAnalyticsDTO {
+  meta: AnalyticsWindowMetaDTO;
+  jobsByStatus: Record<string, number>;
+  activeJobsCount: number;
+  waitingForDeliveryCount: number;
+  deliveredInWindowCount: number;
+  averageTurnaroundHours: number | null;
+  turnaroundSampleSize: number;
+  albumsByStatus: Record<string, number>;
+  activeAccessGrantsCount: number;
+  portalDownloadsInWindow: number;
+  customerFavoritesTotal: number;
+  staffWorkload: StaffWorkloadRowDTO[];
+}
+
+export interface RentalHealthAnalyticsDTO {
+  meta: AnalyticsWindowMetaDTO;
+  assetsByCustodyStatus: Record<string, number>;
+  assetsByLifecycleStatus: Record<string, number>;
+  ordersByStatus: Record<string, number>;
+  overdueReturnsCount: number;
+  openBlockingIncidentsCount: number;
+  affectedFutureReservationsCount: number;
+  activeCleaningBlocksCount: number;
+  activeMaintenanceBlocksCount: number;
+}
+
+export interface NotificationHealthAnalyticsDTO {
+  meta: AnalyticsWindowMetaDTO;
+  outboxByStatus: Record<string, number>;
+  deliveriesByStatus: Record<string, number>;
+  deliveriesByChannel: Record<string, number>;
+  unreadInAppCount: number;
+  deadLetterCount: number;
+}
+
+export interface AttentionItemDTO {
+  category: string;
+  severity: string;
+  title: string;
+  detail: string;
+  targetTab: string;
+  entityId: string;
+}
+
+export interface OperationsOverviewDTO {
+  meta: AnalyticsWindowMetaDTO;
+  scheduling: SchedulingAnalyticsDTO;
+  production: ProductionAnalyticsDTO;
+  rentalHealth: RentalHealthAnalyticsDTO;
+  notificationHealth: NotificationHealthAnalyticsDTO;
+  attentionItemsPreview: AttentionItemDTO[];
 }
 
 export const studioFlowClient = new StudioFlowClient();

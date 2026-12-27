@@ -12,6 +12,7 @@ from app.core.coordination import build_coordination_components
 from app.core.errors import register_exception_handlers
 from app.core.observability import StructuredLoggingMiddleware, StudioFlowMetricsRegistry
 from app.db.session import create_db_engine, create_session_factory
+from app.modules.analytics.router import router as analytics_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.finance.router import router as finance_router
 from app.modules.identity.router import router as identity_router
@@ -165,6 +166,7 @@ def create_app(
     app.include_router(studio_services_router)
     app.include_router(portal_delivery_router)
     app.include_router(notifications_router)
+    app.include_router(analytics_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 
