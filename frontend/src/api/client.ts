@@ -1363,6 +1363,281 @@ export class StudioFlowClient {
     if (options.resourceId) params.set("resourceId", options.resourceId);
     return this.request(`/api/v1/studio/availability?${params.toString()}`);
   }
+
+  // Batch P10-A: Studio Service Packages
+  listServicePackages(options?: {
+    status?: ServicePackageStatus;
+    category?: ServicePackageCategory;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<ServicePackageDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    if (options?.category) params.set("category", options.category);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/studio/packages?${params.toString()}`);
+  }
+
+  createServicePackage(payload: {
+    code: string;
+    name: string;
+    category: ServicePackageCategory;
+    description?: string | null;
+    customerDescription?: string | null;
+    plannedDurationMinutes: number;
+    requiredSessionsCount?: number;
+    includedEditedPhotosCount: number;
+    includedDeliveredPhotosCount: number;
+    includesMakeup?: boolean;
+    includesCostumeRental?: boolean;
+    costumeAllowanceCount?: number;
+    referencePriceVnd: number;
+    notes?: string | null;
+    items: ServicePackageItemInputDTO[];
+  }): Promise<ServicePackageDTO> {
+    return this.request("/api/v1/studio/packages", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  createNextPackageDraft(packageId: string): Promise<ServicePackageVersionDTO> {
+    return this.request(`/api/v1/studio/packages/${packageId}/drafts`, {
+      method: "POST",
+    });
+  }
+
+  updateServicePackageDraft(
+    packageId: string,
+    versionId: string,
+    payload: {
+      expectedVersion: number;
+      name?: string;
+      description?: string | null;
+      customerDescription?: string | null;
+      plannedDurationMinutes?: number;
+      includedEditedPhotosCount?: number;
+      includedDeliveredPhotosCount?: number;
+      includesMakeup?: boolean;
+      includesCostumeRental?: boolean;
+      costumeAllowanceCount?: number;
+      referencePriceVnd?: number;
+      items?: ServicePackageItemInputDTO[];
+    },
+  ): Promise<ServicePackageDTO> {
+    return this.request(`/api/v1/studio/packages/${packageId}/versions/${versionId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  publishServicePackageVersion(
+    packageId: string,
+    versionId: string,
+  ): Promise<ServicePackageDTO> {
+    return this.request(`/api/v1/studio/packages/${packageId}/versions/${versionId}/publish`, {
+      method: "POST",
+    });
+  }
+
+  archiveServicePackage(packageId: string): Promise<ServicePackageDTO> {
+    return this.request(`/api/v1/studio/packages/${packageId}/archive`, {
+      method: "POST",
+    });
+  }
+
+  previewServicePackage(
+    packageId: string,
+    versionId?: string,
+  ): Promise<ServicePackagePreviewDTO> {
+    const qs = versionId ? `?versionId=${versionId}` : "";
+    return this.request(`/api/v1/studio/packages/${packageId}/preview${qs}`);
+  }
+
+  // Batch P10-B: Studio Service Bookings
+  listServiceBookings(options?: {
+    status?: ServiceBookingStatus;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<ServiceBookingDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/studio/service-bookings?${params.toString()}`);
+  }
+
+  createServiceBooking(
+    payload: {
+      bookingCode: string;
+      customerId: string;
+      packageVersionId: string;
+      linkedRentalOrderId?: string | null;
+      notes?: string | null;
+      sessions: Array<{
+        startsAt: string;
+        endsAt: string;
+        studioTimezone?: string;
+        notes?: string | null;
+        assignments: Array<{ resourceId: string; roleLabel?: string | null }>;
+      }>;
+    },
+    idempotencyKey?: string,
+  ): Promise<ServiceBookingDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request("/api/v1/studio/service-bookings", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  confirmServiceBooking(
+    serviceBookingId: string,
+    expectedVersion: number,
+    idempotencyKey?: string,
+  ): Promise<ServiceBookingDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/studio/service-bookings/${serviceBookingId}/confirm`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  rescheduleServiceBookingSession(
+    serviceBookingId: string,
+    payload: {
+      expectedVersion: number;
+      sessionLinkId: string;
+      reason: string;
+      newStartsAt: string;
+      newEndsAt: string;
+      studioTimezone?: string;
+      assignments: Array<{ resourceId: string; roleLabel?: string | null }>;
+    },
+    idempotencyKey?: string,
+  ): Promise<ServiceBookingDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/studio/service-bookings/${serviceBookingId}/reschedule`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  cancelServiceBooking(
+    serviceBookingId: string,
+    expectedVersion: number,
+    reason: string,
+  ): Promise<ServiceBookingDTO> {
+    return this.request(`/api/v1/studio/service-bookings/${serviceBookingId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, reason }),
+    });
+  }
+
+  completeServiceBookingSession(
+    serviceBookingId: string,
+    studioBookingId: string,
+    expectedVersion: number,
+  ): Promise<ServiceBookingDTO> {
+    return this.request(
+      `/api/v1/studio/service-bookings/${serviceBookingId}/sessions/${studioBookingId}/complete`,
+      {
+        method: "POST",
+        body: JSON.stringify({ expectedVersion }),
+      },
+    );
+  }
+
+  // Batch P10-C: Photo Production Workflow
+  listProductionJobs(options?: {
+    status?: PhotoProductionStatus;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<PhotoProductionJobDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/studio/production-jobs?${params.toString()}`);
+  }
+
+  createProductionJob(payload: {
+    serviceBookingId: string;
+    assignedStaffUserId?: string | null;
+    notes?: string | null;
+  }): Promise<PhotoProductionJobDTO> {
+    return this.request("/api/v1/studio/production-jobs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateProductionJob(
+    jobId: string,
+    payload: {
+      expectedVersion: number;
+      assignedStaffUserId?: string | null;
+      editedPhotosCompletedCount?: number;
+      notes?: string | null;
+    },
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  linkProductionAlbum(
+    jobId: string,
+    expectedVersion: number,
+    photoAlbumId: string,
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/link-album`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, photoAlbumId }),
+    });
+  }
+
+  transitionProductionStatus(
+    jobId: string,
+    expectedVersion: number,
+    targetStatus: PhotoProductionStatus,
+    notes?: string | null,
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/transition`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, targetStatus, notes: notes || null }),
+    });
+  }
+
+  reopenProductionJob(
+    jobId: string,
+    expectedVersion: number,
+    reason: string,
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/reopen`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, reason }),
+    });
+  }
+
+  recordProductionDelivery(
+    jobId: string,
+    expectedVersion: number,
+    deliveryNotes?: string | null,
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/deliver`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, deliveryNotes: deliveryNotes || null }),
+    });
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -1706,6 +1981,244 @@ export interface StudioAvailabilityCalendarDTO {
   endsAt: string;
   defaultTimezone: string;
   resources: StudioResourceAvailabilityDTO[];
+}
+
+export type ServicePackageStatus = "draft" | "active" | "archived";
+export type ServicePackageCategory =
+  | "wedding_studio"
+  | "bridal_portrait"
+  | "pre_wedding"
+  | "family"
+  | "editorial"
+  | "lookbook"
+  | "commercial"
+  | "other";
+export type ServicePackageItemType =
+  | "resource_requirement"
+  | "deliverable"
+  | "makeup_service"
+  | "costume_component"
+  | "addon";
+
+export interface ServicePackageItemInputDTO {
+  itemType: ServicePackageItemType;
+  resourceType?: StudioResourceType | null;
+  rentalVariantId?: string | null;
+  label: string;
+  quantity?: number;
+  isRequired?: boolean;
+  notes?: string | null;
+}
+
+export interface ServicePackageItemDTO {
+  id: string;
+  itemType: ServicePackageItemType;
+  resourceType: StudioResourceType | null;
+  rentalVariantId: string | null;
+  label: string;
+  quantity: number;
+  isRequired: boolean;
+  notes: string | null;
+}
+
+export interface ServicePackageVersionDTO {
+  id: string;
+  tenantId: string;
+  packageId: string;
+  versionNumber: number;
+  status: "draft" | "published" | "superseded" | "archived";
+  nameSnapshot: string;
+  categorySnapshot: ServicePackageCategory;
+  description: string | null;
+  customerDescription: string | null;
+  plannedDurationMinutes: number;
+  requiredSessionsCount: number;
+  includedEditedPhotosCount: number;
+  includedDeliveredPhotosCount: number;
+  includesMakeup: boolean;
+  includesCostumeRental: boolean;
+  costumeAllowanceCount: number;
+  referencePriceVnd: number;
+  currency: string;
+  notes: string | null;
+  publishedByUserId: string | null;
+  publishedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+  items: ServicePackageItemDTO[];
+}
+
+export interface ServicePackageDTO {
+  id: string;
+  tenantId: string;
+  code: string;
+  name: string;
+  category: ServicePackageCategory;
+  description: string | null;
+  customerDescription: string | null;
+  status: ServicePackageStatus;
+  activeVersionId: string | null;
+  version: number;
+  createdByUserId: string;
+  updatedByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+  versions: ServicePackageVersionDTO[];
+}
+
+export interface ServicePackagePreviewDTO {
+  packageId: string;
+  packageCode: string;
+  versionId: string;
+  versionNumber: number;
+  versionStatus: "draft" | "published" | "superseded" | "archived";
+  name: string;
+  category: ServicePackageCategory;
+  customerDescription: string | null;
+  plannedDurationMinutes: number;
+  requiredSessionsCount: number;
+  includedEditedPhotosCount: number;
+  includedDeliveredPhotosCount: number;
+  includesMakeup: boolean;
+  includesCostumeRental: boolean;
+  costumeAllowanceCount: number;
+  referencePriceVnd: number;
+  currency: string;
+  priceDisclaimer: string;
+  costumeReservationNotice: string;
+  requiredResourceTypes: string[];
+  items: ServicePackageItemDTO[];
+}
+
+export type ServiceBookingStatus =
+  | "draft"
+  | "confirmed"
+  | "in_production"
+  | "completed"
+  | "cancelled";
+
+export interface LinkedRentalStatusDTO {
+  rentalOrderId: string | null;
+  rentalOrderCode: string | null;
+  rentalOrderStatus: string | null;
+  includesCostumeInPackage: boolean;
+  costumeSecured: boolean;
+  notice: string;
+}
+
+export interface ServiceBookingSessionDTO {
+  id: string;
+  sessionSequence: number;
+  isCurrent: boolean;
+  rescheduledFromSessionId: string | null;
+  studioBooking: StudioBookingDTO;
+}
+
+export interface ServiceBookingDTO {
+  id: string;
+  tenantId: string;
+  bookingCode: string;
+  customerId: string;
+  customerName: string;
+  packageId: string;
+  packageVersionId: string;
+  packageSnapshot: {
+    packageCode?: string;
+    packageName?: string;
+    versionNumber?: number;
+    includedEditedPhotosCount?: number;
+    includedDeliveredPhotosCount?: number;
+    referencePriceVnd?: number;
+    currency?: string;
+    includesCostumeRental?: boolean;
+  };
+  status: ServiceBookingStatus;
+  operationalCompletionStatus: "pending" | "completed";
+  financialSettlementStatus: string;
+  version: number;
+  notes: string | null;
+  cancellationReason: string | null;
+  linkedRental: LinkedRentalStatusDTO | null;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  sessions: ServiceBookingSessionDTO[];
+}
+
+export type PhotoProductionStatus =
+  | "not_started"
+  | "in_progress"
+  | "ready_for_review"
+  | "ready_for_delivery"
+  | "delivered";
+
+export interface PhotoProductionTaskDTO {
+  id: string;
+  title: string;
+  taskType: string;
+  status: "todo" | "in_progress" | "done";
+  assignedStaffUserId: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface PhotoProductionEventDTO {
+  id: string;
+  eventType: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  actorUserId: string;
+  notes: string | null;
+  occurredAt: string;
+}
+
+export interface PhotoProductionJobDTO {
+  id: string;
+  tenantId: string;
+  serviceBookingId: string;
+  serviceBookingCode: string;
+  serviceBookingStatus: string;
+  operationalCompletionStatus: string;
+  financialSettlementStatus: string;
+  customerId: string;
+  customerName: string;
+  assignedStaffUserId: string | null;
+  assignedStaffName: string | null;
+  photoAlbumId: string | null;
+  albumTitle: string | null;
+  albumStatus: string | null;
+  visibleAlbumAssetsCount: number;
+  activeAccessGrantsCount: number;
+  customerFavoritesCount: number;
+  status: PhotoProductionStatus;
+  requiredEditedPhotosCount: number;
+  requiredDeliveredPhotosCount: number;
+  editedPhotosCompletedCount: number;
+  deliveryReady: boolean;
+  deliveryBlockers: string[];
+  version: number;
+  notes: string | null;
+  deliveryNotes: string | null;
+  deliveredByUserId: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  tasks: PhotoProductionTaskDTO[];
+  events: PhotoProductionEventDTO[];
+}
+
+export interface PortalDeliveryStatusDTO {
+  albumId: string;
+  hasProductionJob: boolean;
+  productionStatus: PhotoProductionStatus | null;
+  editedPhotosTarget: number;
+  deliveredPhotosTarget: number;
+  visiblePhotosCount: number;
+  isDelivered: boolean;
+  deliveredAt: string | null;
 }
 
 export const studioFlowClient = new StudioFlowClient();

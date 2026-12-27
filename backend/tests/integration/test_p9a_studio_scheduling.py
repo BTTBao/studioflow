@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.security import hash_password
+from app.main import EXPECTED_ALEMBIC_HEAD
 from app.modules.catalog.models import Customer
 from app.modules.identity.models import User
 from app.modules.rbac.constants import RoleCode
@@ -660,5 +661,5 @@ def test_p9a_fresh_migration_0019_downgrade_and_upgrade(
     engine = create_engine(migrated_database_url, future=True)
     with sessionmaker(bind=engine)() as sess:
         rev = sess.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev == "20261227_0019"
+        assert rev == EXPECTED_ALEMBIC_HEAD
     engine.dispose()
