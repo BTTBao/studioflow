@@ -21,6 +21,8 @@ from app.core.errors import (
     extract_pg_sqlstate,
 )
 from app.modules.catalog.models import Customer
+from app.modules.notifications.models import NotificationEventType
+from app.modules.notifications.service import enqueue_notification_event
 from app.modules.rental.models import RentalOrder
 from app.modules.scheduling.models import (
     StudioAssignmentStatus,
@@ -729,6 +731,20 @@ def confirm_service_booking(
         raise
 
     resp = _build_service_booking_response(db, ctx.tenant_id, svc)
+    enqueue_notification_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        event_type=NotificationEventType.STUDIO_BOOKING_CONFIRMED,
+        dedupe_key=f"service_booking:{svc.id}:confirmed:v{svc.version}",
+        source_entity_type="studio_service_booking",
+        source_entity_id=svc.id,
+        payload={
+            "bookingCode": svc.booking_code,
+            "sessionType": str(svc.package_snapshot_json.get("packageName", "Studio Session")),
+            "customerName": resp.customer_name,
+        },
+        recipient_label=resp.customer_name,
+    )
     _save_idempotency(
         db,
         tenant_id=ctx.tenant_id,
@@ -915,6 +931,20 @@ def reschedule_service_booking_session(
         raise
 
     resp = _build_service_booking_response(db, ctx.tenant_id, svc)
+    enqueue_notification_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        event_type=NotificationEventType.STUDIO_BOOKING_RESCHEDULED,
+        dedupe_key=f"service_booking:{svc.id}:rescheduled:{new_sb.id}",
+        source_entity_type="studio_service_booking",
+        source_entity_id=svc.id,
+        payload={
+            "bookingCode": svc.booking_code,
+            "customerName": resp.customer_name,
+            "reason": payload.reason,
+        },
+        recipient_label=resp.customer_name,
+    )
     _save_idempotency(
         db,
         tenant_id=ctx.tenant_id,
@@ -1003,6 +1033,30 @@ def cancel_service_booking(
     svc.version += 1
     svc.updated_by_user_id = ctx.user_id
     svc.updated_at = now
+
+    cust_name = (
+        db.scalar(
+            select(Customer.full_name).where(
+                Customer.tenant_id == ctx.tenant_id,
+                Customer.id == svc.customer_id,
+            )
+        )
+        or "Customer"
+    )
+    enqueue_notification_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        event_type=NotificationEventType.STUDIO_BOOKING_CANCELLED,
+        dedupe_key=f"service_booking:{svc.id}:cancelled",
+        source_entity_type="studio_service_booking",
+        source_entity_id=svc.id,
+        payload={
+            "bookingCode": svc.booking_code,
+            "customerName": cust_name,
+            "reason": payload.reason,
+        },
+        recipient_label=cust_name,
+    )
 
     db.commit()
     db.refresh(svc)

@@ -197,3 +197,38 @@ source_modules = [
 forbidden_modules = [
     "app.modules.studio_services",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Notifications module does not depend on higher domain modules"
+type = "forbidden"
+source_modules = [
+    "app.modules.notifications",
+]
+forbidden_modules = [
+    "app.modules.catalog",
+    "app.modules.rental",
+    "app.modules.finance",
+    "app.modules.photo_delivery",
+    "app.modules.scheduling",
+    "app.modules.studio_services",
+    "app.modules.analytics",
+]
+
+[[tool.importlinter.contracts]]
+name = "Other modules do not depend on Analytics"
+type = "forbidden"
+source_modules = [
+    "app.modules.identity",
+    "app.modules.rbac",
+    "app.modules.tenancy",
+    "app.modules.catalog",
+    "app.modules.rental",
+    "app.modules.finance",
+    "app.modules.photo_delivery",
+    "app.modules.scheduling",
+    "app.modules.studio_services",
+    "app.modules.notifications",
+]
+forbidden_modules = [
+    "app.modules.analytics",
+]

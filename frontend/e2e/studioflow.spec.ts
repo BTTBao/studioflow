@@ -984,4 +984,59 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
       await custCtx.close();
     }
   });
+
+  test("14. Notification Center, Preferences, Operations Dashboard & RBAC enforcement", async ({
+    page,
+  }) => {
+    // 1. Owner signs in and opens Notification Center
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Notifications" }).click();
+    await expect(page.getByTestId("notifications-page")).toBeVisible();
+
+    // Scan reminders + process outbox -> unread notifications appear (from Scenarios 12-13!)
+    await page.getByTestId("scan-reminders-btn").click();
+    await expect(page.getByTestId("notifications-notice")).toContainText(
+      "Operational reminder scan complete",
+    );
+    await page.getByTestId("process-outbox-btn").click();
+    await expect(page.getByTestId("notifications-notice")).toContainText(
+      "Processed outbox batch",
+    );
+
+    const unreadBadge = page.getByTestId("notifications-unread-badge");
+    await expect(unreadBadge).not.toHaveText("Unread: 0");
+    const firstMarkReadBtn = page.locator('[data-testid^="mark-read-btn-"]').first();
+    await expect(firstMarkReadBtn).toBeVisible();
+    await firstMarkReadBtn.click();
+    await expect(page.getByTestId("notifications-notice")).toContainText(
+      "Notification marked as read.",
+    );
+
+    // Owner updates simulated mock email notification preference
+    await expect(page.getByTestId("notification-preferences-panel")).toBeVisible();
+    await page.getByTestId("pref-email-studio_booking_confirmed").click();
+    await expect(page.getByTestId("notifications-notice")).toContainText(
+      "Notification preference updated",
+    );
+
+    // 2. Owner opens Operations Dashboard and verifies KPIs, financial disclaimer & filters
+    await page.getByRole("button", { name: "Operations Dashboard" }).click();
+    await expect(page.getByTestId("operations-dashboard-page")).toBeVisible();
+    await expect(page.getByTestId("analytics-financial-disclaimer")).toContainText(
+      "does not report verified revenue or profit",
+    );
+    await expect(page.getByTestId("analytics-kpi-grid")).toBeVisible();
+    await page.getByTestId("analytics-resource-type-filter").selectOption("photographer");
+    await page.getByTestId("analytics-refresh-btn").click();
+    await expect(page.getByTestId("analytics-attention-panel")).toBeVisible();
+
+    // 3. Sign out and verify Staff RBAC: Operations Dashboard hidden, Preferences hidden
+    await signOutViaUi(page);
+    await signInViaUi(page, "staff-a@e2e.studioflow.vn");
+    await expect(page.getByRole("button", { name: "Operations Dashboard" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Notifications" }).click();
+    await expect(page.getByTestId("notifications-page")).toBeVisible();
+    await expect(page.getByTestId("notification-preferences-panel")).toHaveCount(0);
+    await expect(page.getByTestId("notification-outbox-panel")).toHaveCount(0);
+  });
 });

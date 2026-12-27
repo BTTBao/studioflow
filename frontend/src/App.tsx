@@ -7,6 +7,8 @@ import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
 import { CustomerPortalPage } from "./pages/CustomerPortalPage";
 import { DraftOrdersPage } from "./pages/DraftOrdersPage";
 import { FinanceSettlementPage } from "./pages/FinanceSettlementPage";
+import { NotificationsPage } from "./pages/NotificationsPage";
+import { OperationsDashboardPage } from "./pages/OperationsDashboardPage";
 import { PhotoDeliveryPage } from "./pages/PhotoDeliveryPage";
 import { PhotoProductionBoardPage } from "./pages/PhotoProductionBoardPage";
 import { RentalPolicyPage } from "./pages/RentalPolicyPage";
@@ -28,6 +30,8 @@ type ActiveTab =
   | "production"
   | "finance"
   | "photos"
+  | "notifications"
+  | "analytics"
   | "staff"
   | "policy"
   | "branding"
@@ -164,6 +168,10 @@ function StudioFlowShell() {
     tenantCtx?.permissions.includes("studio.service_booking:read") ?? false;
   const canReadProduction =
     tenantCtx?.permissions.includes("photo.production:read") ?? false;
+  const canReadNotifications =
+    tenantCtx?.permissions.includes("notification:read") ?? false;
+  const canReadAnalytics =
+    tenantCtx?.permissions.includes("analytics:read") ?? false;
 
   return (
     <div className="sf-shell">
@@ -265,6 +273,24 @@ function StudioFlowShell() {
                 onClick={() => setActiveTab("photos")}
               >
                 Photo Delivery
+              </button>
+            )}
+            {canReadNotifications && (
+              <button
+                type="button"
+                className={activeTab === "notifications" ? "active" : ""}
+                onClick={() => setActiveTab("notifications")}
+              >
+                Notifications
+              </button>
+            )}
+            {canReadAnalytics && (
+              <button
+                type="button"
+                className={activeTab === "analytics" ? "active" : ""}
+                onClick={() => setActiveTab("analytics")}
+              >
+                Operations Dashboard
               </button>
             )}
             {canReadStaff && (
@@ -371,6 +397,13 @@ function StudioFlowShell() {
           <FinanceSettlementPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "photos" ? (
           <PhotoDeliveryPage client={client} permissions={tenantCtx.permissions} />
+        ) : activeTab === "notifications" ? (
+          <NotificationsPage client={client} permissions={tenantCtx.permissions} />
+        ) : activeTab === "analytics" ? (
+          <OperationsDashboardPage
+            client={client}
+            onNavigateTab={(tab) => setActiveTab(tab as ActiveTab)}
+          />
         ) : activeTab === "staff" ? (
           <StaffManagementPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "policy" ? (

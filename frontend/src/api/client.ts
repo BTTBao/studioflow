@@ -1638,6 +1638,106 @@ export class StudioFlowClient {
       body: JSON.stringify({ expectedVersion, deliveryNotes: deliveryNotes || null }),
     });
   }
+
+  // Batch P11-A: Notifications
+  listInAppNotifications(options?: {
+    unreadOnly?: boolean;
+    limit?: number;
+    offset?: number;
+  }): Promise<InAppNotificationFeedDTO> {
+    const params = new URLSearchParams();
+    if (options?.unreadOnly) params.set("unreadOnly", "true");
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/notifications/in-app?${params.toString()}`);
+  }
+
+  markNotificationRead(deliveryId: string): Promise<NotificationDeliveryDTO> {
+    return this.request(`/api/v1/notifications/in-app/${deliveryId}/read`, {
+      method: "POST",
+    });
+  }
+
+  getNotificationPreferences(): Promise<NotificationPreferenceDTO[]> {
+    return this.request("/api/v1/notifications/preferences");
+  }
+
+  updateNotificationPreferences(
+    preferences: Array<{
+      eventType: NotificationEventType;
+      inAppEnabled: boolean;
+      emailEnabled: boolean;
+    }>,
+  ): Promise<NotificationPreferenceDTO[]> {
+    return this.request("/api/v1/notifications/preferences", {
+      method: "PUT",
+      body: JSON.stringify({ preferences }),
+    });
+  }
+
+  listNotificationOutbox(options?: {
+    status?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<NotificationOutboxEventDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/notifications/outbox?${params.toString()}`);
+  }
+
+  listNotificationDeliveries(options?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<NotificationDeliveryDTO>> {
+    const params = new URLSearchParams();
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/notifications/deliveries?${params.toString()}`);
+  }
+
+  resendNotificationOutboxEvent(eventId: string): Promise<NotificationOutboxEventDTO> {
+    return this.request(`/api/v1/notifications/outbox/${eventId}/resend`, {
+      method: "POST",
+    });
+  }
+
+  processNotificationOutbox(batchSize = 20): Promise<ProcessOutboxResultDTO> {
+    return this.request(`/api/v1/notifications/worker/process?batchSize=${batchSize}`, {
+      method: "POST",
+    });
+  }
+
+  scanOperationalReminders(expiringWithinHours = 48): Promise<{
+    enqueuedExpiringAlbumLinks: number;
+    enqueuedOverdueRentals: number;
+  }> {
+    return this.request(
+      `/api/v1/studio/notifications/scan-reminders?expiringWithinHours=${expiringWithinHours}`,
+      { method: "POST" },
+    );
+  }
+
+  // Batch P11-B: Studio Operations Analytics
+  getOperationsAnalyticsOverview(options?: {
+    startDate?: string;
+    endDate?: string;
+    timezone?: string;
+    workingHoursPerDay?: number;
+    resourceType?: string;
+  }): Promise<OperationsOverviewDTO> {
+    const params = new URLSearchParams();
+    if (options?.startDate) params.set("startDate", options.startDate);
+    if (options?.endDate) params.set("endDate", options.endDate);
+    if (options?.timezone) params.set("timezone", options.timezone);
+    if (options?.workingHoursPerDay) {
+      params.set("workingHoursPerDay", String(options.workingHoursPerDay));
+    }
+    if (options?.resourceType) params.set("resourceType", options.resourceType);
+    const qs = params.toString();
+    return this.request(`/api/v1/analytics/overview${qs ? `?${qs}` : ""}`);
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -2219,6 +2319,166 @@ export interface PortalDeliveryStatusDTO {
   visiblePhotosCount: number;
   isDelivered: boolean;
   deliveredAt: string | null;
+}
+
+export type NotificationEventType =
+  | "studio_booking_confirmed"
+  | "studio_booking_rescheduled"
+  | "studio_booking_cancelled"
+  | "photo_production_ready_for_delivery"
+  | "photo_album_access_link_issued"
+  | "photo_album_access_expiring"
+  | "photo_delivery_completed"
+  | "rental_return_overdue";
+
+export interface NotificationDeliveryDTO {
+  id: string;
+  outboxEventId: string;
+  eventType: string;
+  channel: string;
+  subject: string;
+  body: string;
+  status: "sent" | "failed" | "dead_letter";
+  providerName: string;
+  providerMessageId: string | null;
+  attemptNumber: number;
+  sanitizedError: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+}
+
+export interface InAppNotificationFeedDTO {
+  items: NotificationDeliveryDTO[];
+  total: number;
+  unreadCount: number;
+}
+
+export interface NotificationPreferenceDTO {
+  eventType: NotificationEventType;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+  updatedAt: string | null;
+}
+
+export interface NotificationOutboxEventDTO {
+  id: string;
+  eventType: NotificationEventType;
+  dedupeKey: string;
+  sourceEntityType: string;
+  sourceEntityId: string;
+  recipientLabel: string | null;
+  status: "pending" | "processing" | "processed" | "failed_retryable" | "dead_letter";
+  attemptCount: number;
+  maxAttempts: number;
+  nextAttemptAt: string;
+  lastError: string | null;
+  createdAt: string;
+  processedAt: string | null;
+}
+
+export interface ProcessOutboxResultDTO {
+  claimed: number;
+  processed: number;
+  retried: number;
+  deadLettered: number;
+}
+
+export interface AnalyticsWindowMetaDTO {
+  startDate: string;
+  endDate: string;
+  timezone: string;
+  windowStartUtc: string;
+  windowEndUtc: string;
+  workingHoursPerDay: number;
+  utilizationFormula: string;
+  financialDisclaimer: string;
+}
+
+export interface ResourceUtilizationRowDTO {
+  resourceId: string;
+  resourceCode: string;
+  resourceName: string;
+  resourceType: string;
+  isActive: boolean;
+  confirmedSessionCount: number;
+  bookedMinutes: number;
+  availableDenominatorMinutes: number;
+  utilizationRate: number;
+  activeUnavailabilityCount: number;
+  affectedBookingConflictCount: number;
+}
+
+export interface SchedulingAnalyticsDTO {
+  meta: AnalyticsWindowMetaDTO;
+  studioSessionsByStatus: Record<string, number>;
+  distinctServiceBookingsCount: number;
+  distinctServiceBookingsByStatus: Record<string, number>;
+  upcomingConfirmedNext7d: number;
+  unavailabilityConflictCount: number;
+  resources: ResourceUtilizationRowDTO[];
+}
+
+export interface StaffWorkloadRowDTO {
+  staffUserId: string | null;
+  staffName: string;
+  activeJobsCount: number;
+  deliveredJobsCount: number;
+}
+
+export interface ProductionAnalyticsDTO {
+  meta: AnalyticsWindowMetaDTO;
+  jobsByStatus: Record<string, number>;
+  activeJobsCount: number;
+  waitingForDeliveryCount: number;
+  deliveredInWindowCount: number;
+  averageTurnaroundHours: number | null;
+  turnaroundSampleSize: number;
+  albumsByStatus: Record<string, number>;
+  activeAccessGrantsCount: number;
+  portalDownloadsInWindow: number;
+  customerFavoritesTotal: number;
+  staffWorkload: StaffWorkloadRowDTO[];
+}
+
+export interface RentalHealthAnalyticsDTO {
+  meta: AnalyticsWindowMetaDTO;
+  assetsByCustodyStatus: Record<string, number>;
+  assetsByLifecycleStatus: Record<string, number>;
+  ordersByStatus: Record<string, number>;
+  overdueReturnsCount: number;
+  openBlockingIncidentsCount: number;
+  affectedFutureReservationsCount: number;
+  activeCleaningBlocksCount: number;
+  activeMaintenanceBlocksCount: number;
+}
+
+export interface NotificationHealthAnalyticsDTO {
+  meta: AnalyticsWindowMetaDTO;
+  outboxByStatus: Record<string, number>;
+  deliveriesByStatus: Record<string, number>;
+  deliveriesByChannel: Record<string, number>;
+  unreadInAppCount: number;
+  deadLetterCount: number;
+}
+
+export interface AttentionItemDTO {
+  category: string;
+  severity: string;
+  title: string;
+  detail: string;
+  targetTab: string;
+  entityId: string;
+}
+
+export interface OperationsOverviewDTO {
+  meta: AnalyticsWindowMetaDTO;
+  scheduling: SchedulingAnalyticsDTO;
+  production: ProductionAnalyticsDTO;
+  rentalHealth: RentalHealthAnalyticsDTO;
+  notificationHealth: NotificationHealthAnalyticsDTO;
+  attentionItemsPreview: AttentionItemDTO[];
 }
 
 export const studioFlowClient = new StudioFlowClient();

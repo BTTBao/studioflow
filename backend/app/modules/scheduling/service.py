@@ -18,6 +18,8 @@ from app.core.errors import (
     extract_pg_sqlstate,
 )
 from app.modules.catalog.models import Customer
+from app.modules.notifications.models import NotificationEventType
+from app.modules.notifications.service import enqueue_notification_event
 from app.modules.scheduling.models import (
     StudioAssignmentStatus,
     StudioBooking,
@@ -608,6 +610,30 @@ def confirm_studio_booking(
     booking.updated_by_user_id = ctx.user_id
     booking.updated_at = now
 
+    customer_name = (
+        db.scalar(
+            select(Customer.full_name).where(
+                Customer.tenant_id == ctx.tenant_id,
+                Customer.id == booking.customer_id,
+            )
+        )
+        or "Customer"
+    )
+    enqueue_notification_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        event_type=NotificationEventType.STUDIO_BOOKING_CONFIRMED,
+        dedupe_key=f"studio_booking:{booking.id}:confirmed:v{booking.version}",
+        source_entity_type="studio_booking",
+        source_entity_id=booking.id,
+        payload={
+            "bookingCode": booking.booking_code,
+            "sessionType": booking.session_type,
+            "customerName": customer_name,
+        },
+        recipient_label=customer_name,
+    )
+
     try:
         db.commit()
     except IntegrityError as exc:
@@ -664,6 +690,30 @@ def cancel_studio_booking(
     booking.version += 1
     booking.updated_by_user_id = ctx.user_id
     booking.updated_at = now
+
+    customer_name = (
+        db.scalar(
+            select(Customer.full_name).where(
+                Customer.tenant_id == ctx.tenant_id,
+                Customer.id == booking.customer_id,
+            )
+        )
+        or "Customer"
+    )
+    enqueue_notification_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        event_type=NotificationEventType.STUDIO_BOOKING_CANCELLED,
+        dedupe_key=f"studio_booking:{booking.id}:cancelled",
+        source_entity_type="studio_booking",
+        source_entity_id=booking.id,
+        payload={
+            "bookingCode": booking.booking_code,
+            "customerName": customer_name,
+            "reason": payload.reason,
+        },
+        recipient_label=customer_name,
+    )
     db.commit()
     return _build_booking_response(db, ctx.tenant_id, booking)
 

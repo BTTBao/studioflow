@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -18,6 +18,8 @@ from app.core.errors import (
 )
 from app.modules.catalog.models import Customer
 from app.modules.identity.models import User
+from app.modules.notifications.models import NotificationEventType
+from app.modules.notifications.service import enqueue_notification_event
 from app.modules.photo_delivery.models import (
     PhotoAlbum,
     PhotoAlbumAccessToken,
@@ -27,6 +29,12 @@ from app.modules.photo_delivery.models import (
     PhotoSelectionType,
 )
 from app.modules.photo_delivery.service import VerifiedPortalSession
+from app.modules.rental.models import (
+    AssetCustodyStatus,
+    AssetReservation,
+    RentalAsset,
+    ReservationStatus,
+)
 from app.modules.scheduling.models import StudioBooking, StudioBookingStatus
 from app.modules.studio_services.models import (
     OperationalCompletionStatus,
@@ -534,6 +542,38 @@ def transition_production_status(
         to_status=target,
         notes=payload.notes,
     )
+    if target == PhotoProductionStatus.READY_FOR_DELIVERY.value:
+        svc_code = (
+            db.scalar(
+                select(StudioServiceBooking.booking_code).where(
+                    StudioServiceBooking.tenant_id == ctx.tenant_id,
+                    StudioServiceBooking.id == job.service_booking_id,
+                )
+            )
+            or str(job.service_booking_id)
+        )
+        cust_name = (
+            db.scalar(
+                select(Customer.full_name).where(
+                    Customer.tenant_id == ctx.tenant_id,
+                    Customer.id == job.customer_id,
+                )
+            )
+            or "Customer"
+        )
+        enqueue_notification_event(
+            db,
+            tenant_id=ctx.tenant_id,
+            event_type=NotificationEventType.PHOTO_PRODUCTION_READY_FOR_DELIVERY,
+            dedupe_key=f"production_job:{job.id}:ready_for_delivery:v{job.version}",
+            source_entity_type="photo_production_job",
+            source_entity_id=job.id,
+            payload={
+                "bookingCode": svc_code,
+                "customerName": cust_name,
+            },
+            recipient_label=cust_name,
+        )
     db.commit()
     db.refresh(job)
     return _build_job_response(db, ctx.tenant_id, job)
@@ -707,6 +747,29 @@ def record_production_delivery(
                     ),
                 )
 
+    cust_name = (
+        db.scalar(
+            select(Customer.full_name).where(
+                Customer.tenant_id == ctx.tenant_id,
+                Customer.id == job.customer_id,
+            )
+        )
+        or "Customer"
+    )
+    enqueue_notification_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        event_type=NotificationEventType.PHOTO_DELIVERY_COMPLETED,
+        dedupe_key=f"production_job:{job.id}:delivered:v{job.version}",
+        source_entity_type="photo_production_job",
+        source_entity_id=job.id,
+        payload={
+            "bookingCode": svc.booking_code if svc else str(job.service_booking_id),
+            "customerName": cust_name,
+        },
+        recipient_label=cust_name,
+    )
+
     db.commit()
     db.refresh(job)
     return _build_job_response(db, ctx.tenant_id, job)
@@ -840,3 +903,99 @@ def get_portal_album_delivery_status(
         is_delivered=job.status == PhotoProductionStatus.DELIVERED.value,
         delivered_at=job.delivered_at,
     )
+
+
+def scan_operational_reminders(
+    db: Session,
+    ctx: TenantContext,
+    *,
+    expiring_within_hours: int = 48,
+) -> dict[str, int]:
+    """Enqueue idempotent operational reminders for expiring album links & overdue rentals.
+
+    Strictly operational reminders only: never stores raw tokens and never assesses late fees.
+    """
+    now = datetime.now(UTC)
+    expiry_horizon = now + timedelta(hours=max(1, min(168, expiring_within_hours)))
+
+    expiring_grants = list(
+        db.execute(
+            select(PhotoAlbumAccessToken, PhotoAlbum.title)
+            .join(
+                PhotoAlbum,
+                (PhotoAlbum.tenant_id == PhotoAlbumAccessToken.tenant_id)
+                & (PhotoAlbum.id == PhotoAlbumAccessToken.album_id),
+            )
+            .where(
+                PhotoAlbumAccessToken.tenant_id == ctx.tenant_id,
+                PhotoAlbumAccessToken.revoked_at.is_(None),
+                PhotoAlbumAccessToken.expires_at > now,
+                PhotoAlbumAccessToken.expires_at <= expiry_horizon,
+                PhotoAlbum.status == PhotoAlbumStatus.PUBLISHED.value,
+            )
+        ).all()
+    )
+
+    enqueued_expiring = 0
+    for grant, album_title in expiring_grants:
+        inserted = enqueue_notification_event(
+            db,
+            tenant_id=ctx.tenant_id,
+            event_type=NotificationEventType.PHOTO_ALBUM_ACCESS_EXPIRING,
+            dedupe_key=f"album_grant:{grant.id}:expiring",
+            source_entity_type="photo_album_access_token",
+            source_entity_id=grant.id,
+            payload={
+                "albumTitle": album_title,
+                "expiresAt": grant.expires_at.isoformat(),
+            },
+            recipient_label=grant.label or "Customer",
+        )
+        if inserted:
+            enqueued_expiring += 1
+
+    # Overdue rental returns: asset physically with_customer past its confirmed reservation end
+    overdue_assets = list(
+        db.scalars(
+            select(RentalAsset).where(
+                RentalAsset.tenant_id == ctx.tenant_id,
+                RentalAsset.custody_status == AssetCustodyStatus.WITH_CUSTOMER.value,
+            )
+        ).all()
+    )
+    enqueued_overdue = 0
+    today_tag = now.date().isoformat()
+    for asset in overdue_assets:
+        latest_res = db.scalar(
+            select(AssetReservation)
+            .where(
+                AssetReservation.tenant_id == ctx.tenant_id,
+                AssetReservation.asset_id == asset.id,
+                AssetReservation.status == ReservationStatus.ACTIVE.value,
+                AssetReservation.ends_at < now,
+            )
+            .order_by(AssetReservation.ends_at.desc())
+            .limit(1)
+        )
+        if latest_res is not None:
+            inserted = enqueue_notification_event(
+                db,
+                tenant_id=ctx.tenant_id,
+                event_type=NotificationEventType.RENTAL_RETURN_OVERDUE,
+                dedupe_key=f"rental_overdue:{asset.id}:{latest_res.id}:{today_tag}",
+                source_entity_type="rental_asset",
+                source_entity_id=asset.id,
+                payload={
+                    "assetCode": asset.asset_code,
+                    "endsAt": latest_res.ends_at.isoformat(),
+                },
+                recipient_label="Studio Operations",
+            )
+            if inserted:
+                enqueued_overdue += 1
+
+    db.commit()
+    return {
+        "enqueuedExpiringAlbumLinks": enqueued_expiring,
+        "enqueuedOverdueRentals": enqueued_overdue,
+    }
