@@ -18,6 +18,9 @@ class PermissionCode(StrEnum):
     RENTAL_CATALOG_WRITE = "rental.catalog:write"
     RENTAL_ASSET_READ = "rental.asset:read"
     RENTAL_ASSET_WRITE = "rental.asset:write"
+    RENTAL_ORDER_READ = "rental.order:read"
+    RENTAL_ORDER_WRITE = "rental.order:write"
+    RENTAL_ORDER_CONFIRM = "rental.order:confirm"
     RENTAL_RESERVATION_READ = "rental.reservation:read"
     RENTAL_RESERVATION_WRITE = "rental.reservation:write"
     RENTAL_RESERVATION_RELEASE = "rental.reservation:release"
@@ -42,6 +45,9 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     ),
     PermissionCode.RENTAL_ASSET_READ: "View tenant-scoped rental assets.",
     PermissionCode.RENTAL_ASSET_WRITE: "Create or update tenant-scoped rental assets.",
+    PermissionCode.RENTAL_ORDER_READ: "View tenant-scoped rental orders and items.",
+    PermissionCode.RENTAL_ORDER_WRITE: "Create and edit draft rental orders and items.",
+    PermissionCode.RENTAL_ORDER_CONFIRM: "Confirm rental orders (subject to policy approval).",
     PermissionCode.RENTAL_RESERVATION_READ: "View tenant-scoped asset reservations.",
     PermissionCode.RENTAL_RESERVATION_WRITE: "Create tenant-scoped asset reservations.",
     PermissionCode.RENTAL_RESERVATION_RELEASE: "Release active tenant-scoped reservations.",
@@ -59,6 +65,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_CATALOG_WRITE,
             PermissionCode.RENTAL_ASSET_READ,
             PermissionCode.RENTAL_ASSET_WRITE,
+            PermissionCode.RENTAL_ORDER_READ,
+            PermissionCode.RENTAL_ORDER_WRITE,
+            PermissionCode.RENTAL_ORDER_CONFIRM,
             PermissionCode.RENTAL_RESERVATION_READ,
             PermissionCode.RENTAL_RESERVATION_WRITE,
             PermissionCode.RENTAL_RESERVATION_RELEASE,
@@ -74,6 +83,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_CATALOG_WRITE,
             PermissionCode.RENTAL_ASSET_READ,
             PermissionCode.RENTAL_ASSET_WRITE,
+            PermissionCode.RENTAL_ORDER_READ,
+            PermissionCode.RENTAL_ORDER_WRITE,
+            PermissionCode.RENTAL_ORDER_CONFIRM,
             PermissionCode.RENTAL_RESERVATION_READ,
             PermissionCode.RENTAL_RESERVATION_WRITE,
             PermissionCode.RENTAL_RESERVATION_RELEASE,
@@ -86,6 +98,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_CUSTOMER_WRITE,
             PermissionCode.RENTAL_CATALOG_READ,
             PermissionCode.RENTAL_ASSET_READ,
+            PermissionCode.RENTAL_ORDER_READ,
+            PermissionCode.RENTAL_ORDER_WRITE,
             PermissionCode.RENTAL_RESERVATION_READ,
             PermissionCode.RENTAL_RESERVATION_WRITE,
         }
@@ -96,6 +110,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_CUSTOMER_READ,
             PermissionCode.RENTAL_CATALOG_READ,
             PermissionCode.RENTAL_ASSET_READ,
+            PermissionCode.RENTAL_ORDER_READ,
             PermissionCode.RENTAL_RESERVATION_READ,
         }
     ),

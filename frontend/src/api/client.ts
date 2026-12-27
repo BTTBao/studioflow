@@ -70,6 +70,31 @@ export interface PhysicalAssetItem {
   notes: string | null;
 }
 
+export interface RentalOrderItemDTO {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  assetId: string;
+  startsAt: string;
+  endsAt: string;
+  status: "draft" | "reserved" | "checked_out" | "returned" | "cancelled";
+  unitPriceSnapshotAmount: string | null;
+  priceSnapshotCurrency: string;
+}
+
+export interface RentalOrderDTO {
+  id: string;
+  tenantId: string;
+  customerId: string;
+  orderCode: string;
+  status: "draft" | "confirmed" | "checked_out" | "partially_returned" | "returned" | "cancelled";
+  startsAt: string;
+  endsAt: string;
+  notes: string | null;
+  version: number;
+  items: RentalOrderItemDTO[];
+}
+
 export class StudioFlowApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -167,5 +192,47 @@ export class StudioFlowClient {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  }
+
+  listOrders(limit = 50, offset = 0): Promise<PaginatedResponse<RentalOrderDTO>> {
+    return this.request(`/api/v1/rental-orders?limit=${limit}&offset=${offset}`);
+  }
+
+  createDraftOrder(payload: {
+    customerId: string;
+    orderCode: string;
+    startsAt: string;
+    endsAt: string;
+    notes?: string;
+  }): Promise<RentalOrderDTO> {
+    return this.request("/api/v1/rental-orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  addDraftOrderItem(
+    orderId: string,
+    payload: {
+      expectedVersion: number;
+      assetId: string;
+      unitPriceSnapshotAmount?: string | null;
+    },
+  ): Promise<RentalOrderDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/items`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  removeDraftOrderItem(
+    orderId: string,
+    itemId: string,
+    expectedVersion: number,
+  ): Promise<RentalOrderDTO> {
+    return this.request(
+      `/api/v1/rental-orders/${orderId}/items/${itemId}?expectedVersion=${expectedVersion}`,
+      { method: "DELETE" },
+    );
   }
 }
