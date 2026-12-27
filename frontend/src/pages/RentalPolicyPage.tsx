@@ -5,6 +5,7 @@ import type {
   RentalPolicyVersionDTO,
   StudioFlowClient,
 } from "../api/client";
+import { formatTenantVnIso } from "../utils/dates";
 
 interface RentalPolicyPageProps {
   client: StudioFlowClient;
@@ -23,7 +24,8 @@ export function RentalPolicyPage({ client, permissions }: RentalPolicyPageProps)
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Draft editor state
+  // Draft editor state (supports creating new draft OR editing existing draft version)
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [title, setTitle] = useState("Standard Bridal Rental Policy");
   const [pricingMode, setPricingMode] = useState<RentalPolicyVersionDTO["pricingMode"]>("per_day");
   const [roundingRule, setRoundingRule] =
@@ -45,10 +47,10 @@ export function RentalPolicyPage({ client, permissions }: RentalPolicyPageProps)
   const [prepayPercent, setPrepayPercent] = useState("50.00");
   const [graceMinutes, setGraceMinutes] = useState("30");
 
-  // Quote preview state
+  // Quote preview state (dynamic dates in Asia/Ho_Chi_Minh)
   const [previewPolicyId, setPreviewPolicyId] = useState("");
-  const [previewStartsAt, setPreviewStartsAt] = useState("2027-03-01T09:00:00+07:00");
-  const [previewEndsAt, setPreviewEndsAt] = useState("2027-03-03T10:00:00+07:00");
+  const [previewStartsAt, setPreviewStartsAt] = useState(() => formatTenantVnIso(1, 9, 0));
+  const [previewEndsAt, setPreviewEndsAt] = useState(() => formatTenantVnIso(3, 10, 0));
   const [previewRateVnd, setPreviewRateVnd] = useState("1000000");
   const [previewAssetValueVnd, setPreviewAssetValueVnd] = useState("5000000");
   const [quote, setQuote] = useState<QuotePreviewDTO | null>(null);
@@ -81,32 +83,59 @@ export function RentalPolicyPage({ client, permissions }: RentalPolicyPageProps)
     if (next === "per_hour") setRoundingRule("ceiling_hour");
   }
 
+  function loadDraftIntoEditor(v: RentalPolicyVersionDTO) {
+    if (v.status !== "draft") return;
+    setEditingDraftId(v.id);
+    setTitle(v.title);
+    setPricingMode(v.pricingMode);
+    setRoundingRule(v.durationRoundingRule);
+    setSessionHours(String(v.sessionDurationHours));
+    setResDepMode(v.reservationDepositMode);
+    if (v.reservationDepositFixedVnd != null) setResDepFixed(String(v.reservationDepositFixedVnd));
+    if (v.reservationDepositPercent != null) setResDepPercent(String(v.reservationDepositPercent));
+    setSecDepMode(v.securityDepositMode);
+    if (v.securityDepositFixedVnd != null) setSecDepFixed(String(v.securityDepositFixedVnd));
+    if (v.securityDepositPercent != null) setSecDepPercent(String(v.securityDepositPercent));
+    setPrepayMode(v.rentalPrepaymentMode);
+    if (v.rentalPrepaymentPercent != null) setPrepayPercent(String(v.rentalPrepaymentPercent));
+    setGraceMinutes(String(v.lateReturnGraceMinutes));
+    setNotice(`Editing draft policy v${v.versionNumber} — submit form above to save changes.`);
+  }
+
   async function handleSaveDraft(e: FormEvent) {
     e.preventDefault();
     if (!canManagePolicy) return;
     setError(null);
     setNotice(null);
+    const body = {
+      title: title.trim(),
+      pricingMode,
+      durationRoundingRule: roundingRule,
+      sessionDurationHours: Number(sessionHours),
+      reservationDepositMode: resDepMode,
+      reservationDepositFixedVnd: resDepMode === "fixed" ? Number(resDepFixed) : null,
+      reservationDepositPercent: resDepMode === "percentage" ? resDepPercent : null,
+      securityDepositMode: secDepMode,
+      securityDepositFixedVnd: secDepMode === "fixed" ? Number(secDepFixed) : null,
+      securityDepositPercent: secDepMode === "percentage_asset_value" ? secDepPercent : null,
+      rentalPrepaymentMode: prepayMode,
+      rentalPrepaymentPercent: prepayMode === "percentage" ? prepayPercent : null,
+      cancellationHandlingMode: "manual_review" as const,
+      lateReturnHandlingMode: "manual_decision" as const,
+      lateReturnGraceMinutes: Number(graceMinutes),
+      damageHandlingMode: "manual_inspection_charge" as const,
+    };
     try {
-      const created = await client.createRentalPolicyDraft({
-        title: title.trim(),
-        pricingMode,
-        durationRoundingRule: roundingRule,
-        sessionDurationHours: Number(sessionHours),
-        reservationDepositMode: resDepMode,
-        reservationDepositFixedVnd: resDepMode === "fixed" ? Number(resDepFixed) : null,
-        reservationDepositPercent: resDepMode === "percentage" ? resDepPercent : null,
-        securityDepositMode: secDepMode,
-        securityDepositFixedVnd: secDepMode === "fixed" ? Number(secDepFixed) : null,
-        securityDepositPercent: secDepMode === "percentage_asset_value" ? secDepPercent : null,
-        rentalPrepaymentMode: prepayMode,
-        rentalPrepaymentPercent: prepayMode === "percentage" ? prepayPercent : null,
-        cancellationHandlingMode: "manual_review",
-        lateReturnHandlingMode: "manual_decision",
-        lateReturnGraceMinutes: Number(graceMinutes),
-        damageHandlingMode: "manual_inspection_charge",
-      });
-      setPreviewPolicyId(created.id);
-      setNotice(`Saved draft policy v${created.versionNumber} (${created.title}).`);
+      if (editingDraftId) {
+        const updated = await client.updateRentalPolicyDraft(editingDraftId, body);
+        setEditingDraftId(null);
+        setPreviewPolicyId(updated.id);
+        setNotice(`Updated draft policy v${updated.versionNumber} (${updated.title}).`);
+      } else {
+        const created = await client.createRentalPolicyDraft(body);
+        setPreviewPolicyId(created.id);
+        setNotice(`Saved draft policy v${created.versionNumber} (${created.title}).`);
+      }
       await loadPolicies();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save draft policy.");
@@ -429,13 +458,22 @@ export function RentalPolicyPage({ client, permissions }: RentalPolicyPageProps)
                   </td>
                   <td>
                     {v.status === "draft" && (
-                      <button
-                        type="button"
-                        data-testid={`publish-policy-v${v.versionNumber}`}
-                        onClick={() => void handlePublish(v.id)}
-                      >
-                        Publish Version
-                      </button>
+                      <div className="sf-row" style={{ gap: "0.35rem" }}>
+                        <button
+                          type="button"
+                          data-testid={`edit-policy-v${v.versionNumber}`}
+                          onClick={() => loadDraftIntoEditor(v)}
+                        >
+                          Edit Draft
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`publish-policy-v${v.versionNumber}`}
+                          onClick={() => void handlePublish(v.id)}
+                        >
+                          Publish Version
+                        </button>
+                      </div>
                     )}
                     {v.status !== "draft" && <span className="sf-muted">Immutable</span>}
                   </td>

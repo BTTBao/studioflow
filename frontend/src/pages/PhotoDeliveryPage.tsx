@@ -25,10 +25,20 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
   const [description, setDescription] = useState("");
   const [allowDownload, setAllowDownload] = useState(true);
 
-  // Upload photo state
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  // Upload photo state (B4: multi-file batch upload with previews & per-file results)
+  const [uploadFiles, setUploadFiles] = useState<Array<{ file: File; previewUrl: string }>>([]);
   const [uploadVisible, setUploadVisible] = useState(true);
   const [uploadAllowDownload, setUploadAllowDownload] = useState(true);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [uploadReport, setUploadReport] = useState<
+    Array<{ filename: string; ok: boolean; detail: string }>
+  >([]);
+
+  // B5: Draft album edit state
+  const [editingAlbumDraft, setEditingAlbumDraft] = useState(false);
+  const [editAlbumTitle, setEditAlbumTitle] = useState("");
+  const [editAlbumDesc, setEditAlbumDesc] = useState("");
+  const [editAlbumAllowDownload, setEditAlbumAllowDownload] = useState(true);
 
   // Access link creation state
   const [linkLabel, setLinkLabel] = useState("Customer Delivery Link");
@@ -112,30 +122,102 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
     }
   }
 
+  useEffect(() => {
+    return () => {
+      for (const entry of uploadFiles) {
+        URL.revokeObjectURL(entry.previewUrl);
+      }
+    };
+  }, [uploadFiles]);
+
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null;
-    setUploadFile(file);
+    for (const old of uploadFiles) {
+      URL.revokeObjectURL(old.previewUrl);
+    }
+    const list = Array.from(e.target.files ?? []);
+    setUploadFiles(list.map((file) => ({ file, previewUrl: URL.createObjectURL(file) })));
+    setUploadReport([]);
   }
 
   async function handleUploadPhoto(e: FormEvent) {
     e.preventDefault();
-    if (!albumDetail || !uploadFile) return;
+    if (!albumDetail || uploadFiles.length === 0) return;
+    setError(null);
+    setNotice(null);
+    setUploadReport([]);
+
+    const results: Array<{ filename: string; ok: boolean; detail: string }> = [];
+    let succeeded = 0;
+    for (let i = 0; i < uploadFiles.length; i++) {
+      const { file } = uploadFiles[i];
+      setUploadProgress(`Uploading ${i + 1} / ${uploadFiles.length}: ${file.name}`);
+      try {
+        const uploaded = await client.uploadPhotoAsset(albumDetail.id, file, {
+          isCustomerVisible: uploadVisible,
+          allowDownload: uploadAllowDownload,
+        });
+        succeeded += 1;
+        results.push({
+          filename: uploaded.displayFilename,
+          ok: true,
+          detail: `${uploaded.width}×${uploaded.height}`,
+        });
+      } catch (err) {
+        results.push({
+          filename: file.name,
+          ok: false,
+          detail: err instanceof Error ? err.message : "Upload failed",
+        });
+      }
+    }
+
+    setUploadProgress(null);
+    setUploadReport(results);
+    for (const old of uploadFiles) {
+      URL.revokeObjectURL(old.previewUrl);
+    }
+    setUploadFiles([]);
+
+    const failed = results.length - succeeded;
+    if (failed === 0) {
+      setNotice(`Uploaded ${succeeded} photo(s) successfully.`);
+    } else if (succeeded > 0) {
+      setNotice(
+        `Batch upload finished: ${succeeded} succeeded (preserved), ${failed} failed. Review details below.`,
+      );
+      setError(`${failed} file(s) failed validation or upload.`);
+    } else {
+      setError(results[0]?.detail ?? "Photo upload failed.");
+    }
+    await loadAlbumDetail(albumDetail.id);
+    await loadListAndCustomers();
+  }
+
+  function startEditAlbumDraft() {
+    if (!albumDetail || albumDetail.status !== "draft") return;
+    setEditAlbumTitle(albumDetail.title);
+    setEditAlbumDesc(albumDetail.description ?? "");
+    setEditAlbumAllowDownload(albumDetail.allowFullResDownload);
+    setEditingAlbumDraft(true);
+  }
+
+  async function handleSaveAlbumDraft(e: FormEvent) {
+    e.preventDefault();
+    if (!albumDetail || albumDetail.status !== "draft") return;
     setError(null);
     setNotice(null);
     try {
-      const uploaded = await client.uploadPhotoAsset(albumDetail.id, uploadFile, {
-        isCustomerVisible: uploadVisible,
-        allowDownload: uploadAllowDownload,
+      const updated = await client.updatePhotoAlbum(albumDetail.id, {
+        title: editAlbumTitle.trim(),
+        description: editAlbumDesc.trim() || null,
+        allowFullResDownload: editAlbumAllowDownload,
       });
-      setUploadFile(null);
-      setNotice(
-        `Uploaded "${uploaded.displayFilename}" (${uploaded.width}×${uploaded.height}, ` +
-          `${uploaded.isCustomerVisible ? "customer visible" : "private"}).`,
-      );
-      await loadAlbumDetail(albumDetail.id);
+      setAlbumDetail(updated);
+      setEditingAlbumDraft(false);
+      setNotice(`Updated draft album "${updated.title}".`);
       await loadListAndCustomers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Photo upload failed.");
+      setError(err instanceof Error ? err.message : "Failed to update draft album.");
     }
   }
 
@@ -337,6 +419,15 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
               </p>
             </div>
             <div className="sf-row">
+              {canWrite && albumDetail.status === "draft" && (
+                <button
+                  type="button"
+                  data-testid="edit-album-draft-btn"
+                  onClick={startEditAlbumDraft}
+                >
+                  Edit Draft
+                </button>
+              )}
               {canPublish && albumDetail.status === "draft" && (
                 <button
                   type="button"
@@ -358,41 +449,137 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
             </div>
           </div>
 
-          {canWrite && albumDetail.status !== "archived" && (
+          {editingAlbumDraft && albumDetail.status === "draft" && (
             <form
               className="sf-inline-form"
               style={{ marginTop: "0.75rem" }}
-              onSubmit={(e) => void handleUploadPhoto(e)}
+              data-testid="edit-album-draft-form"
+              onSubmit={(e) => void handleSaveAlbumDraft(e)}
             >
               <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                aria-label="Select photo file"
-                data-testid="photo-file-input"
-                onChange={handleFileChange}
+                type="text"
+                data-testid="edit-album-title-input"
+                value={editAlbumTitle}
+                onChange={(e) => setEditAlbumTitle(e.target.value)}
                 required
+              />
+              <input
+                type="text"
+                data-testid="edit-album-desc-input"
+                value={editAlbumDesc}
+                onChange={(e) => setEditAlbumDesc(e.target.value)}
+                placeholder="Album description"
               />
               <label className="sf-row" style={{ gap: "0.35rem" }}>
                 <input
                   type="checkbox"
-                  data-testid="photo-visible-checkbox"
-                  checked={uploadVisible}
-                  onChange={(e) => setUploadVisible(e.target.checked)}
+                  checked={editAlbumAllowDownload}
+                  onChange={(e) => setEditAlbumAllowDownload(e.target.checked)}
                 />
-                Customer visible
+                Allow full-res downloads
               </label>
-              <label className="sf-row" style={{ gap: "0.35rem" }}>
-                <input
-                  type="checkbox"
-                  checked={uploadAllowDownload}
-                  onChange={(e) => setUploadAllowDownload(e.target.checked)}
-                />
-                Allow download
-              </label>
-              <button type="submit" data-testid="upload-photo-btn" disabled={!uploadFile}>
-                Upload Photo
+              <button type="submit" data-testid="save-album-draft-btn">
+                Save Draft
+              </button>
+              <button type="button" onClick={() => setEditingAlbumDraft(false)}>
+                Cancel
               </button>
             </form>
+          )}
+
+          {canWrite && albumDetail.status !== "archived" && (
+            <div style={{ marginTop: "0.75rem" }}>
+              <form
+                className="sf-inline-form"
+                onSubmit={(e) => void handleUploadPhoto(e)}
+              >
+                <input
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp"
+                  aria-label="Select photo files"
+                  data-testid="photo-file-input"
+                  onChange={handleFileChange}
+                  required
+                />
+                <label className="sf-row" style={{ gap: "0.35rem" }}>
+                  <input
+                    type="checkbox"
+                    data-testid="photo-visible-checkbox"
+                    checked={uploadVisible}
+                    onChange={(e) => setUploadVisible(e.target.checked)}
+                  />
+                  Customer visible
+                </label>
+                <label className="sf-row" style={{ gap: "0.35rem" }}>
+                  <input
+                    type="checkbox"
+                    checked={uploadAllowDownload}
+                    onChange={(e) => setUploadAllowDownload(e.target.checked)}
+                  />
+                  Allow download
+                </label>
+                <button
+                  type="submit"
+                  data-testid="upload-photo-btn"
+                  disabled={uploadFiles.length === 0 || Boolean(uploadProgress)}
+                >
+                  {uploadProgress
+                    ? uploadProgress
+                    : uploadFiles.length > 1
+                      ? `Upload ${uploadFiles.length} Photos`
+                      : "Upload Photo"}
+                </button>
+              </form>
+
+              {uploadFiles.length > 0 && (
+                <div
+                  className="sf-row"
+                  style={{ gap: "0.5rem", flexWrap: "wrap", marginTop: "0.5rem" }}
+                  data-testid="photo-batch-preview"
+                >
+                  {uploadFiles.map((entry, idx) => (
+                    <div
+                      key={`${entry.file.name}-${idx}`}
+                      style={{
+                        border: "1px solid var(--sf-border)",
+                        borderRadius: "0.375rem",
+                        padding: "0.35rem",
+                        width: "110px",
+                        fontSize: "0.75rem",
+                      }}
+                    >
+                      <img
+                        src={entry.previewUrl}
+                        alt={entry.file.name}
+                        style={{
+                          width: "100%",
+                          height: "70px",
+                          objectFit: "cover",
+                          borderRadius: "0.25rem",
+                        }}
+                      />
+                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {entry.file.name}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {uploadReport.length > 0 && (
+                <ul
+                  style={{ marginTop: "0.5rem", fontSize: "0.85rem" }}
+                  data-testid="photo-batch-report"
+                >
+                  {uploadReport.map((r, i) => (
+                    <li key={`${r.filename}-${i}`}>
+                      <strong>{r.filename}</strong>: {r.ok ? `OK (${r.detail})` : `FAILED (${r.detail})`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
 
           <h4>Photos ({albumDetail.assets.length})</h4>
@@ -478,15 +665,33 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
 
           {latestCreatedLink && (
             <div className="sf-notice" data-testid="generated-portal-link-box">
-              <strong>Customer Portal URL (shown once — copy &amp; share securely):</strong>{" "}
-              <a
-                href={latestCreatedLink.portalPath}
-                target="_blank"
-                rel="noreferrer noopener"
-                data-testid="generated-portal-link"
-              >
-                {`${window.location.origin}${latestCreatedLink.portalPath}`}
-              </a>
+              <div>
+                <strong>Customer Portal URL (shown once — copy &amp; share securely):</strong>
+              </div>
+              <div className="sf-row" style={{ gap: "0.5rem", marginTop: "0.35rem", flexWrap: "wrap" }}>
+                <a
+                  href={latestCreatedLink.portalPath}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  data-testid="generated-portal-link"
+                  style={{ wordBreak: "break-all" }}
+                >
+                  {`${window.location.origin}${latestCreatedLink.portalPath}`}
+                </a>
+                <button
+                  type="button"
+                  data-testid="copy-portal-link-btn"
+                  onClick={() => {
+                    const fullUrl = `${window.location.origin}${latestCreatedLink.portalPath}`;
+                    void navigator.clipboard
+                      ?.writeText(fullUrl)
+                      .then(() => setNotice("Customer portal link copied to clipboard."))
+                      .catch(() => setNotice("Copy failed — select and copy the link manually."));
+                  }}
+                >
+                  Copy Portal Link
+                </button>
+              </div>
             </div>
           )}
 

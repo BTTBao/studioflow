@@ -7,13 +7,19 @@ import type {
   StudioResourceDTO,
   StudioResourceType,
 } from "../api/client";
+import {
+  DEFAULT_TENANT_TIMEZONE,
+  formatTenantDateTimeLocal,
+  isoToTenantDateTimeLocal,
+  toVnIsoFromLocalInput,
+} from "../utils/dates";
 
 interface StudioSchedulingPageProps {
   client: StudioFlowClient;
   permissions: string[];
 }
 
-const DEFAULT_STUDIO_TZ = "Asia/Ho_Chi_Minh";
+const DEFAULT_STUDIO_TZ = DEFAULT_TENANT_TIMEZONE;
 
 function formatLocalTime(iso: string, timeZone: string): string {
   try {
@@ -51,9 +57,9 @@ export function StudioSchedulingPage({ client, permissions }: StudioSchedulingPa
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Calendar range (default 7-day window in Vietnam timezone)
-  const [calStart, setCalStart] = useState("2027-02-01T00:00");
-  const [calEnd, setCalEnd] = useState("2027-02-08T00:00");
+  // Calendar range (dynamic today → today + 7 days in Asia/Ho_Chi_Minh)
+  const [calStart, setCalStart] = useState(() => formatTenantDateTimeLocal(0, 0, 0));
+  const [calEnd, setCalEnd] = useState(() => formatTenantDateTimeLocal(7, 0, 0));
 
   // Create resource form
   const [resType, setResType] = useState<StudioResourceType>("studio_room");
@@ -61,23 +67,30 @@ export function StudioSchedulingPage({ client, permissions }: StudioSchedulingPa
   const [resName, setResName] = useState("");
   const [resNotes, setResNotes] = useState("");
 
-  // Unavailability form
+  // Unavailability form (dynamic tomorrow 09:00–12:00 +07:00)
   const [unavailResourceId, setUnavailResourceId] = useState("");
   const [unavailReason, setUnavailReason] = useState<
     "leave" | "maintenance" | "studio_closure" | "other"
   >("maintenance");
-  const [unavailStart, setUnavailStart] = useState("2027-02-02T09:00");
-  const [unavailEnd, setUnavailEnd] = useState("2027-02-02T12:00");
+  const [unavailStart, setUnavailStart] = useState(() => formatTenantDateTimeLocal(1, 9, 0));
+  const [unavailEnd, setUnavailEnd] = useState(() => formatTenantDateTimeLocal(1, 12, 0));
   const [unavailNotes, setUnavailNotes] = useState("");
 
-  // Create booking form
+  // Create booking form (dynamic tomorrow 09:00–11:00 +07:00)
   const [bookingCode, setBookingCode] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [sessionType, setSessionType] = useState("Pre-wedding Studio Session");
-  const [bookingStart, setBookingStart] = useState("2027-02-02T09:00");
-  const [bookingEnd, setBookingEnd] = useState("2027-02-02T11:00");
+  const [bookingStart, setBookingStart] = useState(() => formatTenantDateTimeLocal(1, 9, 0));
+  const [bookingEnd, setBookingEnd] = useState(() => formatTenantDateTimeLocal(1, 11, 0));
   const [selectedResourceIds, setSelectedResourceIds] = useState<string[]>([]);
   const [bookingNotes, setBookingNotes] = useState("");
+
+  // B5: Edit Draft Booking state
+  const [editDraftBooking, setEditDraftBooking] = useState<StudioBookingDTO | null>(null);
+  const [editSessionType, setEditSessionType] = useState("");
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
+  const [editNotes, setEditNotes] = useState("");
 
   // Cancel reason
   const [cancelReason, setCancelReason] = useState("Customer requested reschedule");
@@ -236,6 +249,36 @@ export function StudioSchedulingPage({ client, permissions }: StudioSchedulingPa
     }
   }
 
+  function startEditDraftBooking(booking: StudioBookingDTO) {
+    setEditDraftBooking(booking);
+    setEditSessionType(booking.sessionType);
+    setEditStart(isoToTenantDateTimeLocal(booking.startsAt));
+    setEditEnd(isoToTenantDateTimeLocal(booking.endsAt));
+    setEditNotes(booking.notes ?? "");
+  }
+
+  async function handleSaveDraftBooking(e: FormEvent) {
+    e.preventDefault();
+    if (!editDraftBooking) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await client.updateStudioBooking(editDraftBooking.id, {
+        expectedVersion: editDraftBooking.version,
+        sessionType: editSessionType.trim(),
+        startsAt: toVnIsoFromLocalInput(editStart),
+        endsAt: toVnIsoFromLocalInput(editEnd),
+        notes: editNotes.trim() || null,
+      });
+      setEditDraftBooking(null);
+      setSelectedBooking(updated);
+      await loadData();
+      setNotice(`Draft booking ${updated.bookingCode} updated.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update draft booking.");
+    }
+  }
+
   return (
     <section className="sf-grid" data-testid="studio-scheduling-page">
       {error && (
@@ -289,6 +332,7 @@ export function StudioSchedulingPage({ client, permissions }: StudioSchedulingPa
           </button>
         </div>
 
+        <div className="sf-table-wrap">
         <table className="sf-table" data-testid="studio-availability-table">
           <thead>
             <tr>
@@ -346,6 +390,7 @@ export function StudioSchedulingPage({ client, permissions }: StudioSchedulingPa
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Resource Management (Owner/Manager) */}
@@ -557,6 +602,7 @@ export function StudioSchedulingPage({ client, permissions }: StudioSchedulingPa
       {/* Booking List & Details */}
       <div className="sf-card">
         <h3>Studio Bookings</h3>
+        <div className="sf-table-wrap">
         <table className="sf-table" data-testid="studio-bookings-table">
           <thead>
             <tr>
@@ -590,6 +636,15 @@ export function StudioSchedulingPage({ client, permissions }: StudioSchedulingPa
                   </span>
                 </td>
                 <td>
+                  {b.status === "draft" && canManageBookings && (
+                    <button
+                      type="button"
+                      data-testid={`edit-draft-booking-${b.bookingCode}`}
+                      onClick={() => startEditDraftBooking(b)}
+                    >
+                      Edit Draft
+                    </button>
+                  )}
                   {b.status === "draft" && canConfirmBookings && (
                     <button
                       type="button"
@@ -627,6 +682,59 @@ export function StudioSchedulingPage({ client, permissions }: StudioSchedulingPa
             )}
           </tbody>
         </table>
+        </div>
+
+        {editDraftBooking && (
+          <div className="sf-card" style={{ marginTop: "0.75rem" }} data-testid="edit-booking-draft-panel">
+            <h4>Edit Draft Studio Booking: {editDraftBooking.bookingCode}</h4>
+            <form className="sf-form" onSubmit={(e) => void handleSaveDraftBooking(e)}>
+              <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+                <label>
+                  Session Type
+                  <input
+                    data-testid="edit-booking-session-input"
+                    value={editSessionType}
+                    onChange={(e) => setEditSessionType(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Starts (+07:00)
+                  <input
+                    type="datetime-local"
+                    value={editStart}
+                    onChange={(e) => setEditStart(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Ends (+07:00)
+                  <input
+                    type="datetime-local"
+                    value={editEnd}
+                    onChange={(e) => setEditEnd(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Notes
+                  <input
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="sf-row" style={{ gap: "0.5rem" }}>
+                <button type="submit" data-testid="save-booking-draft-btn">
+                  Save Draft
+                </button>
+                <button type="button" onClick={() => setEditDraftBooking(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {selectedBooking && (
           <div className="sf-card" data-testid="booking-details-panel">

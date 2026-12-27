@@ -1639,6 +1639,57 @@ export class StudioFlowClient {
     });
   }
 
+  addProductionTask(
+    jobId: string,
+    payload: {
+      title: string;
+      taskType: "culling" | "retouching" | "color_grading" | "qa_review" | "album_prep" | "other";
+      assignedStaffUserId?: string | null;
+    },
+  ): Promise<PhotoProductionTaskDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/tasks`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateProductionTask(
+    jobId: string,
+    taskId: string,
+    status: "todo" | "in_progress" | "done",
+  ): Promise<PhotoProductionTaskDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/tasks/${taskId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  // Batch P12-B: Public one-time staff invite acceptance (verified route: /api/v1/tenants/invites/accept)
+  async acceptStaffInvite(payload: {
+    inviteToken: string;
+    password: string;
+    fullName?: string;
+  }): Promise<TenantMemberDTO> {
+    const res = await fetch(`${this.baseUrl}/api/v1/tenants/invites/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let message = `Request failed (${res.status})`;
+      try {
+        const errBody = (await res.json()) as ApiErrorBody;
+        if (errBody.error?.message) {
+          message = errBody.error.message;
+        }
+      } catch {
+        // Ignore non-JSON error
+      }
+      throw new Error(message);
+    }
+    return (await res.json()) as TenantMemberDTO;
+  }
+
   // Batch P11-A: Notifications
   listInAppNotifications(options?: {
     unreadOnly?: boolean;
