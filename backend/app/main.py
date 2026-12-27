@@ -52,9 +52,15 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origins,
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Tenant-Id"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Tenant-Id",
+            "X-CSRF-Token",
+            "X-Auth-Transport",
+        ],
     )
 
     register_exception_handlers(app)

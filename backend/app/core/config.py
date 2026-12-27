@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -51,6 +53,31 @@ class Settings(BaseSettings):
         ge=60,
         le=2592000,
         alias="REFRESH_TOKEN_TTL_SECONDS",
+    )
+    # Cookie-based refresh token transport & CSRF settings
+    auth_refresh_cookie_name: str = Field(
+        default="sf_refresh_token",
+        alias="AUTH_REFRESH_COOKIE_NAME",
+    )
+    auth_csrf_cookie_name: str = Field(
+        default="sf_csrf_token",
+        alias="AUTH_CSRF_COOKIE_NAME",
+    )
+    auth_cookie_secure: bool = Field(
+        default=False,
+        alias="AUTH_COOKIE_SECURE",
+    )
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = Field(
+        default="lax",
+        alias="AUTH_COOKIE_SAMESITE",
+    )
+    auth_cookie_path: str = Field(
+        default="/api/v1/auth",
+        alias="AUTH_COOKIE_PATH",
+    )
+    auth_cookie_domain: str | None = Field(
+        default=None,
+        alias="AUTH_COOKIE_DOMAIN",
     )
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],

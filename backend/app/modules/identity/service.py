@@ -10,6 +10,7 @@ from app.core.errors import (
     AccountDisabledError,
     AuthenticationError,
     InvalidCredentialsError,
+    ResourceNotFoundError,
     TokenRevokedError,
 )
 from app.core.security import (
@@ -28,10 +29,19 @@ class AuthTokenBundle:
     access_token: str
     refresh_token: str
     expires_in: int
+    session_id: UUID
+    session_family_id: UUID
 
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+def _sanitize_meta(value: str | None, max_len: int) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned[:max_len] if cleaned else None
 
 
 def create_user(
@@ -67,12 +77,36 @@ def _revoke_token_family(db: Session, *, family_id: UUID, revoked_at: datetime) 
     )
 
 
+def is_session_family_active(
+    db: Session,
+    *,
+    user_id: UUID,
+    family_id: UUID,
+    now: datetime | None = None,
+) -> bool:
+    """Return True iff the user still has an unrevoked, unexpired session in this family."""
+    current_time = now or datetime.now(UTC)
+    row = db.execute(
+        select(RefreshSession.id)
+        .where(
+            RefreshSession.user_id == user_id,
+            RefreshSession.family_id == family_id,
+            RefreshSession.revoked_at.is_(None),
+            RefreshSession.expires_at > current_time,
+        )
+        .limit(1)
+    ).scalar_one_or_none()
+    return row is not None
+
+
 def authenticate_user(
     db: Session,
     settings: Settings,
     *,
     email: str,
     password: str,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
     now: datetime | None = None,
 ) -> AuthTokenBundle:
     """Authenticate a user with email/password and issue a JWT + opaque refresh token."""
@@ -91,12 +125,16 @@ def authenticate_user(
         raise AccountDisabledError()
 
     raw_refresh_token = generate_opaque_refresh_token()
+    family_id = uuid4()
     refresh_session = RefreshSession(
         id=uuid4(),
         user_id=user.id,
-        family_id=uuid4(),
+        family_id=family_id,
         token_hash=hash_refresh_token(raw_refresh_token),
         expires_at=current_time + timedelta(seconds=settings.refresh_token_ttl_seconds),
+        user_agent=_sanitize_meta(user_agent, 255),
+        ip_address=_sanitize_meta(ip_address, 64),
+        last_used_at=current_time,
     )
     db.add(refresh_session)
     db.commit()
@@ -105,11 +143,14 @@ def authenticate_user(
         user_id=user.id,
         settings=settings,
         now=current_time,
+        session_family_id=family_id,
     )
     return AuthTokenBundle(
         access_token=access_token,
         refresh_token=raw_refresh_token,
         expires_in=expires_in,
+        session_id=refresh_session.id,
+        session_family_id=family_id,
     )
 
 
@@ -118,6 +159,8 @@ def rotate_refresh_token(
     settings: Settings,
     *,
     raw_refresh_token: str,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
     now: datetime | None = None,
 ) -> AuthTokenBundle:
     """Rotate an opaque refresh token and revoke the entire family on reuse."""
@@ -157,6 +200,9 @@ def rotate_refresh_token(
         family_id=existing_session.family_id,
         token_hash=hash_refresh_token(new_raw_token),
         expires_at=current_time + timedelta(seconds=settings.refresh_token_ttl_seconds),
+        user_agent=_sanitize_meta(user_agent, 255) or existing_session.user_agent,
+        ip_address=_sanitize_meta(ip_address, 64) or existing_session.ip_address,
+        last_used_at=current_time,
     )
     db.add(new_session)
     db.flush()
@@ -169,11 +215,14 @@ def rotate_refresh_token(
         user_id=user.id,
         settings=settings,
         now=current_time,
+        session_family_id=existing_session.family_id,
     )
     return AuthTokenBundle(
         access_token=access_token,
         refresh_token=new_raw_token,
         expires_in=expires_in,
+        session_id=new_session.id,
+        session_family_id=existing_session.family_id,
     )
 
 
@@ -198,6 +247,80 @@ def revoke_refresh_session(
 
     _revoke_token_family(db, family_id=existing_session.family_id, revoked_at=current_time)
     db.commit()
+
+
+def list_active_sessions(
+    db: Session,
+    *,
+    user_id: UUID,
+    now: datetime | None = None,
+) -> list[RefreshSession]:
+    """Return active (unrevoked, unexpired) refresh sessions belonging to the user."""
+    current_time = now or datetime.now(UTC)
+    return list(
+        db.execute(
+            select(RefreshSession)
+            .where(
+                RefreshSession.user_id == user_id,
+                RefreshSession.revoked_at.is_(None),
+                RefreshSession.expires_at > current_time,
+            )
+            .order_by(RefreshSession.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+
+
+def revoke_user_session_by_id(
+    db: Session,
+    *,
+    user_id: UUID,
+    session_id: UUID,
+    now: datetime | None = None,
+) -> None:
+    """Revoke a specific session (and its token family) owned by the authenticated user."""
+    current_time = now or datetime.now(UTC)
+    session_row = db.execute(
+        select(RefreshSession)
+        .where(
+            RefreshSession.id == session_id,
+            RefreshSession.user_id == user_id,
+        )
+        .with_for_update()
+    ).scalar_one_or_none()
+    if session_row is None:
+        raise ResourceNotFoundError("Active session was not found for the current user.")
+
+    _revoke_token_family(db, family_id=session_row.family_id, revoked_at=current_time)
+    db.commit()
+
+
+def revoke_other_user_sessions(
+    db: Session,
+    *,
+    user_id: UUID,
+    keep_family_id: UUID,
+    now: datetime | None = None,
+) -> int:
+    """Revoke all active refresh sessions for the user except the current session family."""
+    current_time = now or datetime.now(UTC)
+    revoked_ids = (
+        db.execute(
+            update(RefreshSession)
+            .where(
+                RefreshSession.user_id == user_id,
+                RefreshSession.family_id != keep_family_id,
+                RefreshSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=current_time)
+            .returning(RefreshSession.id)
+        )
+        .scalars()
+        .all()
+    )
+    db.commit()
+    return len(revoked_ids)
 
 
 def revoke_all_user_sessions(

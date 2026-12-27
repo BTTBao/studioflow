@@ -229,6 +229,17 @@ export interface TenantBrandingDTO {
   updatedAt: string | null;
 }
 
+export interface ActiveSessionDTO {
+  id: string;
+  familyId: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  isCurrent: boolean;
+}
+
 export class StudioFlowApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -240,10 +251,26 @@ export class StudioFlowApiError extends Error {
   }
 }
 
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const parts = document.cookie ? document.cookie.split("; ") : [];
+  for (const part of parts) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = decodeURIComponent(part.slice(0, eqIdx));
+    if (key === name) {
+      return decodeURIComponent(part.slice(eqIdx + 1));
+    }
+  }
+  return null;
+}
+
 export class StudioFlowClient {
   private baseUrl: string;
   private accessToken: string | null = null;
+  private csrfToken: string | null = null;
   private tenantIdHeader: string | null = null;
+  private refreshInFlight: Promise<boolean> | null = null;
 
   constructor(baseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000") {
     this.baseUrl = baseUrl.replace(/\/$/, "");
@@ -252,9 +279,24 @@ export class StudioFlowClient {
   setSession(accessToken: string | null, tenantIdHeader: string | null = null): void {
     this.accessToken = accessToken;
     this.tenantIdHeader = tenantIdHeader;
+    if (accessToken === null) {
+      this.csrfToken = null;
+    }
   }
 
-  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  setTenantHeader(tenantIdHeader: string | null): void {
+    this.tenantIdHeader = tenantIdHeader;
+  }
+
+  getCsrfToken(): string | null {
+    return readCookie("sf_csrf_token") ?? this.csrfToken;
+  }
+
+  hasSessionCookieHint(): boolean {
+    return Boolean(this.getCsrfToken());
+  }
+
+  async request<T>(path: string, init: RequestInit = {}, allowRefreshRetry = true): Promise<T> {
     const headers = new Headers(init.headers);
     if (!headers.has("Content-Type") && init.body) {
       headers.set("Content-Type", "application/json");
@@ -266,7 +308,26 @@ export class StudioFlowClient {
       headers.set("X-Tenant-Id", this.tenantIdHeader);
     }
 
-    const res = await fetch(`${this.baseUrl}${path}`, { ...init, headers });
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
+
+    if (
+      res.status === 401 &&
+      allowRefreshRetry &&
+      this.accessToken !== null &&
+      !path.startsWith("/api/v1/auth/login") &&
+      !path.startsWith("/api/v1/auth/refresh") &&
+      !path.startsWith("/api/v1/auth/logout")
+    ) {
+      const refreshed = await this.tryRefreshAccessToken();
+      if (refreshed) {
+        return this.request<T>(path, init, false);
+      }
+    }
+
     if (res.status === 204) {
       return undefined as T;
     }
@@ -282,18 +343,94 @@ export class StudioFlowClient {
     return data;
   }
 
-  login(email: string, password: string): Promise<{ accessToken: string; refreshToken: string }> {
-    return this.request("/api/v1/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
-    });
+  private async tryRefreshAccessToken(): Promise<boolean> {
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = this.refreshSession()
+        .then(() => true)
+        .catch(() => false)
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
   }
 
-  logout(refreshToken: string): Promise<void> {
-    return this.request("/api/v1/auth/logout", {
-      method: "POST",
-      body: JSON.stringify({ refreshToken }),
-    });
+  async login(
+    email: string,
+    password: string,
+  ): Promise<{ accessToken: string; expiresIn: number; csrfToken?: string | null }> {
+    const result = await this.request<{
+      accessToken: string;
+      expiresIn: number;
+      csrfToken?: string | null;
+    }>(
+      "/api/v1/auth/login",
+      {
+        method: "POST",
+        headers: { "X-Auth-Transport": "cookie" },
+        body: JSON.stringify({ email, password }),
+      },
+      false,
+    );
+    this.accessToken = result.accessToken;
+    this.csrfToken = result.csrfToken ?? readCookie("sf_csrf_token");
+    return result;
+  }
+
+  async refreshSession(): Promise<{
+    accessToken: string;
+    expiresIn: number;
+    csrfToken?: string | null;
+  }> {
+    const csrf = this.getCsrfToken();
+    const headers: Record<string, string> = { "X-Auth-Transport": "cookie" };
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
+    const result = await this.request<{
+      accessToken: string;
+      expiresIn: number;
+      csrfToken?: string | null;
+    }>(
+      "/api/v1/auth/refresh",
+      {
+        method: "POST",
+        headers,
+      },
+      false,
+    );
+    this.accessToken = result.accessToken;
+    this.csrfToken = result.csrfToken ?? readCookie("sf_csrf_token");
+    return result;
+  }
+
+  async logout(): Promise<void> {
+    const csrf = this.getCsrfToken();
+    const headers: Record<string, string> = {};
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
+    await this.request<void>(
+      "/api/v1/auth/logout",
+      {
+        method: "POST",
+        headers,
+      },
+      false,
+    );
+    this.setSession(null);
+  }
+
+  listActiveSessions(): Promise<ActiveSessionDTO[]> {
+    return this.request("/api/v1/auth/sessions");
+  }
+
+  revokeSession(sessionId: string): Promise<void> {
+    return this.request(`/api/v1/auth/sessions/${sessionId}`, { method: "DELETE" });
+  }
+
+  revokeOtherSessions(): Promise<{ revokedCount: number }> {
+    return this.request("/api/v1/auth/sessions/revoke-others", { method: "POST" });
   }
 
   getTenantContext(): Promise<TenantContextInfo> {
