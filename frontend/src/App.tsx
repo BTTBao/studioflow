@@ -5,45 +5,31 @@ import { BrandingSettingsPage } from "./pages/BrandingSettingsPage";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
 import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
 import { DraftOrdersPage } from "./pages/DraftOrdersPage";
+import { SessionsPage } from "./pages/SessionsPage";
 import { TenantBrandingProvider, useTenantBranding } from "./theme/BrandingProvider";
 
-type ActiveTab = "catalog" | "orders" | "custody" | "calendar" | "branding";
+type ActiveTab = "catalog" | "orders" | "custody" | "calendar" | "branding" | "sessions";
 
-const SESSION_STORAGE_KEY = "sf_session_v1";
+const TENANT_PREF_KEY = "sf_active_tenant_id";
 
-interface StoredSession {
-  accessToken: string;
-  refreshToken: string;
-  tenantId: string | null;
-}
-
-function readStoredSession(): StoredSession | null {
+function readSelectedTenantId(): string | null {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredSession>;
-    if (typeof parsed.accessToken !== "string" || typeof parsed.refreshToken !== "string") {
-      return null;
-    }
-    return {
-      accessToken: parsed.accessToken,
-      refreshToken: parsed.refreshToken,
-      tenantId: typeof parsed.tenantId === "string" ? parsed.tenantId : null,
-    };
+    const val = window.sessionStorage.getItem(TENANT_PREF_KEY);
+    return val && val.trim() ? val.trim() : null;
   } catch {
     return null;
   }
 }
 
-function saveStoredSession(session: StoredSession | null): void {
+function saveSelectedTenantId(tenantId: string | null): void {
   try {
-    if (!session) {
-      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    if (!tenantId) {
+      window.sessionStorage.removeItem(TENANT_PREF_KEY);
     } else {
-      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      window.sessionStorage.setItem(TENANT_PREF_KEY, tenantId);
     }
   } catch {
-    // Ignore storage unavailability
+    // Ignore storage errors
   }
 }
 
@@ -52,7 +38,6 @@ function StudioFlowShell() {
   const { branding, setBranding, resetBranding } = useTenantBranding();
 
   const [tenantCtx, setTenantCtx] = useState<TenantContextInfo | null>(null);
-  const [refreshToken, setRefreshToken] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>("catalog");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -60,15 +45,13 @@ function StudioFlowShell() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [hydrating, setHydrating] = useState(true);
 
-  const hydrateAuthenticatedSession = useCallback(
-    async (accessToken: string, nextRefreshToken: string, tenantIdHeader: string | null) => {
-      // Always clear previous tenant branding before applying a new tenant context
+  const hydrateTenantAndBranding = useCallback(
+    async (tenantIdHeader: string | null) => {
       resetBranding();
-      client.setSession(accessToken, tenantIdHeader);
+      client.setTenantHeader(tenantIdHeader);
       const ctx = await client.getTenantContext();
       const brandingRes = await client.getCurrentBranding();
       setTenantCtx(ctx);
-      setRefreshToken(nextRefreshToken);
       setBranding({
         studioName: brandingRes.studioName,
         logoUrl: brandingRes.logoUrl,
@@ -79,72 +62,60 @@ function StudioFlowShell() {
         accentForegroundColor: brandingRes.accentForegroundColor,
         surfaceForegroundColor: brandingRes.surfaceForegroundColor,
       });
-      saveStoredSession({
-        accessToken,
-        refreshToken: nextRefreshToken,
-        tenantId: tenantIdHeader,
-      });
+      saveSelectedTenantId(tenantIdHeader);
     },
     [client, resetBranding, setBranding],
   );
 
+  // Restore session after browser reload using HttpOnly refresh cookie + CSRF double-submit
   useEffect(() => {
-    const existing = readStoredSession();
-    if (!existing) {
+    if (!client.hasSessionCookieHint()) {
       setHydrating(false);
       return;
     }
-    void hydrateAuthenticatedSession(
-      existing.accessToken,
-      existing.refreshToken,
-      existing.tenantId,
-    )
+    const storedTenant = readSelectedTenantId();
+    void client
+      .refreshSession()
+      .then(() => hydrateTenantAndBranding(storedTenant))
       .catch(() => {
-        saveStoredSession(null);
+        saveSelectedTenantId(null);
         client.setSession(null);
         setTenantCtx(null);
-        setRefreshToken(null);
         resetBranding();
       })
       .finally(() => {
         setHydrating(false);
       });
-  }, [client, hydrateAuthenticatedSession, resetBranding]);
+  }, [client, hydrateTenantAndBranding, resetBranding]);
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setLoginError(null);
     try {
-      const tokens = await client.login(email, password);
+      await client.login(email, password);
       const requestedTenant = tenantIdInput.trim() || null;
-      await hydrateAuthenticatedSession(tokens.accessToken, tokens.refreshToken, requestedTenant);
+      await hydrateTenantAndBranding(requestedTenant);
       setActiveTab("catalog");
       setPassword("");
     } catch (err) {
-      saveStoredSession(null);
+      saveSelectedTenantId(null);
       client.setSession(null);
       setTenantCtx(null);
-      setRefreshToken(null);
       resetBranding();
       setLoginError(err instanceof Error ? err.message : "Authentication failed.");
     }
   }
 
   async function handleSignOut() {
-    const tokenToRevoke = refreshToken;
-    saveStoredSession(null);
+    saveSelectedTenantId(null);
     setTenantCtx(null);
-    setRefreshToken(null);
     setActiveTab("catalog");
     resetBranding();
-    if (tokenToRevoke) {
-      try {
-        await client.logout(tokenToRevoke);
-      } catch {
-        // Best-effort server-side revocation even if token already expired
-      }
+    try {
+      await client.logout();
+    } catch {
+      client.setSession(null);
     }
-    client.setSession(null);
   }
 
   const canManageBranding = tenantCtx?.permissions.includes("tenant.branding:manage") ?? false;
@@ -206,6 +177,13 @@ function StudioFlowShell() {
                 Branding Settings
               </button>
             )}
+            <button
+              type="button"
+              className={activeTab === "sessions" ? "active" : ""}
+              onClick={() => setActiveTab("sessions")}
+            >
+              Sessions
+            </button>
           </nav>
         )}
         {tenantCtx && (
@@ -264,8 +242,13 @@ function StudioFlowShell() {
           <CustodyIncidentsPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "calendar" ? (
           <AvailabilityCalendarPage client={client} permissions={tenantCtx.permissions} />
-        ) : (
+        ) : activeTab === "branding" ? (
           <BrandingSettingsPage client={client} permissions={tenantCtx.permissions} />
+        ) : (
+          <SessionsPage
+            client={client}
+            onCurrentSessionRevoked={() => void handleSignOut()}
+          />
         )}
       </main>
     </div>

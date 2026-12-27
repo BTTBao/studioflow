@@ -50,6 +50,12 @@ class AuthorizationError(AppError):
     message = "You do not have permission to perform this action."
 
 
+class CsrfValidationError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "CSRF_VALIDATION_FAILED"
+    message = "CSRF or origin validation failed for cookie-authenticated request."
+
+
 class AssetNotFoundError(AppError):
     status_code = status.HTTP_404_NOT_FOUND
     code = "ASSET_NOT_FOUND"
