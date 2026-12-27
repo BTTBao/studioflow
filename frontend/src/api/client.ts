@@ -1130,6 +1130,111 @@ export class StudioFlowClient {
       method: "POST",
     });
   }
+
+  getApiBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  listPhotoAlbums(limit = 50, offset = 0): Promise<PaginatedResponse<PhotoAlbumDTO>> {
+    return this.request(`/api/v1/photo-albums?limit=${limit}&offset=${offset}`);
+  }
+
+  getPhotoAlbum(albumId: string): Promise<PhotoAlbumDTO> {
+    return this.request(`/api/v1/photo-albums/${albumId}`);
+  }
+
+  createPhotoAlbum(payload: {
+    customerId: string;
+    title: string;
+    description?: string | null;
+    allowFullResDownload?: boolean;
+  }): Promise<PhotoAlbumDTO> {
+    return this.request("/api/v1/photo-albums", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updatePhotoAlbum(
+    albumId: string,
+    payload: {
+      title?: string;
+      description?: string | null;
+      allowFullResDownload?: boolean;
+    },
+  ): Promise<PhotoAlbumDTO> {
+    return this.request(`/api/v1/photo-albums/${albumId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async uploadPhotoAsset(
+    albumId: string,
+    file: File,
+    options: { isCustomerVisible?: boolean; allowDownload?: boolean } = {},
+  ): Promise<PhotoAssetDTO> {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("isCustomerVisible", String(options.isCustomerVisible ?? true));
+    formData.append("allowDownload", String(options.allowDownload ?? true));
+
+    const headers: Record<string, string> = {};
+    if (this.accessToken) {
+      headers.Authorization = `Bearer ${this.accessToken}`;
+    }
+    if (this.tenantIdHeader) {
+      headers["X-Tenant-Id"] = this.tenantIdHeader;
+    }
+
+    const res = await fetch(`${this.baseUrl}/api/v1/photo-albums/${albumId}/assets`, {
+      method: "POST",
+      headers,
+      body: formData,
+      credentials: "include",
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => null)) as
+        | { error?: { message?: string } }
+        | null;
+      throw new Error(payload?.error?.message ?? `Photo upload failed (${res.status}).`);
+    }
+    return (await res.json()) as PhotoAssetDTO;
+  }
+
+  deletePhotoAsset(albumId: string, assetId: string): Promise<void> {
+    return this.request(`/api/v1/photo-albums/${albumId}/assets/${assetId}`, {
+      method: "DELETE",
+    });
+  }
+
+  publishPhotoAlbum(albumId: string): Promise<PhotoAlbumDTO> {
+    return this.request(`/api/v1/photo-albums/${albumId}/publish`, {
+      method: "POST",
+    });
+  }
+
+  archivePhotoAlbum(albumId: string): Promise<PhotoAlbumDTO> {
+    return this.request(`/api/v1/photo-albums/${albumId}/archive`, {
+      method: "POST",
+    });
+  }
+
+  createAlbumAccessLink(
+    albumId: string,
+    payload: { label?: string | null; expiresInHours?: number; allowDownload?: boolean },
+  ): Promise<CreatedAccessLinkDTO> {
+    return this.request(`/api/v1/photo-albums/${albumId}/access-links`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  revokeAlbumAccessLink(albumId: string, grantId: string): Promise<PhotoAlbumAccessGrantDTO> {
+    return this.request(`/api/v1/photo-albums/${albumId}/access-links/${grantId}/revoke`, {
+      method: "POST",
+    });
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -1262,6 +1367,102 @@ export interface OrderFinancialSummaryDTO {
   refundRequests: RefundRequestDTO[];
   proposedCharges: ProposedChargeDTO[];
   movements: FinancialJournalEntryDTO[];
+}
+
+export interface PhotoAssetDTO {
+  id: string;
+  tenantId: string;
+  albumId: string;
+  displayFilename: string;
+  detectedMimeType: string;
+  width: number;
+  height: number;
+  byteSize: number;
+  sha256Checksum: string;
+  isCustomerVisible: boolean;
+  allowDownload: boolean;
+  sortOrder: number;
+  uploadedByUserId: string;
+  createdAt: string;
+}
+
+export interface PhotoAlbumAccessGrantDTO {
+  id: string;
+  tenantId: string;
+  albumId: string;
+  label: string | null;
+  allowDownload: boolean;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  lastAccessedAt: string | null;
+  isActive: boolean;
+}
+
+export interface CreatedAccessLinkDTO {
+  grant: PhotoAlbumAccessGrantDTO;
+  accessToken: string;
+  portalPath: string;
+}
+
+export interface PhotoDeliveryEventDTO {
+  id: string;
+  albumId: string;
+  assetId: string | null;
+  accessTokenId: string | null;
+  eventType: string;
+  actorType: "staff" | "customer";
+  actorUserId: string | null;
+  details: string | null;
+  occurredAt: string;
+}
+
+export interface PhotoAlbumDTO {
+  id: string;
+  tenantId: string;
+  customerId: string;
+  customerName: string;
+  title: string;
+  description: string | null;
+  status: "draft" | "published" | "archived";
+  allowFullResDownload: boolean;
+  coverAssetId: string | null;
+  publishedByUserId: string | null;
+  publishedAt: string | null;
+  archivedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+  assetCount: number;
+  activeGrantCount: number;
+  assets: PhotoAssetDTO[];
+  accessGrants: PhotoAlbumAccessGrantDTO[];
+  recentEvents: PhotoDeliveryEventDTO[];
+}
+
+export interface PortalPhotoAssetDTO {
+  id: string;
+  displayFilename: string;
+  detectedMimeType: string;
+  width: number;
+  height: number;
+  byteSize: number;
+  canDownload: boolean;
+  thumbnailUrl: string;
+  previewUrl: string;
+  downloadUrl: string | null;
+}
+
+export interface PortalAlbumViewDTO {
+  albumId: string;
+  title: string;
+  description: string | null;
+  publishedAt: string | null;
+  allowDownload: boolean;
+  coverAssetId: string | null;
+  branding: TenantBrandingDTO;
+  assets: PortalPhotoAssetDTO[];
 }
 
 export const studioFlowClient = new StudioFlowClient();
