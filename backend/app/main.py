@@ -29,7 +29,7 @@ from app.modules.scheduling.router import router as scheduling_router
 from app.modules.studio_services.router import router as studio_services_router
 from app.modules.tenancy.router import router as tenancy_router
 
-EXPECTED_ALEMBIC_HEAD = "20261227_0020"
+EXPECTED_ALEMBIC_HEAD = "20261227_0021"
 
 
 def _probe_postgres_and_migrations(app: FastAPI) -> tuple[bool, bool, str | None]:

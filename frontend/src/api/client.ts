@@ -1454,6 +1454,106 @@ export class StudioFlowClient {
     const qs = versionId ? `?versionId=${versionId}` : "";
     return this.request(`/api/v1/studio/packages/${packageId}/preview${qs}`);
   }
+
+  // Batch P10-B: Studio Service Bookings
+  listServiceBookings(options?: {
+    status?: ServiceBookingStatus;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<ServiceBookingDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/studio/service-bookings?${params.toString()}`);
+  }
+
+  createServiceBooking(
+    payload: {
+      bookingCode: string;
+      customerId: string;
+      packageVersionId: string;
+      linkedRentalOrderId?: string | null;
+      notes?: string | null;
+      sessions: Array<{
+        startsAt: string;
+        endsAt: string;
+        studioTimezone?: string;
+        notes?: string | null;
+        assignments: Array<{ resourceId: string; roleLabel?: string | null }>;
+      }>;
+    },
+    idempotencyKey?: string,
+  ): Promise<ServiceBookingDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request("/api/v1/studio/service-bookings", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  confirmServiceBooking(
+    serviceBookingId: string,
+    expectedVersion: number,
+    idempotencyKey?: string,
+  ): Promise<ServiceBookingDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/studio/service-bookings/${serviceBookingId}/confirm`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  rescheduleServiceBookingSession(
+    serviceBookingId: string,
+    payload: {
+      expectedVersion: number;
+      sessionLinkId: string;
+      reason: string;
+      newStartsAt: string;
+      newEndsAt: string;
+      studioTimezone?: string;
+      assignments: Array<{ resourceId: string; roleLabel?: string | null }>;
+    },
+    idempotencyKey?: string,
+  ): Promise<ServiceBookingDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/studio/service-bookings/${serviceBookingId}/reschedule`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  cancelServiceBooking(
+    serviceBookingId: string,
+    expectedVersion: number,
+    reason: string,
+  ): Promise<ServiceBookingDTO> {
+    return this.request(`/api/v1/studio/service-bookings/${serviceBookingId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, reason }),
+    });
+  }
+
+  completeServiceBookingSession(
+    serviceBookingId: string,
+    studioBookingId: string,
+    expectedVersion: number,
+  ): Promise<ServiceBookingDTO> {
+    return this.request(
+      `/api/v1/studio/service-bookings/${serviceBookingId}/sessions/${studioBookingId}/complete`,
+      {
+        method: "POST",
+        body: JSON.stringify({ expectedVersion }),
+      },
+    );
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -1905,6 +2005,63 @@ export interface ServicePackagePreviewDTO {
   costumeReservationNotice: string;
   requiredResourceTypes: string[];
   items: ServicePackageItemDTO[];
+}
+
+export type ServiceBookingStatus =
+  | "draft"
+  | "confirmed"
+  | "in_production"
+  | "completed"
+  | "cancelled";
+
+export interface LinkedRentalStatusDTO {
+  rentalOrderId: string | null;
+  rentalOrderCode: string | null;
+  rentalOrderStatus: string | null;
+  includesCostumeInPackage: boolean;
+  costumeSecured: boolean;
+  notice: string;
+}
+
+export interface ServiceBookingSessionDTO {
+  id: string;
+  sessionSequence: number;
+  isCurrent: boolean;
+  rescheduledFromSessionId: string | null;
+  studioBooking: StudioBookingDTO;
+}
+
+export interface ServiceBookingDTO {
+  id: string;
+  tenantId: string;
+  bookingCode: string;
+  customerId: string;
+  customerName: string;
+  packageId: string;
+  packageVersionId: string;
+  packageSnapshot: {
+    packageCode?: string;
+    packageName?: string;
+    versionNumber?: number;
+    includedEditedPhotosCount?: number;
+    includedDeliveredPhotosCount?: number;
+    referencePriceVnd?: number;
+    currency?: string;
+    includesCostumeRental?: boolean;
+  };
+  status: ServiceBookingStatus;
+  operationalCompletionStatus: "pending" | "completed";
+  financialSettlementStatus: string;
+  version: number;
+  notes: string | null;
+  cancellationReason: string | null;
+  linkedRental: LinkedRentalStatusDTO | null;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  sessions: ServiceBookingSessionDTO[];
 }
 
 export const studioFlowClient = new StudioFlowClient();

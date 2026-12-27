@@ -83,7 +83,9 @@ def _seed_deterministic_data(settings: Settings) -> None:
         with engine.begin() as conn:
             conn.execute(
                 text(
-                    "TRUNCATE TABLE studio_service_package_items, "
+                    "TRUNCATE TABLE studio_service_idempotency_records, "
+                    "studio_service_booking_sessions, studio_service_bookings, "
+                    "studio_service_package_items, "
                     "studio_service_package_versions, studio_service_packages, "
                     "studio_resource_unavailability, "
                     "studio_booking_resource_assignments, studio_bookings, "
