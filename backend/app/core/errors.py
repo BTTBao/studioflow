@@ -119,6 +119,30 @@ class PolicyNotApprovedError(AppError):
     )
 
 
+class AssetInCustodyError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ASSET_IN_CUSTODY"
+    message = "Physical asset is currently not in studio custody and cannot be handed over."
+
+
+class AssetUnavailableError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ASSET_UNAVAILABLE"
+    message = "Physical asset has an active operational block or open blocking incident."
+
+
+class IncidentAlreadyResolvedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "INCIDENT_ALREADY_RESOLVED"
+    message = "This operational incident has already been resolved."
+
+
+class CleaningBlockConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "CLEANING_BLOCK_CONFLICT"
+    message = "Overlapping active cleaning block already exists for this asset."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"
