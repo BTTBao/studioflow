@@ -394,6 +394,13 @@ export class StudioFlowClient {
     );
   }
 
+  confirmOrder(orderId: string, expectedVersion: number): Promise<RentalOrderDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
   listOperationalBlocks(activeOnly = true): Promise<OperationalBlockDTO[]> {
     return this.request(`/api/v1/rental/operational-blocks?activeOnly=${activeOnly}`);
   }
