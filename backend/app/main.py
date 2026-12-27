@@ -8,6 +8,7 @@ from app.core.config import Settings
 from app.core.errors import register_exception_handlers
 from app.db.session import create_db_engine, create_session_factory
 from app.modules.catalog.router import router as catalog_router
+from app.modules.finance.router import router as finance_router
 from app.modules.identity.router import router as identity_router
 from app.modules.rbac.router import router as rbac_router
 from app.modules.rental.availability_router import router as availability_router
@@ -75,6 +76,7 @@ def create_app(
     app.include_router(custody_router)
     app.include_router(availability_router)
     app.include_router(rental_policy_router)
+    app.include_router(finance_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 

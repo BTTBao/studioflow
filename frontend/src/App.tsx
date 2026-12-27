@@ -5,6 +5,7 @@ import { BrandingSettingsPage } from "./pages/BrandingSettingsPage";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
 import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
 import { DraftOrdersPage } from "./pages/DraftOrdersPage";
+import { FinanceSettlementPage } from "./pages/FinanceSettlementPage";
 import { RentalPolicyPage } from "./pages/RentalPolicyPage";
 import { SessionsPage } from "./pages/SessionsPage";
 import { StaffManagementPage } from "./pages/StaffManagementPage";
@@ -15,6 +16,7 @@ type ActiveTab =
   | "orders"
   | "custody"
   | "calendar"
+  | "finance"
   | "staff"
   | "policy"
   | "branding"
@@ -143,6 +145,7 @@ function StudioFlowShell() {
   const canManageBranding = tenantCtx?.permissions.includes("tenant.branding:manage") ?? false;
   const canReadStaff = tenantCtx?.permissions.includes("tenant.member:read") ?? false;
   const canManagePolicy = tenantCtx?.permissions.includes("rental.policy:manage") ?? false;
+  const canReadFinance = tenantCtx?.permissions.includes("finance.ledger:read") ?? false;
 
   return (
     <div className="sf-shell">
@@ -192,6 +195,15 @@ function StudioFlowShell() {
             >
               Availability Calendar
             </button>
+            {canReadFinance && (
+              <button
+                type="button"
+                className={activeTab === "finance" ? "active" : ""}
+                onClick={() => setActiveTab("finance")}
+              >
+                Finance &amp; Settlement
+              </button>
+            )}
             {canReadStaff && (
               <button
                 type="button"
@@ -284,6 +296,8 @@ function StudioFlowShell() {
           <CustodyIncidentsPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "calendar" ? (
           <AvailabilityCalendarPage client={client} permissions={tenantCtx.permissions} />
+        ) : activeTab === "finance" ? (
+          <FinanceSettlementPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "staff" ? (
           <StaffManagementPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "policy" ? (

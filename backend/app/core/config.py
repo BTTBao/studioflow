@@ -105,12 +105,31 @@ class Settings(BaseSettings):
         default=False,
         alias="RENTAL_SANDBOX_CONFIRMATION_ENABLED",
     )
+    # Test/sandbox-only manual financial recording & settlement gate
+    # (NEVER active in staging/production; real payment gateways are NOT integrated).
+    finance_manual_settlement_sandbox_enabled: bool = Field(
+        default=False,
+        alias="FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED",
+    )
+    # Require a distinct approver for refund requests (separation of duties).
+    finance_require_distinct_refund_approver: bool = Field(
+        default=True,
+        alias="FINANCE_REQUIRE_DISTINCT_REFUND_APPROVER",
+    )
 
     @property
     def is_sandbox_confirmation_allowed(self) -> bool:
         """Fail-closed guard: sandbox confirmation is ONLY permitted in development/test."""
         return (
             self.rental_sandbox_confirmation_enabled
+            and self.app_env in ("development", "test")
+        )
+
+    @property
+    def is_finance_sandbox_allowed(self) -> bool:
+        """Fail-closed guard: manual financial recording/settlement runs ONLY in dev/test."""
+        return (
+            self.finance_manual_settlement_sandbox_enabled
             and self.app_env in ("development", "test")
         )
 
