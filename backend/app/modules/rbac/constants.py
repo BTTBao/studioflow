@@ -48,6 +48,14 @@ class PermissionCode(StrEnum):
     STUDIO_BOOKING_READ = "studio.booking:read"
     STUDIO_BOOKING_MANAGE = "studio.booking:manage"
     STUDIO_BOOKING_CONFIRM = "studio.booking:confirm"
+    STUDIO_PACKAGE_READ = "studio.package:read"
+    STUDIO_PACKAGE_MANAGE = "studio.package:manage"
+    STUDIO_SERVICE_BOOKING_READ = "studio.service_booking:read"
+    STUDIO_SERVICE_BOOKING_MANAGE = "studio.service_booking:manage"
+    STUDIO_SERVICE_BOOKING_CONFIRM = "studio.service_booking:confirm"
+    PHOTO_PRODUCTION_READ = "photo.production:read"
+    PHOTO_PRODUCTION_MANAGE = "photo.production:manage"
+    PHOTO_PRODUCTION_DELIVER = "photo.production:deliver"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -145,6 +153,30 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.STUDIO_BOOKING_CONFIRM: (
         "Confirm studio bookings and atomically reserve assigned resources."
     ),
+    PermissionCode.STUDIO_PACKAGE_READ: (
+        "View tenant-scoped studio service packages, versions, and previews."
+    ),
+    PermissionCode.STUDIO_PACKAGE_MANAGE: (
+        "Create, edit drafts, publish immutable versions, and archive studio service packages."
+    ),
+    PermissionCode.STUDIO_SERVICE_BOOKING_READ: (
+        "View tenant-scoped studio service bookings, sessions, and package snapshots."
+    ),
+    PermissionCode.STUDIO_SERVICE_BOOKING_MANAGE: (
+        "Create draft service bookings, reschedule, cancel, and complete sessions."
+    ),
+    PermissionCode.STUDIO_SERVICE_BOOKING_CONFIRM: (
+        "Confirm studio service bookings and atomically reserve required resources."
+    ),
+    PermissionCode.PHOTO_PRODUCTION_READ: (
+        "View tenant-scoped photo production jobs, tasks, progress, and delivery readiness."
+    ),
+    PermissionCode.PHOTO_PRODUCTION_MANAGE: (
+        "Create photo production jobs, assign staff, update progress, link albums, and reopen."
+    ),
+    PermissionCode.PHOTO_PRODUCTION_DELIVER: (
+        "Finalize verified customer photo delivery and operational service completion."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -189,6 +221,14 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.STUDIO_BOOKING_READ,
             PermissionCode.STUDIO_BOOKING_MANAGE,
             PermissionCode.STUDIO_BOOKING_CONFIRM,
+            PermissionCode.STUDIO_PACKAGE_READ,
+            PermissionCode.STUDIO_PACKAGE_MANAGE,
+            PermissionCode.STUDIO_SERVICE_BOOKING_READ,
+            PermissionCode.STUDIO_SERVICE_BOOKING_MANAGE,
+            PermissionCode.STUDIO_SERVICE_BOOKING_CONFIRM,
+            PermissionCode.PHOTO_PRODUCTION_READ,
+            PermissionCode.PHOTO_PRODUCTION_MANAGE,
+            PermissionCode.PHOTO_PRODUCTION_DELIVER,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -228,6 +268,14 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.STUDIO_BOOKING_READ,
             PermissionCode.STUDIO_BOOKING_MANAGE,
             PermissionCode.STUDIO_BOOKING_CONFIRM,
+            PermissionCode.STUDIO_PACKAGE_READ,
+            PermissionCode.STUDIO_PACKAGE_MANAGE,
+            PermissionCode.STUDIO_SERVICE_BOOKING_READ,
+            PermissionCode.STUDIO_SERVICE_BOOKING_MANAGE,
+            PermissionCode.STUDIO_SERVICE_BOOKING_CONFIRM,
+            PermissionCode.PHOTO_PRODUCTION_READ,
+            PermissionCode.PHOTO_PRODUCTION_MANAGE,
+            PermissionCode.PHOTO_PRODUCTION_DELIVER,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -251,6 +299,11 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.STUDIO_RESOURCE_READ,
             PermissionCode.STUDIO_BOOKING_READ,
             PermissionCode.STUDIO_BOOKING_MANAGE,
+            PermissionCode.STUDIO_PACKAGE_READ,
+            PermissionCode.STUDIO_SERVICE_BOOKING_READ,
+            PermissionCode.STUDIO_SERVICE_BOOKING_MANAGE,
+            PermissionCode.PHOTO_PRODUCTION_READ,
+            PermissionCode.PHOTO_PRODUCTION_MANAGE,
         }
     ),
     RoleCode.CASHIER: frozenset(
@@ -269,6 +322,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PHOTO_ALBUM_READ,
             PermissionCode.STUDIO_RESOURCE_READ,
             PermissionCode.STUDIO_BOOKING_READ,
+            PermissionCode.STUDIO_PACKAGE_READ,
+            PermissionCode.STUDIO_SERVICE_BOOKING_READ,
+            PermissionCode.PHOTO_PRODUCTION_READ,
         }
     ),
 }

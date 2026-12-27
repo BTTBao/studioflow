@@ -294,6 +294,18 @@ class CoordinationBackendError(AppError):
     message = "Distributed coordination service is temporarily unavailable. Retry shortly."
 
 
+class PackageVersionImmutableError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "PACKAGE_VERSION_IMMUTABLE"
+    message = "Published studio service package versions are immutable and cannot be modified."
+
+
+class ProductionDeliveryNotReadyError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "PRODUCTION_DELIVERY_NOT_READY"
+    message = "Photo production job does not satisfy all delivery readiness requirements."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

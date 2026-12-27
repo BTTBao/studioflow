@@ -1363,6 +1363,97 @@ export class StudioFlowClient {
     if (options.resourceId) params.set("resourceId", options.resourceId);
     return this.request(`/api/v1/studio/availability?${params.toString()}`);
   }
+
+  // Batch P10-A: Studio Service Packages
+  listServicePackages(options?: {
+    status?: ServicePackageStatus;
+    category?: ServicePackageCategory;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<ServicePackageDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    if (options?.category) params.set("category", options.category);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/studio/packages?${params.toString()}`);
+  }
+
+  createServicePackage(payload: {
+    code: string;
+    name: string;
+    category: ServicePackageCategory;
+    description?: string | null;
+    customerDescription?: string | null;
+    plannedDurationMinutes: number;
+    requiredSessionsCount?: number;
+    includedEditedPhotosCount: number;
+    includedDeliveredPhotosCount: number;
+    includesMakeup?: boolean;
+    includesCostumeRental?: boolean;
+    costumeAllowanceCount?: number;
+    referencePriceVnd: number;
+    notes?: string | null;
+    items: ServicePackageItemInputDTO[];
+  }): Promise<ServicePackageDTO> {
+    return this.request("/api/v1/studio/packages", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  createNextPackageDraft(packageId: string): Promise<ServicePackageVersionDTO> {
+    return this.request(`/api/v1/studio/packages/${packageId}/drafts`, {
+      method: "POST",
+    });
+  }
+
+  updateServicePackageDraft(
+    packageId: string,
+    versionId: string,
+    payload: {
+      expectedVersion: number;
+      name?: string;
+      description?: string | null;
+      customerDescription?: string | null;
+      plannedDurationMinutes?: number;
+      includedEditedPhotosCount?: number;
+      includedDeliveredPhotosCount?: number;
+      includesMakeup?: boolean;
+      includesCostumeRental?: boolean;
+      costumeAllowanceCount?: number;
+      referencePriceVnd?: number;
+      items?: ServicePackageItemInputDTO[];
+    },
+  ): Promise<ServicePackageDTO> {
+    return this.request(`/api/v1/studio/packages/${packageId}/versions/${versionId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  publishServicePackageVersion(
+    packageId: string,
+    versionId: string,
+  ): Promise<ServicePackageDTO> {
+    return this.request(`/api/v1/studio/packages/${packageId}/versions/${versionId}/publish`, {
+      method: "POST",
+    });
+  }
+
+  archiveServicePackage(packageId: string): Promise<ServicePackageDTO> {
+    return this.request(`/api/v1/studio/packages/${packageId}/archive`, {
+      method: "POST",
+    });
+  }
+
+  previewServicePackage(
+    packageId: string,
+    versionId?: string,
+  ): Promise<ServicePackagePreviewDTO> {
+    const qs = versionId ? `?versionId=${versionId}` : "";
+    return this.request(`/api/v1/studio/packages/${packageId}/preview${qs}`);
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -1706,6 +1797,114 @@ export interface StudioAvailabilityCalendarDTO {
   endsAt: string;
   defaultTimezone: string;
   resources: StudioResourceAvailabilityDTO[];
+}
+
+export type ServicePackageStatus = "draft" | "active" | "archived";
+export type ServicePackageCategory =
+  | "wedding_studio"
+  | "bridal_portrait"
+  | "pre_wedding"
+  | "family"
+  | "editorial"
+  | "lookbook"
+  | "commercial"
+  | "other";
+export type ServicePackageItemType =
+  | "resource_requirement"
+  | "deliverable"
+  | "makeup_service"
+  | "costume_component"
+  | "addon";
+
+export interface ServicePackageItemInputDTO {
+  itemType: ServicePackageItemType;
+  resourceType?: StudioResourceType | null;
+  rentalVariantId?: string | null;
+  label: string;
+  quantity?: number;
+  isRequired?: boolean;
+  notes?: string | null;
+}
+
+export interface ServicePackageItemDTO {
+  id: string;
+  itemType: ServicePackageItemType;
+  resourceType: StudioResourceType | null;
+  rentalVariantId: string | null;
+  label: string;
+  quantity: number;
+  isRequired: boolean;
+  notes: string | null;
+}
+
+export interface ServicePackageVersionDTO {
+  id: string;
+  tenantId: string;
+  packageId: string;
+  versionNumber: number;
+  status: "draft" | "published" | "superseded" | "archived";
+  nameSnapshot: string;
+  categorySnapshot: ServicePackageCategory;
+  description: string | null;
+  customerDescription: string | null;
+  plannedDurationMinutes: number;
+  requiredSessionsCount: number;
+  includedEditedPhotosCount: number;
+  includedDeliveredPhotosCount: number;
+  includesMakeup: boolean;
+  includesCostumeRental: boolean;
+  costumeAllowanceCount: number;
+  referencePriceVnd: number;
+  currency: string;
+  notes: string | null;
+  publishedByUserId: string | null;
+  publishedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+  items: ServicePackageItemDTO[];
+}
+
+export interface ServicePackageDTO {
+  id: string;
+  tenantId: string;
+  code: string;
+  name: string;
+  category: ServicePackageCategory;
+  description: string | null;
+  customerDescription: string | null;
+  status: ServicePackageStatus;
+  activeVersionId: string | null;
+  version: number;
+  createdByUserId: string;
+  updatedByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+  versions: ServicePackageVersionDTO[];
+}
+
+export interface ServicePackagePreviewDTO {
+  packageId: string;
+  packageCode: string;
+  versionId: string;
+  versionNumber: number;
+  versionStatus: "draft" | "published" | "superseded" | "archived";
+  name: string;
+  category: ServicePackageCategory;
+  customerDescription: string | null;
+  plannedDurationMinutes: number;
+  requiredSessionsCount: number;
+  includedEditedPhotosCount: number;
+  includedDeliveredPhotosCount: number;
+  includesMakeup: boolean;
+  includesCostumeRental: boolean;
+  costumeAllowanceCount: number;
+  referencePriceVnd: number;
+  currency: string;
+  priceDisclaimer: string;
+  costumeReservationNotice: string;
+  requiredResourceTypes: string[];
+  items: ServicePackageItemDTO[];
 }
 
 export const studioFlowClient = new StudioFlowClient();
