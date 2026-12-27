@@ -148,7 +148,8 @@ def clean_db(db_engine: Engine) -> Iterator[None]:
         conn.execute(
             text(
                 "TRUNCATE TABLE tenant_memberships, refresh_sessions, users, "
-                "asset_reservations, rental_assets, tenants RESTART IDENTITY;"
+                "asset_reservations, rental_assets, product_variants, "
+                "rental_products, product_categories, customers, tenants RESTART IDENTITY;"
             )
         )
     yield

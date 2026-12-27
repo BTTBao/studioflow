@@ -52,6 +52,10 @@ class Settings(BaseSettings):
         le=2592000,
         alias="REFRESH_TOKEN_TTL_SECONDS",
     )
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
+        alias="CORS_ORIGINS",
+    )
 
     @property
     def sqlalchemy_database_url(self) -> str:

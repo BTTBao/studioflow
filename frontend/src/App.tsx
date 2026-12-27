@@ -1,0 +1,87 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { StudioFlowClient, type TenantContextInfo } from "./api/client";
+import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
+import { applyTenantBrandingVars, DEFAULT_BRANDING } from "./theme/branding";
+
+export function App() {
+  const client = useMemo(() => new StudioFlowClient(), []);
+  const [tenantCtx, setTenantCtx] = useState<TenantContextInfo | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  useEffect(() => {
+    applyTenantBrandingVars(DEFAULT_BRANDING);
+  }, []);
+
+  async function handleLogin(e: FormEvent) {
+    e.preventDefault();
+    setLoginError(null);
+    try {
+      const tokens = await client.login(email, password);
+      client.setSession(tokens.accessToken);
+      const ctx = await client.getTenantContext();
+      setTenantCtx(ctx);
+      setPassword("");
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : "Authentication failed.");
+    }
+  }
+
+  function handleSignOut() {
+    client.setSession(null);
+    setTenantCtx(null);
+  }
+
+  return (
+    <div className="sf-shell">
+      <header className="sf-header">
+        <div className="sf-brand">
+          <span className="sf-brand-mark">SF</span>
+          <div>
+            <h1>{DEFAULT_BRANDING.studioName}</h1>
+            <p className="sf-subtitle">DressRent Operations Console</p>
+          </div>
+        </div>
+        {tenantCtx && (
+          <div className="sf-session">
+            <span className="sf-badge">{tenantCtx.role.toUpperCase()}</span>
+            <button type="button" onClick={handleSignOut}>
+              Sign out
+            </button>
+          </div>
+        )}
+      </header>
+
+      <main className="sf-main">
+        {!tenantCtx ? (
+          <form className="sf-card sf-login" onSubmit={handleLogin}>
+            <h2>Studio Staff Sign In</h2>
+            {loginError && <div className="sf-alert">{loginError}</div>}
+            <label>
+              Email
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </label>
+            <button type="submit">Sign In</button>
+          </form>
+        ) : (
+          <CatalogAssetsPage client={client} permissions={tenantCtx.permissions} />
+        )}
+      </main>
+    </div>
+  );
+}
