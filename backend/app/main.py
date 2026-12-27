@@ -61,6 +61,7 @@ def create_app(
             "X-Tenant-Id",
             "X-CSRF-Token",
             "X-Auth-Transport",
+            "Idempotency-Key",
         ],
     )
 
