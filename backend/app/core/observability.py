@@ -184,6 +184,13 @@ def build_http_log_record(
 class StructuredLoggingMiddleware(BaseHTTPMiddleware):
     """Emit structured JSON request logs with request/correlation IDs and zero secret leakage."""
 
+    def __init__(self, app: Any) -> None:
+        super().__init__(app)
+        # Ensure Uvicorn's logging dictConfig does not disable structured HTTP logging.
+        logger.disabled = False
+        if logger.level == logging.NOTSET or logger.level > logging.INFO:
+            logger.setLevel(logging.INFO)
+
     async def dispatch(
         self,
         request: Request,

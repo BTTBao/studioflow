@@ -3,7 +3,6 @@ import logging
 from uuid import uuid4
 
 import httpx
-import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from testcontainers.community.postgres import PostgresContainer
@@ -46,10 +45,20 @@ def test_secret_redaction_strips_tokens_cookies_and_signed_urls() -> None:
 
 def test_health_readiness_metrics_and_structured_logging_headers(
     http_client: httpx.Client,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # 1. Liveness probe is lightweight & echoes request/correlation IDs
-    with caplog.at_level(logging.INFO, logger="studioflow.http"):
+    captured_messages: list[str] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured_messages.append(record.getMessage())
+
+    http_logger = logging.getLogger("studioflow.http")
+    handler = _ListHandler()
+    http_logger.disabled = False
+    http_logger.setLevel(logging.INFO)
+    http_logger.addHandler(handler)
+    try:
+        # 1. Liveness probe is lightweight & echoes request/correlation IDs
         r_live = http_client.get(
             "/livez?secretToken=do-not-log-this-value",
             headers={
@@ -57,14 +66,16 @@ def test_health_readiness_metrics_and_structured_logging_headers(
                 "X-Correlation-Id": "corr-audit-001",
             },
         )
+    finally:
+        http_logger.removeHandler(handler)
+
     assert r_live.status_code == 200
     assert r_live.json() == {"status": "ok"}
     assert r_live.headers["x-request-id"] == "req-audit-001"
     assert r_live.headers["x-correlation-id"] == "corr-audit-001"
 
     # Verify structured JSON log captured path WITHOUT query string secrets
-    http_logs = [rec.message for rec in caplog.records if rec.name == "studioflow.http"]
-    matching = [json.loads(m) for m in http_logs if "req-audit-001" in m]
+    matching = [json.loads(m) for m in captured_messages if "req-audit-001" in m]
     assert len(matching) >= 1
     entry = matching[-1]
     assert entry["request_id"] == "req-audit-001"
