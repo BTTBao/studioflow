@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -20,6 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -58,10 +60,7 @@ class ServicePackageItemType(StrEnum):
 
 
 class StudioServicePackage(Base):
-    """Tenant-scoped template catalog entry for studio photography & styling services.
-
-    Packages are reusable templates, NOT reservations or billing obligations.
-    """
+    """Tenant-scoped template catalog entry for studio photography & styling services."""
 
     __tablename__ = "studio_service_packages"
     __table_args__ = (
@@ -82,9 +81,7 @@ class StudioServicePackage(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("tenants.id", ondelete="RESTRICT"),
-        nullable=False,
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
     )
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(180), nullable=False)
@@ -99,39 +96,24 @@ class StudioServicePackage(Base):
     )
     active_version_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     version: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=1,
-        server_default=text("1"),
+        Integer, nullable=False, default=1, server_default=text("1")
     )
     created_by_user_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=False,
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     updated_by_user_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=False,
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 
 class StudioServicePackageVersion(Base):
-    """Versioned snapshot of a studio service package.
-
-    Once published, snapshot fields are immutable at both service and PostgreSQL trigger layers.
-    Reference prices in exact integer VND are strictly informational until financial approval.
-    """
+    """Immutable-when-published version snapshot of a studio service package."""
 
     __tablename__ = "studio_service_package_versions"
     __table_args__ = (
@@ -166,8 +148,7 @@ class StudioServicePackageVersion(Base):
             name="ck_studio_pkg_versions_photos_nonneg",
         ),
         CheckConstraint(
-            "costume_allowance_count >= 0",
-            name="ck_studio_pkg_versions_costume_nonneg",
+            "costume_allowance_count >= 0", name="ck_studio_pkg_versions_costume_nonneg"
         ),
         CheckConstraint("reference_price_vnd >= 0", name="ck_studio_pkg_versions_price_nonneg"),
         CheckConstraint("currency = 'VND'", name="ck_studio_pkg_versions_currency"),
@@ -181,9 +162,7 @@ class StudioServicePackageVersion(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("tenants.id", ondelete="RESTRICT"),
-        nullable=False,
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
     )
     package_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     version_number: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -199,59 +178,36 @@ class StudioServicePackageVersion(Base):
     customer_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     planned_duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     required_sessions_count: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=1,
-        server_default=text("1"),
+        Integer, nullable=False, default=1, server_default=text("1")
     )
     included_edited_photos_count: Mapped[int] = mapped_column(Integer, nullable=False)
     included_delivered_photos_count: Mapped[int] = mapped_column(Integer, nullable=False)
     includes_makeup: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=text("false"),
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
     includes_costume_rental: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=text("false"),
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
     costume_allowance_count: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=0,
-        server_default=text("0"),
+        Integer, nullable=False, default=0, server_default=text("0")
     )
     reference_price_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(
-        String(3),
-        nullable=False,
-        default="VND",
-        server_default=text("'VND'"),
+        String(3), nullable=False, default="VND", server_default=text("'VND'")
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     published_by_user_id: Mapped[UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=True,
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by_user_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=False,
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 
@@ -291,9 +247,7 @@ class StudioServicePackageItem(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("tenants.id", ondelete="RESTRICT"),
-        nullable=False,
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
     )
     package_version_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     item_type: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -301,20 +255,207 @@ class StudioServicePackageItem(Base):
     rental_variant_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     label: Mapped[str] = mapped_column(String(160), nullable=False)
     quantity: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=1,
-        server_default=text("1"),
+        Integer, nullable=False, default=1, server_default=text("1")
     )
     is_required: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=True,
-        server_default=text("true"),
+        Boolean, nullable=False, default=True, server_default=text("true")
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ServiceBookingStatus(StrEnum):
+    DRAFT = "draft"
+    CONFIRMED = "confirmed"
+    IN_PRODUCTION = "in_production"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class OperationalCompletionStatus(StrEnum):
+    PENDING = "pending"
+    COMPLETED = "completed"
+
+
+class StudioServiceBooking(Base):
+    """Transaction owner connecting a published service package snapshot to P9 studio sessions."""
+
+    __tablename__ = "studio_service_bookings"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_studio_svc_bookings_tenant_id"),
+        UniqueConstraint("tenant_id", "booking_code", name="uq_studio_svc_bookings_tenant_code"),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_id"],
+            ["customers.tenant_id", "customers.id"],
+            name="fk_studio_svc_bookings_tenant_customer",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "package_id"],
+            ["studio_service_packages.tenant_id", "studio_service_packages.id"],
+            name="fk_studio_svc_bookings_tenant_pkg",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "package_version_id"],
+            [
+                "studio_service_package_versions.tenant_id",
+                "studio_service_package_versions.id",
+            ],
+            name="fk_studio_svc_bookings_tenant_pkg_ver",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "linked_rental_order_id"],
+            ["rental_orders.tenant_id", "rental_orders.id"],
+            name="fk_studio_svc_bookings_tenant_rental_order",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'confirmed', 'in_production', 'completed', 'cancelled')",
+            name="ck_studio_svc_bookings_status",
+        ),
+        CheckConstraint(
+            "operational_completion_status IN ('pending', 'completed')",
+            name="ck_studio_svc_bookings_op_status",
+        ),
+        CheckConstraint(
+            "financial_settlement_status IN ('unbilled_reference_only', 'pending_settlement')",
+            name="ck_studio_svc_bookings_fin_status",
+        ),
+        CheckConstraint("version >= 1", name="ck_studio_svc_bookings_version_pos"),
+        Index("ix_studio_svc_bookings_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+    )
+    booking_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    customer_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    package_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    package_version_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    package_snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    linked_rental_order_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24),
         nullable=False,
-        server_default=func.now(),
+        default=ServiceBookingStatus.DRAFT.value,
+        server_default=text("'draft'"),
+    )
+    operational_completion_status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=OperationalCompletionStatus.PENDING.value,
+        server_default=text("'pending'"),
+    )
+    financial_settlement_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="unbilled_reference_only",
+        server_default=text("'unbilled_reference_only'"),
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    updated_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    confirmed_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class StudioServiceBookingSession(Base):
+    """Explicit 1-to-many link between a service booking and P9 canonical studio_bookings."""
+
+    __tablename__ = "studio_service_booking_sessions"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "studio_booking_id",
+            name="uq_studio_svc_sessions_tenant_booking",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "service_booking_id"],
+            ["studio_service_bookings.tenant_id", "studio_service_bookings.id"],
+            name="fk_studio_svc_sessions_tenant_svc",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "studio_booking_id"],
+            ["studio_bookings.tenant_id", "studio_bookings.id"],
+            name="fk_studio_svc_sessions_tenant_studio_booking",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("session_sequence >= 1", name="ck_studio_svc_sessions_seq_pos"),
+        Index("ix_studio_svc_sessions_tenant_svc", "tenant_id", "service_booking_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+    )
+    service_booking_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    studio_booking_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    session_sequence: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    rescheduled_from_session_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("studio_service_booking_sessions.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class StudioServiceIdempotencyRecord(Base):
+    __tablename__ = "studio_service_idempotency_records"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "operation",
+            "idempotency_key",
+            name="uq_studio_svc_idem_tenant_op_key",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+    )
+    operation: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_body_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
