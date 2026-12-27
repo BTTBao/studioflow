@@ -39,6 +39,10 @@ class PermissionCode(StrEnum):
     FINANCE_CHARGE_DECIDE = "finance.charge:decide"
     FINANCE_REVERSAL_POST = "finance.reversal:post"
     FINANCE_SETTLEMENT_FINALIZE = "finance.settlement:finalize"
+    PHOTO_ALBUM_READ = "photo.album:read"
+    PHOTO_ALBUM_WRITE = "photo.album:write"
+    PHOTO_ALBUM_PUBLISH = "photo.album:publish"
+    PHOTO_ACCESS_MANAGE = "photo.access:manage"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -109,6 +113,18 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.FINANCE_SETTLEMENT_FINALIZE: (
         "Finalize order financial settlement status from pending_settlement to settled."
     ),
+    PermissionCode.PHOTO_ALBUM_READ: (
+        "View tenant-scoped photo delivery albums, assets, and delivery audit events."
+    ),
+    PermissionCode.PHOTO_ALBUM_WRITE: (
+        "Create/edit photo albums and upload, replace, or remove unpublished photo assets."
+    ),
+    PermissionCode.PHOTO_ALBUM_PUBLISH: (
+        "Publish or archive photo delivery albums for customer delivery."
+    ),
+    PermissionCode.PHOTO_ACCESS_MANAGE: (
+        "Generate and revoke customer album delivery access links."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -144,6 +160,10 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.FINANCE_CHARGE_DECIDE,
             PermissionCode.FINANCE_REVERSAL_POST,
             PermissionCode.FINANCE_SETTLEMENT_FINALIZE,
+            PermissionCode.PHOTO_ALBUM_READ,
+            PermissionCode.PHOTO_ALBUM_WRITE,
+            PermissionCode.PHOTO_ALBUM_PUBLISH,
+            PermissionCode.PHOTO_ACCESS_MANAGE,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -174,6 +194,10 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.FINANCE_CHARGE_PROPOSE,
             PermissionCode.FINANCE_CHARGE_DECIDE,
             PermissionCode.FINANCE_SETTLEMENT_FINALIZE,
+            PermissionCode.PHOTO_ALBUM_READ,
+            PermissionCode.PHOTO_ALBUM_WRITE,
+            PermissionCode.PHOTO_ALBUM_PUBLISH,
+            PermissionCode.PHOTO_ACCESS_MANAGE,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -192,6 +216,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_INCIDENT_WRITE,
             PermissionCode.FINANCE_REFUND_REQUEST,
             PermissionCode.FINANCE_CHARGE_PROPOSE,
+            PermissionCode.PHOTO_ALBUM_READ,
+            PermissionCode.PHOTO_ALBUM_WRITE,
         }
     ),
     RoleCode.CASHIER: frozenset(
@@ -207,6 +233,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.FINANCE_RECEIPT_RECORD,
             PermissionCode.FINANCE_REFUND_REQUEST,
             PermissionCode.FINANCE_REFUND_RECORD,
+            PermissionCode.PHOTO_ALBUM_READ,
         }
     ),
 }

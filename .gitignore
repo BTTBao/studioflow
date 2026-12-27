@@ -100,3 +100,8 @@ temp/
 .tmp/
 artifacts/
 reports/generated/
+
+# Local private photo delivery storage (dev/test only)
+.photo_storage/
+backend/.photo_storage/
+photo_storage_local/
