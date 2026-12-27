@@ -1554,6 +1554,90 @@ export class StudioFlowClient {
       },
     );
   }
+
+  // Batch P10-C: Photo Production Workflow
+  listProductionJobs(options?: {
+    status?: PhotoProductionStatus;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<PhotoProductionJobDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/studio/production-jobs?${params.toString()}`);
+  }
+
+  createProductionJob(payload: {
+    serviceBookingId: string;
+    assignedStaffUserId?: string | null;
+    notes?: string | null;
+  }): Promise<PhotoProductionJobDTO> {
+    return this.request("/api/v1/studio/production-jobs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateProductionJob(
+    jobId: string,
+    payload: {
+      expectedVersion: number;
+      assignedStaffUserId?: string | null;
+      editedPhotosCompletedCount?: number;
+      notes?: string | null;
+    },
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  linkProductionAlbum(
+    jobId: string,
+    expectedVersion: number,
+    photoAlbumId: string,
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/link-album`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, photoAlbumId }),
+    });
+  }
+
+  transitionProductionStatus(
+    jobId: string,
+    expectedVersion: number,
+    targetStatus: PhotoProductionStatus,
+    notes?: string | null,
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/transition`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, targetStatus, notes: notes || null }),
+    });
+  }
+
+  reopenProductionJob(
+    jobId: string,
+    expectedVersion: number,
+    reason: string,
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/reopen`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, reason }),
+    });
+  }
+
+  recordProductionDelivery(
+    jobId: string,
+    expectedVersion: number,
+    deliveryNotes?: string | null,
+  ): Promise<PhotoProductionJobDTO> {
+    return this.request(`/api/v1/studio/production-jobs/${jobId}/deliver`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, deliveryNotes: deliveryNotes || null }),
+    });
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -2062,6 +2146,79 @@ export interface ServiceBookingDTO {
   createdAt: string;
   updatedAt: string;
   sessions: ServiceBookingSessionDTO[];
+}
+
+export type PhotoProductionStatus =
+  | "not_started"
+  | "in_progress"
+  | "ready_for_review"
+  | "ready_for_delivery"
+  | "delivered";
+
+export interface PhotoProductionTaskDTO {
+  id: string;
+  title: string;
+  taskType: string;
+  status: "todo" | "in_progress" | "done";
+  assignedStaffUserId: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface PhotoProductionEventDTO {
+  id: string;
+  eventType: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  actorUserId: string;
+  notes: string | null;
+  occurredAt: string;
+}
+
+export interface PhotoProductionJobDTO {
+  id: string;
+  tenantId: string;
+  serviceBookingId: string;
+  serviceBookingCode: string;
+  serviceBookingStatus: string;
+  operationalCompletionStatus: string;
+  financialSettlementStatus: string;
+  customerId: string;
+  customerName: string;
+  assignedStaffUserId: string | null;
+  assignedStaffName: string | null;
+  photoAlbumId: string | null;
+  albumTitle: string | null;
+  albumStatus: string | null;
+  visibleAlbumAssetsCount: number;
+  activeAccessGrantsCount: number;
+  customerFavoritesCount: number;
+  status: PhotoProductionStatus;
+  requiredEditedPhotosCount: number;
+  requiredDeliveredPhotosCount: number;
+  editedPhotosCompletedCount: number;
+  deliveryReady: boolean;
+  deliveryBlockers: string[];
+  version: number;
+  notes: string | null;
+  deliveryNotes: string | null;
+  deliveredByUserId: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  tasks: PhotoProductionTaskDTO[];
+  events: PhotoProductionEventDTO[];
+}
+
+export interface PortalDeliveryStatusDTO {
+  albumId: string;
+  hasProductionJob: boolean;
+  productionStatus: PhotoProductionStatus | null;
+  editedPhotosTarget: number;
+  deliveredPhotosTarget: number;
+  visiblePhotosCount: number;
+  isDelivered: boolean;
+  deliveredAt: string | null;
 }
 
 export const studioFlowClient = new StudioFlowClient();

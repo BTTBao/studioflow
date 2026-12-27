@@ -6,9 +6,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy.orm import Session
 
-from app.core.errors import StudioResourceConflictError
+from app.core.config import Settings
+from app.core.errors import PortalAccessDeniedError, StudioResourceConflictError
 from app.db.session import get_db
 from app.modules.catalog.schemas import PaginatedResponse
+from app.modules.photo_delivery.service import decode_portal_jwt
 from app.modules.rbac.constants import PermissionCode
 from app.modules.studio_services.booking_schemas import (
     CancelServiceBookingRequest,
@@ -27,7 +29,37 @@ from app.modules.studio_services.booking_service import (
     list_service_bookings,
     reschedule_service_booking_session,
 )
-from app.modules.studio_services.models import ServiceBookingStatus, ServicePackageStatus
+from app.modules.studio_services.models import (
+    PhotoProductionStatus,
+    ServiceBookingStatus,
+    ServicePackageStatus,
+)
+from app.modules.studio_services.production_schemas import (
+    CreateProductionJobRequest,
+    CreateProductionTaskRequest,
+    LinkProductionAlbumRequest,
+    PhotoProductionJobResponse,
+    PhotoProductionTaskResponse,
+    PortalDeliveryStatusResponse,
+    RecordProductionDeliveryRequest,
+    ReopenProductionJobRequest,
+    TransitionProductionStatusRequest,
+    UpdateProductionJobRequest,
+    UpdateProductionTaskRequest,
+)
+from app.modules.studio_services.production_service import (
+    add_production_task,
+    create_production_job,
+    get_portal_album_delivery_status,
+    get_production_job,
+    link_production_album,
+    list_production_jobs,
+    record_production_delivery,
+    reopen_production_job,
+    transition_production_status,
+    update_production_job,
+    update_production_task,
+)
 from app.modules.studio_services.schemas import (
     CreateServicePackageRequest,
     ServicePackagePreviewResponse,
@@ -394,3 +426,205 @@ def post_complete_studio_service_session(
         studio_booking_id=studio_booking_id,
         payload=payload,
     )
+
+
+# --- Batch P10-C: Photo Production Workflow ---
+
+
+@router.get(
+    "/production-jobs",
+    response_model=PaginatedResponse[PhotoProductionJobResponse],
+    status_code=status.HTTP_200_OK,
+)
+def get_photo_production_jobs(
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_READ)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    status_filter: Annotated[PhotoProductionStatus | None, Query(alias="status")] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> PaginatedResponse[PhotoProductionJobResponse]:
+    items, total = list_production_jobs(
+        db, ctx, status_filter=status_filter, limit=limit, offset=offset
+    )
+    return PaginatedResponse(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get(
+    "/production-jobs/{job_id}",
+    response_model=PhotoProductionJobResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_photo_production_job_detail(
+    job_id: UUID,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_READ)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionJobResponse:
+    return get_production_job(db, ctx, job_id=job_id)
+
+
+@router.post(
+    "/production-jobs",
+    response_model=PhotoProductionJobResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_photo_production_job(
+    payload: CreateProductionJobRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionJobResponse:
+    return create_production_job(db, ctx, payload=payload)
+
+
+@router.patch(
+    "/production-jobs/{job_id}",
+    response_model=PhotoProductionJobResponse,
+    status_code=status.HTTP_200_OK,
+)
+def patch_photo_production_job(
+    job_id: UUID,
+    payload: UpdateProductionJobRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionJobResponse:
+    return update_production_job(db, ctx, job_id=job_id, payload=payload)
+
+
+@router.post(
+    "/production-jobs/{job_id}/link-album",
+    response_model=PhotoProductionJobResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_link_production_album(
+    job_id: UUID,
+    payload: LinkProductionAlbumRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionJobResponse:
+    return link_production_album(db, ctx, job_id=job_id, payload=payload)
+
+
+@router.post(
+    "/production-jobs/{job_id}/transition",
+    response_model=PhotoProductionJobResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_transition_production_status(
+    job_id: UUID,
+    payload: TransitionProductionStatusRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionJobResponse:
+    return transition_production_status(db, ctx, job_id=job_id, payload=payload)
+
+
+@router.post(
+    "/production-jobs/{job_id}/reopen",
+    response_model=PhotoProductionJobResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_reopen_production_job(
+    job_id: UUID,
+    payload: ReopenProductionJobRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionJobResponse:
+    return reopen_production_job(db, ctx, job_id=job_id, payload=payload)
+
+
+@router.post(
+    "/production-jobs/{job_id}/deliver",
+    response_model=PhotoProductionJobResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_record_production_delivery(
+    job_id: UUID,
+    payload: RecordProductionDeliveryRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_DELIVER)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionJobResponse:
+    return record_production_delivery(db, ctx, job_id=job_id, payload=payload)
+
+
+@router.post(
+    "/production-jobs/{job_id}/tasks",
+    response_model=PhotoProductionTaskResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_production_task(
+    job_id: UUID,
+    payload: CreateProductionTaskRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionTaskResponse:
+    return add_production_task(db, ctx, job_id=job_id, payload=payload)
+
+
+@router.patch(
+    "/production-jobs/{job_id}/tasks/{task_id}",
+    response_model=PhotoProductionTaskResponse,
+    status_code=status.HTTP_200_OK,
+)
+def patch_production_task(
+    job_id: UUID,
+    task_id: UUID,
+    payload: UpdateProductionTaskRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_PRODUCTION_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> PhotoProductionTaskResponse:
+    return update_production_task(db, ctx, job_id=job_id, task_id=task_id, payload=payload)
+
+
+portal_delivery_router = APIRouter(prefix="/api/v1/portal", tags=["photo-portal"])
+
+
+@portal_delivery_router.get(
+    "/albums/{album_id}/delivery-status",
+    response_model=PortalDeliveryStatusResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_customer_portal_delivery_status(
+    album_id: UUID,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> PortalDeliveryStatusResponse:
+    """Customer portal delivery state authenticated via existing HttpOnly portal session."""
+    settings: Settings = request.app.state.settings
+    raw_jwt = request.cookies.get(settings.photo_portal_cookie_name)
+    if not raw_jwt:
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            raw_jwt = auth_header[7:].strip()
+    if not raw_jwt:
+        raise PortalAccessDeniedError()
+    session = decode_portal_jwt(settings, raw_jwt)
+    return get_portal_album_delivery_status(db, session=session, requested_album_id=album_id)

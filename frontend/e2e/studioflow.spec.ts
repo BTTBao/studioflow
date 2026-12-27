@@ -828,4 +828,149 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await expect(page.getByTestId("booking-status-SB-E2E-STAFF")).toHaveText("DRAFT");
     await expect(page.getByTestId("confirm-booking-SB-E2E-STAFF")).toHaveCount(0);
   });
+
+  test("13. P10 Integrated Service Workflow: Package -> Booking -> Conflict -> Production -> Portal -> Operational Completion", async ({
+    page,
+    browser,
+  }) => {
+    // 1-2. Owner creates & publishes service package PKG-E2E-10 (2 edited / 2 delivered)
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Service Packages" }).click();
+    await expect(page.getByTestId("service-packages-page")).toBeVisible();
+
+    await page.getByTestId("pkg-code-input").fill("PKG-E2E-10");
+    await page.getByTestId("pkg-name-input").fill("Bridal Integrated E2E");
+    await page.getByTestId("pkg-duration-input").fill("120");
+    await page.getByTestId("pkg-edited-input").fill("2");
+    await page.getByTestId("pkg-delivered-input").fill("2");
+    await page.getByTestId("pkg-price-input").fill("5000000");
+    await page.getByTestId("pkg-customer-desc-input").fill("Full bridal photo service");
+    await page.getByTestId("create-pkg-btn").click();
+    await expect(page.getByTestId("pkg-status-PKG-E2E-10")).toHaveText("DRAFT");
+
+    await page.getByTestId("publish-pkg-PKG-E2E-10").click();
+    await expect(page.getByTestId("pkg-status-PKG-E2E-10")).toHaveText("ACTIVE");
+
+    // 3-4. Staff creates service booking SVCBK-E2E-10 assigning Room + Photographer
+    await signOutViaUi(page);
+    await signInViaUi(page, "staff-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Service Bookings" }).click();
+    await expect(page.getByTestId("service-bookings-page")).toBeVisible();
+
+    await page.getByTestId("svcbk-code-input").fill("SVCBK-E2E-10");
+    await page.getByTestId("svcbk-starts-input").fill("2027-08-10T09:00");
+    await page.getByTestId("svcbk-ends-input").fill("2027-08-10T11:00");
+    await page.getByTestId("svcbk-res-RM-E2E-1").check();
+    await page.getByTestId("svcbk-res-PH-E2E-1").check();
+    await page.getByTestId("create-svcbk-btn").click();
+    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-10")).toHaveText("DRAFT");
+
+    // Create a second overlapping draft booking to prove conflict rejection on confirm!
+    await page.getByTestId("svcbk-code-input").fill("SVCBK-E2E-CONFLICT");
+    await page.getByTestId("svcbk-starts-input").fill("2027-08-10T09:30");
+    await page.getByTestId("svcbk-ends-input").fill("2027-08-10T11:30");
+    await page.getByTestId("create-svcbk-btn").click();
+    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-CONFLICT")).toHaveText("DRAFT");
+
+    // 5-6. Owner confirms SVCBK-E2E-10, and conflicting booking is REJECTED (409)
+    await signOutViaUi(page);
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Service Bookings" }).click();
+    await page.getByTestId("confirm-svcbk-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-10")).toHaveText("CONFIRMED");
+
+    await page.getByTestId("confirm-svcbk-SVCBK-E2E-CONFLICT").click();
+    await expect(page.getByTestId("service-bookings-error")).toContainText("overlapping");
+
+    // 7. Complete scheduled studio session
+    await page.getByTestId("complete-session-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("service-bookings-notice")).toContainText("completed");
+
+    // 8. Start Photo Production job
+    await page.getByRole("button", { name: "Photo Production" }).click();
+    await expect(page.getByTestId("photo-production-page")).toBeVisible();
+    await page
+      .getByTestId("prod-booking-select")
+      .selectOption({ label: "SVCBK-E2E-10 — Tran Minh Chau (confirmed)" });
+    await page.getByTestId("create-prod-job-btn").click();
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("NOT_STARTED");
+
+    // 9-10. Create album, upload 2 photos, publish album, and issue customer access link
+    await page.getByRole("button", { name: "Photo Delivery" }).click();
+    await page.getByTestId("album-title-input").fill("P10 Final Bridal Album");
+    await page.getByTestId("create-album-btn").click();
+    await expect(page.getByTestId("album-detail-panel")).toContainText("P10 Final Bridal Album");
+
+    await page.getByTestId("photo-file-input").setInputFiles({
+      name: "p10_shot1.png",
+      mimeType: "image/png",
+      buffer: TINY_PNG_BYTES,
+    });
+    await page.getByTestId("upload-photo-btn").click();
+    await expect(page.getByTestId("staff-assets-list")).toContainText("p10_shot1.png");
+
+    await page.getByTestId("photo-file-input").setInputFiles({
+      name: "p10_shot2.png",
+      mimeType: "image/png",
+      buffer: TINY_PNG_BYTES,
+    });
+    await page.getByTestId("upload-photo-btn").click();
+    await expect(page.getByTestId("staff-assets-list")).toContainText("p10_shot2.png");
+
+    await page.getByTestId("publish-album-btn").click();
+    await expect(page.getByTestId("album-status-badge")).toHaveText("PUBLISHED");
+
+    await page.getByTestId("access-link-label-input").fill("P10 Customer Link");
+    await page.getByTestId("create-access-link-btn").click();
+    await expect(page.getByTestId("generated-portal-url")).toBeVisible();
+    const portalUrl = (await page.getByTestId("generated-portal-url").textContent())?.trim() ?? "";
+    expect(portalUrl).toContain("/portal/albums/");
+
+    // Link album, update edited count to 2, advance to ready_for_delivery
+    await page.getByRole("button", { name: "Photo Production" }).click();
+    await page
+      .getByTestId("prod-album-select-SVCBK-E2E-10")
+      .selectOption({ label: "P10 Final Bridal Album (published)" });
+    await page.getByTestId("prod-link-album-SVCBK-E2E-10").click();
+    await page.getByTestId("prod-edited-input-SVCBK-E2E-10").fill("2");
+    await page.getByTestId("prod-save-edited-SVCBK-E2E-10").click();
+
+    await page.getByTestId("prod-advance-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("IN_PROGRESS");
+    await page.getByTestId("prod-advance-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("READY_FOR_REVIEW");
+    await page.getByTestId("prod-advance-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("READY_FOR_DELIVERY");
+    await expect(page.getByTestId("prod-ready-SVCBK-E2E-10")).toBeVisible();
+
+    // 11. Customer opens portal, sees delivery state, selects 1 favorite photo
+    const custCtx = await browser.newContext();
+    const custPage = await custCtx.newPage();
+    try {
+      await custPage.goto(portalUrl);
+      await expect(custPage.getByTestId("portal-album-view")).toBeVisible();
+      await expect(custPage.getByTestId("portal-delivery-state")).toContainText(
+        "READY_FOR_DELIVERY",
+      );
+      await custPage.getByTestId("portal-fav-btn-p10_shot1.png").click();
+      await expect(custPage.getByTestId("portal-favorite-count")).toHaveText("1 favorite(s)");
+
+      // 12-14. Owner verifies favorite count & finalizes delivery -> operational completion!
+      await page.reload();
+      await page.getByRole("button", { name: "Photo Production" }).click();
+      await expect(page.getByTestId("prod-favs-SVCBK-E2E-10")).toHaveText("1");
+      await page.getByTestId("prod-deliver-SVCBK-E2E-10").click();
+      await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("DELIVERED");
+      await expect(page.getByTestId("prod-op-status-SVCBK-E2E-10")).toHaveText("completed");
+      await expect(page.getByTestId("prod-fin-status-SVCBK-E2E-10")).toHaveText(
+        "unbilled_reference_only",
+      );
+
+      // Customer sees DELIVERED state after reload
+      await custPage.reload();
+      await expect(custPage.getByTestId("portal-delivery-state")).toContainText("DELIVERED");
+    } finally {
+      await custCtx.close();
+    }
+  });
 });
