@@ -8,9 +8,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import PortalAccessDeniedError
+from app.core.coordination import RateLimiterProtocol, ZipLeaseLimiterProtocol
+from app.core.errors import PortalAccessDeniedError, RateLimitExceededError
 from app.db.session import get_db
-from app.modules.photo_delivery.rate_limiter import SlidingWindowRateLimiter
 from app.modules.photo_delivery.schemas import (
     PortalAlbumViewResponse,
     PortalDownloadDescriptorResponse,
@@ -33,7 +33,7 @@ from app.modules.photo_delivery.service import (
     stream_portal_asset_bytes,
 )
 from app.modules.photo_delivery.storage import PhotoStorageAdapter
-from app.modules.photo_delivery.zip_exporter import ZipExportLimiter, iter_and_cleanup_file
+from app.modules.photo_delivery.zip_exporter import iter_and_cleanup_file
 
 router = APIRouter(prefix="/api/v1/portal", tags=["photo-portal"])
 
@@ -54,14 +54,24 @@ def _client_ip(request: Request) -> str:
     return "unknown"
 
 
+_FAIL_CLOSED_BUCKETS = frozenset({"portal_exchange", "portal_zip"})
+
+
 def _apply_rate_limit(request: Request, bucket: str) -> None:
     settings: Settings = request.app.state.settings
-    limiter: SlidingWindowRateLimiter = request.app.state.portal_rate_limiter
+    limiter: RateLimiterProtocol = request.app.state.portal_rate_limiter
     ip_hash = hash_client_ip(_client_ip(request)) or "anon"
-    limiter.check_and_consume(
-        f"{bucket}:{ip_hash}",
-        limit=settings.photo_portal_rate_limit_per_minute,
-    )
+    try:
+        limiter.check_and_consume(
+            f"{bucket}:{ip_hash}",
+            limit=settings.photo_portal_rate_limit_per_minute,
+            fail_closed=bucket in _FAIL_CLOSED_BUCKETS,
+        )
+    except RateLimitExceededError:
+        metrics = getattr(request.app.state, "metrics", None)
+        if metrics is not None:
+            metrics.inc("portal_rate_limit_denied_total", {"bucket": bucket})
+        raise
 
 
 def _extract_portal_session(request: Request) -> VerifiedPortalSession:
@@ -80,7 +90,7 @@ def _get_storage(request: Request) -> PhotoStorageAdapter:
     return request.app.state.photo_storage
 
 
-def _get_zip_limiter(request: Request) -> ZipExportLimiter:
+def _get_zip_limiter(request: Request) -> ZipLeaseLimiterProtocol:
     return request.app.state.zip_export_limiter
 
 

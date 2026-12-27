@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.core.coordination import ZipLeaseLimiterProtocol
 from app.core.errors import ZipExportConcurrencyError, ZipExportLimitExceededError
 from app.modules.photo_delivery.storage import PhotoStorageAdapter
 
@@ -38,7 +39,8 @@ class ZipExportLimiter:
         self._semaphore = threading.BoundedSemaphore(max(1, max_concurrent_jobs))
 
     @contextlib.contextmanager
-    def acquire_slot(self) -> Iterator[None]:
+    def acquire_slot(self, *, ttl_seconds: int | None = None) -> Iterator[None]:
+        _ = ttl_seconds
         acquired = self._semaphore.acquire(blocking=False)
         if not acquired:
             raise ZipExportConcurrencyError()
@@ -46,6 +48,9 @@ class ZipExportLimiter:
             yield
         finally:
             self._semaphore.release()
+
+    def active_lease_count(self) -> int:
+        return 0
 
 
 def sanitize_zip_member_name(raw_name: str, seen_names: set[str]) -> str:
@@ -79,7 +84,7 @@ def build_bounded_zip_tempfile(
     items: list[ZipExportItem],
     storage: PhotoStorageAdapter,
     limits: ZipExportLimits,
-    limiter: ZipExportLimiter,
+    limiter: ZipLeaseLimiterProtocol,
 ) -> tuple[Path, int]:
     """Stream authorized album photos into a bounded temporary ZIP archive on disk.
 

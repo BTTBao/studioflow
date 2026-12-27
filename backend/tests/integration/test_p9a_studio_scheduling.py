@@ -236,7 +236,9 @@ def test_p9a_multi_resource_atomicity_rolls_back_all(
         customer_id = customer.id
     owner_h = _login_headers(http_client, "p9a-atom-owner@studioflow.vn", tenant_id)
 
-    room = _create_resource(http_client, owner_h, resource_type="studio_room", code="RM-1", name="Room 1")
+    room = _create_resource(
+        http_client, owner_h, resource_type="studio_room", code="RM-1", name="Room 1"
+    )
     mua = _create_resource(
         http_client, owner_h, resource_type="makeup_artist", code="MUA-1", name="Linh Makeup"
     )

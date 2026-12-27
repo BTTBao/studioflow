@@ -246,6 +246,52 @@ class Settings(BaseSettings):
         le=32,
         alias="PHOTO_ZIP_MAX_CONCURRENT_JOBS",
     )
+    photo_zip_lease_ttl_seconds: int = Field(
+        default=60,
+        ge=5,
+        le=600,
+        alias="PHOTO_ZIP_LEASE_TTL_SECONDS",
+    )
+    photo_reconcile_grace_period_seconds: int = Field(
+        default=86400,
+        ge=0,
+        le=31_536_000,
+        alias="PHOTO_RECONCILE_GRACE_PERIOD_SECONDS",
+    )
+    # Distributed Redis coordination (multi-worker rate limiting & ZIP export leases)
+    redis_enabled: bool = Field(
+        default=False,
+        alias="REDIS_ENABLED",
+    )
+    redis_url: SecretStr | None = Field(
+        default=None,
+        alias="REDIS_URL",
+    )
+    redis_key_prefix: str = Field(
+        default="studioflow",
+        alias="REDIS_KEY_PREFIX",
+    )
+    redis_connect_timeout_seconds: float = Field(
+        default=2.0,
+        ge=0.2,
+        le=30.0,
+        alias="REDIS_CONNECT_TIMEOUT_SECONDS",
+    )
+    redis_operation_timeout_seconds: float = Field(
+        default=2.0,
+        ge=0.2,
+        le=30.0,
+        alias="REDIS_OPERATION_TIMEOUT_SECONDS",
+    )
+    redis_tls_enabled: bool = Field(
+        default=False,
+        alias="REDIS_TLS_ENABLED",
+    )
+    # Optional bearer token to restrict /metrics scraping in staging/production
+    metrics_bearer_token: SecretStr | None = Field(
+        default=None,
+        alias="METRICS_BEARER_TOKEN",
+    )
 
     @property
     def is_sandbox_confirmation_allowed(self) -> bool:

@@ -103,6 +103,9 @@ class StudioFlowMetricsRegistry:
         migrations_up_to_date: bool,
         storage_backend: str,
         storage_up: bool,
+        redis_enabled: bool = False,
+        redis_up: bool = False,
+        zip_lease_active: int = 0,
     ) -> str:
         lines: list[str] = [
             "# HELP studioflow_postgres_up PostgreSQL database reachability (1=up, 0=down)",
@@ -114,6 +117,15 @@ class StudioFlowMetricsRegistry:
             "# HELP studioflow_photo_storage_up Configured photo storage reachability",
             "# TYPE studioflow_photo_storage_up gauge",
             f'studioflow_photo_storage_up{{backend="{storage_backend}"}} {1 if storage_up else 0}',
+            "# HELP studioflow_redis_enabled Distributed Redis coordination enabled (1=yes, 0=no)",
+            "# TYPE studioflow_redis_enabled gauge",
+            f"studioflow_redis_enabled {1 if redis_enabled else 0}",
+            "# HELP studioflow_redis_up Redis coordination backend reachability (1=up, 0=down)",
+            "# TYPE studioflow_redis_up gauge",
+            f"studioflow_redis_up {1 if redis_up else 0}",
+            "# HELP studioflow_zip_lease_active Currently active ZIP export leases",
+            "# TYPE studioflow_zip_lease_active gauge",
+            f"studioflow_zip_lease_active {zip_lease_active}",
         ]
         with self._lock:
             for (name, labels), value in sorted(self._counters.items()):
