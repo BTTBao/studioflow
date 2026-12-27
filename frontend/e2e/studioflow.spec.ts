@@ -3,28 +3,104 @@ import { expect, test, type Page } from "@playwright/test";
 const API_BASE = `http://127.0.0.1:${process.env.E2E_API_PORT ?? "8100"}`;
 const E2E_PASSWORD = process.env.E2E_TEST_PASSWORD ?? "E2eTestPass#2026!";
 
+type ActiveViewId =
+  | "analytics"
+  | "my_work"
+  | "notifications"
+  | "service_bookings"
+  | "studio"
+  | "packages"
+  | "production"
+  | "photos"
+  | "calendar"
+  | "custody"
+  | "orders"
+  | "catalog"
+  | "finance"
+  | "staff"
+  | "branding"
+  | "policy"
+  | "sessions";
+
 async function signInViaUi(page: Page, email: string, password = E2E_PASSWORD) {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Studio Staff Sign In" })).toBeVisible();
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign In" }).click();
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("login-heading")).toBeVisible();
+  await page.getByTestId("login-email-input").fill(email);
+  await page.getByTestId("login-password-input").fill(password);
+  await page.getByTestId("login-submit-btn").click();
   await expect(page.getByTestId("session-role-badge")).toBeVisible();
 }
 
 async function signOutViaUi(page: Page) {
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Studio Staff Sign In" })).toBeVisible();
+  await page.getByTestId("sign-out-btn").click();
+  await expect(page.getByTestId("login-heading")).toBeVisible();
 }
 
-test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
+async function navigateToView(page: Page, view: ActiveViewId) {
+  if (view === "notifications") {
+    await page.getByTestId("topbar-notifications-btn").click();
+    return;
+  }
+  if (view === "sessions") {
+    const footerSessions = page.getByTestId("nav-hub-sessions");
+    if ((await footerSessions.count()) > 0 && (await footerSessions.isVisible())) {
+      await footerSessions.click();
+      return;
+    }
+    await page.getByTestId("nav-hub-admin").click();
+    await page.getByTestId("subtab-sessions").click();
+    return;
+  }
+  if (view === "finance" || view === "orders") {
+    const cashierHub = page.getByTestId("nav-hub-cashier");
+    if ((await cashierHub.count()) > 0 && (await cashierHub.isVisible())) {
+      await cashierHub.click();
+    } else {
+      await page.getByTestId("nav-hub-dressrent").click();
+    }
+    const subtab = page.getByTestId(`subtab-${view}`);
+    if ((await subtab.count()) > 0 && (await subtab.isVisible())) {
+      await subtab.click();
+    }
+    return;
+  }
+
+  const hubMap: Record<
+    Exclude<ActiveViewId, "notifications" | "sessions" | "finance" | "orders">,
+    string
+  > = {
+    analytics: "today",
+    my_work: "today",
+    service_bookings: "bookings",
+    studio: "bookings",
+    packages: "bookings",
+    production: "photos",
+    photos: "photos",
+    calendar: "dressrent",
+    custody: "dressrent",
+    catalog: "dressrent",
+    staff: "admin",
+    branding: "admin",
+    policy: "admin",
+  };
+
+  await page.getByTestId(`nav-hub-${hubMap[view]}`).click();
+  const subtab = page.getByTestId(`subtab-${view}`);
+  if ((await subtab.count()) > 0 && (await subtab.isVisible())) {
+    await subtab.click();
+  }
+}
+
+test.describe("StudioFlow DressRent E2E Suite (P3–P12)", () => {
   test("1. Staff login, HttpOnly cookie refresh on reload (no token in storage), and logout cleanup", async ({
     page,
     context,
   }) => {
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
-    await expect(page.getByTestId("session-role-badge")).toHaveText("STAFF");
+    await expect(page.getByTestId("session-role-badge")).toHaveAttribute("data-role", "staff");
     await expect(page.getByTestId("studio-brand-name")).toHaveText("Studio Alpha DressRent");
+    // P12-C: Staff lands on role-specific My Work home page
+    await expect(page.getByTestId("my-work-home-page")).toBeVisible();
 
     // Verify ZERO tokens are stored in sessionStorage or localStorage
     const storageDump = await page.evaluate(() => ({
@@ -46,22 +122,23 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
 
     // Reload triggers HttpOnly cookie + CSRF double-submit refresh -> session stays authenticated
     await page.reload();
-    await expect(page.getByTestId("session-role-badge")).toHaveText("STAFF");
+    await expect(page.getByTestId("session-role-badge")).toHaveAttribute("data-role", "staff");
 
     // Sessions page shows current active session
-    await page.getByRole("button", { name: "Sessions" }).click();
+    await navigateToView(page, "sessions");
     await expect(page.getByTestId("sessions-page")).toBeVisible();
     await expect(page.getByText("Current Session")).toBeVisible();
 
     // Logout clears cookies and returns to login screen
     await signOutViaUi(page);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Studio Staff Sign In" })).toBeVisible();
+    await expect(page.getByTestId("login-heading")).toBeVisible();
   });
 
   test("2. Customer, catalog, and physical asset CRUD smoke", async ({ page }) => {
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await expect(page.getByTestId("session-role-badge")).toHaveText("OWNER");
+    await expect(page.getByTestId("session-role-badge")).toHaveAttribute("data-role", "owner");
+    await navigateToView(page, "catalog");
 
     await expect(page.getByText("Royal Lace Bridal Gown")).toBeVisible();
     await expect(page.getByText("E2E-GOWN-01", { exact: true })).toBeVisible();
@@ -81,7 +158,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     page,
   }) => {
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Draft Orders" }).click();
+    await navigateToView(page, "orders");
     await expect(page.getByRole("heading", { name: /Draft Rental Orders/ })).toBeVisible();
 
     const customerSelect = page.locator("form select").first();
@@ -110,7 +187,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await signOutViaUi(page);
 
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Draft Orders" }).click();
+    await navigateToView(page, "orders");
     await page.locator("tr", { hasText: "ORD-E2E-001" }).click();
 
     const confirmResponsePromise = page.waitForResponse(
@@ -130,14 +207,14 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     request,
   }) => {
     await signInViaUi(page, "cashier-a@e2e.studioflow.vn");
-    await expect(page.getByTestId("session-role-badge")).toHaveText("CASHIER");
-    await expect(page.getByRole("button", { name: "Branding Settings" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Staff" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Rental Policy" })).toHaveCount(0);
+    await expect(page.getByTestId("session-role-badge")).toHaveAttribute("data-role", "cashier");
+    await expect(page.getByTestId("nav-hub-admin")).toHaveCount(0);
+
+    await navigateToView(page, "catalog");
     await expect(page.getByRole("button", { name: "Add Physical Asset" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add Customer" })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Draft Orders" }).click();
+    await navigateToView(page, "orders");
     await expect(page.getByRole("button", { name: "Create Draft" })).toHaveCount(0);
 
     for (const restrictedEmail of [
@@ -198,11 +275,12 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     page,
   }) => {
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await navigateToView(page, "catalog");
 
     await expect(page.getByText("E2E-BOOKED-01")).toBeVisible();
     await expect(page.getByText("BETA-SECRET-99")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Branding Settings" }).click();
+    await navigateToView(page, "branding");
     await expect(page.getByTestId("branding-settings-page")).toBeVisible();
 
     await page.getByLabel("Studio Name").fill("Alpha Couture Atelier");
@@ -231,6 +309,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
 
     await signInViaUi(page, "owner-b@e2e.studioflow.vn");
     await expect(page.getByTestId("studio-brand-name")).toHaveText("Studio Beta Exclusive");
+    await navigateToView(page, "catalog");
     await expect(page.locator("code", { hasText: "BETA-SECRET-99" })).toBeVisible();
     await expect(page.locator("code", { hasText: "E2E-BOOKED-01" })).toHaveCount(0);
   });
@@ -239,7 +318,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     page,
   }) => {
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Availability Calendar" }).click();
+    await navigateToView(page, "calendar");
     await expect(page.getByTestId("availability-calendar-page")).toBeVisible();
 
     const bookedRow = page.getByTestId("calendar-row-E2E-BOOKED-01");
@@ -270,7 +349,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     page.on("dialog", (dialog) => void dialog.accept());
 
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Staff" }).click();
+    await navigateToView(page, "staff");
     await expect(page.getByTestId("staff-management-page")).toBeVisible();
 
     // Add a new staff member
@@ -305,7 +384,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     page,
   }) => {
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Rental Policy" }).click();
+    await navigateToView(page, "policy");
     await expect(page.getByTestId("rental-policy-page")).toBeVisible();
 
     // Create draft v1
@@ -338,7 +417,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // Tenant isolation: Studio Beta Owner MUST NOT see Studio Alpha's published policy
     await signOutViaUi(page);
     await signInViaUi(page, "owner-b@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Rental Policy" }).click();
+    await navigateToView(page, "policy");
     await expect(page.getByText("None published yet")).toBeVisible();
     await expect(page.getByText("Alpha 2027 Bridal Policy")).toHaveCount(0);
   });
@@ -347,7 +426,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     page,
   }) => {
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Draft Orders" }).click();
+    await navigateToView(page, "orders");
     await expect(page.getByRole("heading", { name: /Draft Rental Orders/ })).toBeVisible();
 
     // Create 2-asset draft order using dedicated synthetic sandbox gowns
@@ -414,9 +493,8 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     const parseVnd = (text: string | null): number =>
       Number((text ?? "0").replace(/[^0-9]/g, ""));
 
-    // 1. Cashier records manual receipts, tests duplicate idempotency, and submits refund request
+    // 1. Cashier lands directly on Finance & Settlement (role-aware default landing!)
     await signInViaUi(page, "cashier-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Finance & Settlement" }).click();
     await expect(page.getByTestId("finance-settlement-page")).toBeVisible();
     await expect(page.getByTestId("finance-unverified-disclaimer")).toContainText(
       "manually_recorded_unverified",
@@ -512,12 +590,14 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // 2. Staff RBAC check: Finance & Settlement tab is hidden for Staff
     await signOutViaUi(page);
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
-    await expect(page.getByRole("button", { name: "Finance & Settlement" })).toHaveCount(0);
+    await expect(page.getByTestId("nav-hub-cashier")).toHaveCount(0);
+    await page.getByTestId("nav-hub-dressrent").click();
+    await expect(page.getByTestId("subtab-finance")).toHaveCount(0);
 
     // 3. Owner (distinct approver) approves refund, records disbursement, and finalizes settlement
     await signOutViaUi(page);
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Finance & Settlement" }).click();
+    await navigateToView(page, "finance");
     await page.getByTestId("finance-order-select").selectOption(alphaOrderId!);
 
     await expect(page.getByTestId("refund-row-requested")).toBeVisible();
@@ -556,7 +636,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // 4. Tenant isolation: Studio Beta Owner MUST NOT see Alpha's order or financial summary
     await signOutViaUi(page);
     await signInViaUi(page, "owner-b@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Finance & Settlement" }).click();
+    await navigateToView(page, "finance");
     await expect(
       page.getByTestId("finance-order-select").locator("option", { hasText: "ORD-SBX-E2E-1" }),
     ).toHaveCount(0);
@@ -582,9 +662,9 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
       "base64",
     );
 
-    // 1. Owner creates a draft album and uploads 1 customer-visible photo + 1 private photo
+    // 1. Owner creates a draft album and uploads 3 customer-visible photos + 1 private photo
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Photo Delivery" }).click();
+    await navigateToView(page, "photos");
     await expect(page.getByTestId("photo-delivery-page")).toBeVisible();
 
     await page.getByTestId("album-title-input").fill("Bridal Delivery E2E 2027");
@@ -592,16 +672,17 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await expect(page.getByTestId("album-detail-panel")).toContainText("Bridal Delivery E2E 2027");
     await expect(page.getByTestId("album-status-badge")).toHaveText("draft");
 
-    // Upload 3 public customer-visible photos (to verify favorites, ZIP export & max-files=2 limit)
-    for (const filename of ["bridal_public.png", "bridal_second.png", "bridal_third.png"]) {
-      await page.getByTestId("photo-file-input").setInputFiles({
-        name: filename,
-        mimeType: "image/png",
-        buffer: SYNTHETIC_PNG,
-      });
-      await page.getByTestId("upload-photo-btn").click();
-      await expect(page.getByTestId(`asset-row-${filename}`)).toBeVisible();
-    }
+    // Upload 3 public customer-visible photos (batch multi-file upload supported too!)
+    await page.getByTestId("photo-file-input").setInputFiles([
+      { name: "bridal_public.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+      { name: "bridal_second.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+      { name: "bridal_third.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+    ]);
+    await expect(page.getByTestId("photo-batch-preview")).toBeVisible();
+    await page.getByTestId("upload-photo-btn").click();
+    await expect(page.getByTestId("asset-row-bridal_public.png")).toBeVisible();
+    await expect(page.getByTestId("asset-row-bridal_second.png")).toBeVisible();
+    await expect(page.getByTestId("asset-row-bridal_third.png")).toBeVisible();
 
     // Upload private / internal photo (unchecked customer visible)
     await page.getByTestId("photo-visible-checkbox").uncheck();
@@ -637,7 +718,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // 2. Staff without publish permission CANNOT publish (UI hidden + backend 403)
     await signOutViaUi(page);
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Photo Delivery" }).click();
+    await navigateToView(page, "photos");
     await expect(page.getByTestId("album-detail-panel")).toBeVisible();
     await expect(page.getByTestId("publish-album-btn")).toHaveCount(0);
     await expect(page.getByTestId("generate-link-btn")).toHaveCount(0);
@@ -655,13 +736,14 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // 3. Owner publishes album and explicitly generates customer delivery link
     await signOutViaUi(page);
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Photo Delivery" }).click();
+    await navigateToView(page, "photos");
     await page.getByTestId("publish-album-btn").click();
     await expect(page.getByTestId("album-status-badge")).toHaveText("published");
 
     await page.getByTestId("generate-link-btn").click();
     const portalLinkEl = page.getByTestId("generated-portal-link");
     await expect(portalLinkEl).toBeVisible();
+    await expect(page.getByTestId("copy-portal-link-btn")).toBeVisible();
     const fullPortalUrl = (await portalLinkEl.textContent())?.trim() ?? "";
     expect(fullPortalUrl).toContain(`/portal/albums/${alphaAlbumId}#grant=`);
 
@@ -727,16 +809,24 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
 
       // P8 Favorites: toggle favorite on bridal_public.png and verify persistence after reload
       await customerPage.getByTestId("portal-fav-btn-bridal_public.png").click();
-      await expect(customerPage.getByTestId("portal-favorite-count")).toHaveText("1 favorite(s)");
-      await expect(customerPage.getByTestId("portal-fav-btn-bridal_public.png")).toContainText(
-        "Favorited",
+      await expect(customerPage.getByTestId("portal-favorite-count")).toHaveAttribute(
+        "data-count",
+        "1",
+      );
+      await expect(customerPage.getByTestId("portal-fav-btn-bridal_public.png")).toHaveAttribute(
+        "data-favorited",
+        "true",
       );
 
       await customerPage.reload();
       await expect(customerPage.getByTestId("portal-album-view")).toBeVisible();
-      await expect(customerPage.getByTestId("portal-favorite-count")).toHaveText("1 favorite(s)");
-      await expect(customerPage.getByTestId("portal-fav-btn-bridal_public.png")).toContainText(
-        "Favorited",
+      await expect(customerPage.getByTestId("portal-favorite-count")).toHaveAttribute(
+        "data-count",
+        "1",
+      );
+      await expect(customerPage.getByTestId("portal-fav-btn-bridal_public.png")).toHaveAttribute(
+        "data-favorited",
+        "true",
       );
 
       // Favorites-only filter shows only the favorited photo
@@ -780,8 +870,12 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     page,
   }) => {
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Studio Scheduling" }).click();
+    await navigateToView(page, "studio");
     await expect(page.getByTestId("studio-scheduling-page")).toBeVisible();
+
+    // P12: Verify dynamic date defaults are NOT hardcoded to 2027-02-01
+    const defaultStart = await page.getByTestId("booking-starts-input").inputValue();
+    expect(defaultStart).not.toContain("2027-02-01");
 
     // Owner creates Studio Room + Photographer resources
     await page.getByTestId("resource-type-select").selectOption("studio_room");
@@ -815,7 +909,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // Staff RBAC check: Staff can create a draft booking, but Confirm button is hidden
     await signOutViaUi(page);
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Studio Scheduling" }).click();
+    await navigateToView(page, "studio");
     await expect(page.getByTestId("studio-scheduling-page")).toBeVisible();
     await expect(page.getByTestId("create-resource-btn")).toHaveCount(0);
 
@@ -835,7 +929,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
   }) => {
     // 1-2. Owner creates & publishes service package PKG-E2E-10 (2 edited / 2 delivered)
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Service Packages" }).click();
+    await navigateToView(page, "packages");
     await expect(page.getByTestId("service-packages-page")).toBeVisible();
 
     await page.getByTestId("pkg-code-input").fill("PKG-E2E-10");
@@ -854,7 +948,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // 3-4. Staff creates service booking SVCBK-E2E-10 assigning Room + Photographer
     await signOutViaUi(page);
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Service Bookings" }).click();
+    await navigateToView(page, "service_bookings");
     await expect(page.getByTestId("service-bookings-page")).toBeVisible();
 
     await page.getByTestId("svcbk-code-input").fill("SVCBK-E2E-10");
@@ -863,21 +957,30 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await page.getByTestId("svcbk-res-RM-E2E-1").check();
     await page.getByTestId("svcbk-res-PH-E2E-1").check();
     await page.getByTestId("create-svcbk-btn").click();
-    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-10")).toHaveText("DRAFT");
+    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-10")).toHaveAttribute(
+      "data-status",
+      "DRAFT",
+    );
 
     // Create a second overlapping draft booking to prove conflict rejection on confirm!
     await page.getByTestId("svcbk-code-input").fill("SVCBK-E2E-CONFLICT");
     await page.getByTestId("svcbk-starts-input").fill("2027-08-10T09:30");
     await page.getByTestId("svcbk-ends-input").fill("2027-08-10T11:30");
     await page.getByTestId("create-svcbk-btn").click();
-    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-CONFLICT")).toHaveText("DRAFT");
+    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-CONFLICT")).toHaveAttribute(
+      "data-status",
+      "DRAFT",
+    );
 
     // 5-6. Owner confirms SVCBK-E2E-10, and conflicting booking is REJECTED (409)
     await signOutViaUi(page);
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Service Bookings" }).click();
+    await navigateToView(page, "service_bookings");
     await page.getByTestId("confirm-svcbk-SVCBK-E2E-10").click();
-    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-10")).toHaveText("CONFIRMED");
+    await expect(page.getByTestId("svcbk-status-SVCBK-E2E-10")).toHaveAttribute(
+      "data-status",
+      "CONFIRMED",
+    );
 
     await page.getByTestId("confirm-svcbk-SVCBK-E2E-CONFLICT").click();
     await expect(page.getByTestId("service-bookings-error")).toContainText("overlapping");
@@ -887,7 +990,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await expect(page.getByTestId("service-bookings-notice")).toContainText("completed");
 
     // 8. Start Photo Production job
-    await page.getByRole("button", { name: "Photo Production" }).click();
+    await navigateToView(page, "production");
     await expect(page.getByTestId("photo-production-page")).toBeVisible();
     const bookingOptVal = await page
       .getByTestId("prod-booking-select")
@@ -896,32 +999,27 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     expect(bookingOptVal).toBeTruthy();
     await page.getByTestId("prod-booking-select").selectOption(bookingOptVal!);
     await page.getByTestId("create-prod-job-btn").click();
-    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("NOT_STARTED");
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveAttribute(
+      "data-status",
+      "NOT_STARTED",
+    );
 
     // 9-10. Create album, upload 2 photos, publish album, and issue customer access link
     const SYNTHETIC_PNG = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
       "base64",
     );
-    await page.getByRole("button", { name: "Photo Delivery" }).click();
+    await navigateToView(page, "photos");
     await page.getByTestId("album-title-input").fill("P10 Final Bridal Album");
     await page.getByTestId("create-album-btn").click();
     await expect(page.getByTestId("album-detail-panel")).toContainText("P10 Final Bridal Album");
 
-    await page.getByTestId("photo-file-input").setInputFiles({
-      name: "p10_shot1.png",
-      mimeType: "image/png",
-      buffer: SYNTHETIC_PNG,
-    });
+    await page.getByTestId("photo-file-input").setInputFiles([
+      { name: "p10_shot1.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+      { name: "p10_shot2.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+    ]);
     await page.getByTestId("upload-photo-btn").click();
     await expect(page.getByTestId("asset-row-p10_shot1.png")).toBeVisible();
-
-    await page.getByTestId("photo-file-input").setInputFiles({
-      name: "p10_shot2.png",
-      mimeType: "image/png",
-      buffer: SYNTHETIC_PNG,
-    });
-    await page.getByTestId("upload-photo-btn").click();
     await expect(page.getByTestId("asset-row-p10_shot2.png")).toBeVisible();
 
     await page.getByTestId("publish-album-btn").click();
@@ -934,7 +1032,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     expect(portalUrl).toContain("/portal/albums/");
 
     // Link album, update edited count to 2, advance to ready_for_delivery
-    await page.getByRole("button", { name: "Photo Production" }).click();
+    await navigateToView(page, "production");
     await page
       .getByTestId("prod-album-select-SVCBK-E2E-10")
       .selectOption({ label: "P10 Final Bridal Album (published)" });
@@ -947,11 +1045,20 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     );
 
     await page.getByTestId("prod-advance-SVCBK-E2E-10").click();
-    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("IN_PROGRESS");
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveAttribute(
+      "data-status",
+      "IN_PROGRESS",
+    );
     await page.getByTestId("prod-advance-SVCBK-E2E-10").click();
-    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("READY_FOR_REVIEW");
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveAttribute(
+      "data-status",
+      "READY_FOR_REVIEW",
+    );
     await page.getByTestId("prod-advance-SVCBK-E2E-10").click();
-    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("READY_FOR_DELIVERY");
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveAttribute(
+      "data-status",
+      "READY_FOR_DELIVERY",
+    );
     await expect(page.getByTestId("prod-ready-SVCBK-E2E-10")).toBeVisible();
 
     // 11. Customer opens portal, sees delivery state, selects 1 favorite photo
@@ -960,26 +1067,40 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     try {
       await custPage.goto(portalUrl);
       await expect(custPage.getByTestId("portal-album-view")).toBeVisible();
-      await expect(custPage.getByTestId("portal-delivery-state")).toContainText(
+      await expect(custPage.getByTestId("portal-delivery-state")).toHaveAttribute(
+        "data-status",
         "READY_FOR_DELIVERY",
       );
       await custPage.getByTestId("portal-fav-btn-p10_shot1.png").click();
-      await expect(custPage.getByTestId("portal-favorite-count")).toHaveText("1 favorite(s)");
+      await expect(custPage.getByTestId("portal-favorite-count")).toHaveAttribute(
+        "data-count",
+        "1",
+      );
 
       // 12-14. Owner verifies favorite count & finalizes delivery -> operational completion!
       await page.reload();
-      await page.getByRole("button", { name: "Photo Production" }).click();
+      await navigateToView(page, "production");
       await expect(page.getByTestId("prod-favs-SVCBK-E2E-10")).toHaveText("1");
       await page.getByTestId("prod-deliver-SVCBK-E2E-10").click();
-      await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("DELIVERED");
-      await expect(page.getByTestId("prod-op-status-SVCBK-E2E-10")).toHaveText("completed");
-      await expect(page.getByTestId("prod-fin-status-SVCBK-E2E-10")).toHaveText(
+      await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveAttribute(
+        "data-status",
+        "DELIVERED",
+      );
+      await expect(page.getByTestId("prod-op-status-SVCBK-E2E-10")).toHaveAttribute(
+        "data-status",
+        "completed",
+      );
+      await expect(page.getByTestId("prod-fin-status-SVCBK-E2E-10")).toHaveAttribute(
+        "data-status",
         "unbilled_reference_only",
       );
 
       // Customer sees DELIVERED state after reload
       await custPage.reload();
-      await expect(custPage.getByTestId("portal-delivery-state")).toContainText("DELIVERED");
+      await expect(custPage.getByTestId("portal-delivery-state")).toHaveAttribute(
+        "data-status",
+        "DELIVERED",
+      );
     } finally {
       await custCtx.close();
     }
@@ -988,9 +1109,13 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
   test("14. Notification Center, Preferences, Operations Dashboard & RBAC enforcement", async ({
     page,
   }) => {
-    // 1. Owner signs in and opens Notification Center
+    // 1. Owner signs in (lands on Operations Dashboard) and opens Notification Center
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
-    await page.getByRole("button", { name: "Notifications" }).click();
+    await expect(page.getByTestId("operations-dashboard-page")).toBeVisible();
+    // P12-A PILOT0-01: Upcoming Confirmed KPI renders numeric value (not empty!)
+    await expect(page.getByTestId("kpi-upcoming-sessions")).toHaveText(/^\d+$/);
+
+    await navigateToView(page, "notifications");
     await expect(page.getByTestId("notifications-page")).toBeVisible();
 
     // Scan reminders + process outbox -> unread notifications appear (from Scenarios 12-13!)
@@ -1004,7 +1129,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     );
 
     const unreadBadge = page.getByTestId("notifications-unread-badge");
-    await expect(unreadBadge).not.toHaveText("Unread: 0");
+    await expect(unreadBadge).not.toContainText(": 0");
     const firstMarkReadBtn = page.locator('[data-testid^="mark-read-btn-"]').first();
     await expect(firstMarkReadBtn).toBeVisible();
     await firstMarkReadBtn.click();
@@ -1020,11 +1145,9 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     );
 
     // 2. Owner opens Operations Dashboard and verifies KPIs, financial disclaimer & filters
-    await page.getByRole("button", { name: "Operations Dashboard" }).click();
+    await navigateToView(page, "analytics");
     await expect(page.getByTestId("operations-dashboard-page")).toBeVisible();
-    await expect(page.getByTestId("analytics-financial-disclaimer")).toContainText(
-      "does not report verified revenue or profit",
-    );
+    await expect(page.getByTestId("analytics-financial-disclaimer")).toBeVisible();
     await expect(page.getByTestId("analytics-kpi-grid")).toBeVisible();
     await page.getByTestId("analytics-resource-type-filter").selectOption("photographer");
     await page.getByTestId("analytics-refresh-btn").click();
@@ -1033,10 +1156,184 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // 3. Sign out and verify Staff RBAC: Operations Dashboard hidden, Preferences hidden
     await signOutViaUi(page);
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
-    await expect(page.getByRole("button", { name: "Operations Dashboard" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Notifications" }).click();
+    await expect(page.getByTestId("my-work-home-page")).toBeVisible();
+    await expect(page.getByTestId("subtab-analytics")).toHaveCount(0);
+    await navigateToView(page, "notifications");
     await expect(page.getByTestId("notifications-page")).toBeVisible();
     await expect(page.getByTestId("notification-preferences-panel")).toHaveCount(0);
     await expect(page.getByTestId("notification-outbox-panel")).toHaveCount(0);
+  });
+
+  test("15. P12 Pilot Usability: Role-Based UX, Invite UI, Reschedule, Tasks/Reopen, Draft Edit, VI/EN Toggle & Multi-Viewport", async ({
+    page,
+    browser,
+  }) => {
+    const SYNTHETIC_PNG = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+
+    // 1. Owner lands on Operations Dashboard with <= 5 primary hubs & Vietnamese default UI
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await expect(page.getByTestId("operations-dashboard-page")).toBeVisible();
+    const ownerHubCount = await page.locator('[data-testid^="nav-hub-"]').count();
+    expect(ownerHubCount).toBeLessThanOrEqual(5);
+    await expect(page.getByTestId("app-product-subtitle")).toContainText("Studio");
+
+    // Toggle Vietnamese -> English -> Vietnamese cleanly
+    await expect(page.getByTestId("lang-toggle-btn")).toHaveText("VI");
+    await page.getByTestId("lang-toggle-btn").click();
+    await expect(page.getByTestId("lang-toggle-btn")).toHaveText("EN");
+    await page.getByTestId("lang-toggle-btn").click();
+    await expect(page.getByTestId("lang-toggle-btn")).toHaveText("VI");
+
+    // 2. PILOT0-03: Staff Invite creation + /accept-invite browser onboarding flow
+    await navigateToView(page, "staff");
+    await page.getByTestId("invite-email-input").fill("p12-invited@e2e.studioflow.vn");
+    await page.getByTestId("invite-fullname-input").fill("Nguyen Thi Lan");
+    await page.getByTestId("invite-role-select").selectOption("staff");
+    await page.getByTestId("create-invite-btn").click();
+
+    await expect(page.getByTestId("generated-invite-link-box")).toBeVisible();
+    await expect(page.getByTestId("copy-invite-link-btn")).toBeVisible();
+    const inviteUrl =
+      (await page.getByTestId("generated-invite-link").textContent())?.trim() ?? "";
+    expect(inviteUrl).toContain("/accept-invite#token=");
+
+    const inviteeCtx = await browser.newContext();
+    const inviteePage = await inviteeCtx.newPage();
+    try {
+      await inviteePage.goto(inviteUrl, { waitUntil: "domcontentloaded" });
+      await expect(inviteePage.getByTestId("accept-invite-page")).toBeVisible();
+      // Security: one-time token MUST be stripped from URL bar immediately
+      expect(inviteePage.url()).not.toContain("#token=");
+
+      await inviteePage.getByTestId("accept-invite-password").fill("InvitedStaff#2026!");
+      await inviteePage.getByTestId("accept-invite-confirm-password").fill("InvitedStaff#2026!");
+      await inviteePage.getByTestId("accept-invite-submit").click();
+      await expect(inviteePage.getByTestId("accept-invite-success")).toBeVisible();
+
+      // Newly activated staff logs in successfully and lands on My Work home page
+      await inviteePage.getByTestId("accept-invite-goto-login").click();
+      await expect(inviteePage.getByTestId("login-heading")).toBeVisible();
+      await inviteePage.getByTestId("login-email-input").fill("p12-invited@e2e.studioflow.vn");
+      await inviteePage.getByTestId("login-password-input").fill("InvitedStaff#2026!");
+      await inviteePage.getByTestId("login-submit-btn").click();
+      await expect(inviteePage.getByTestId("my-work-home-page")).toBeVisible();
+    } finally {
+      await inviteeCtx.close();
+    }
+
+    // 3. PILOT0-04: Service Booking Reschedule UI (create + confirm + reschedule atomically)
+    await navigateToView(page, "service_bookings");
+    const defaultSvcStart = await page.getByTestId("svcbk-starts-input").inputValue();
+    expect(defaultSvcStart).not.toContain("2027-02-01");
+
+    await page.getByTestId("svcbk-code-input").fill("SVCBK-P12-RESCH");
+    await page.getByTestId("svcbk-starts-input").fill("2027-09-12T09:00");
+    await page.getByTestId("svcbk-ends-input").fill("2027-09-12T11:00");
+    await page.getByTestId("svcbk-res-RM-E2E-1").check();
+    await page.getByTestId("svcbk-res-PH-E2E-1").check();
+    await page.getByTestId("create-svcbk-btn").click();
+    await expect(page.getByTestId("svcbk-status-SVCBK-P12-RESCH")).toHaveAttribute(
+      "data-status",
+      "DRAFT",
+    );
+    await page.getByTestId("confirm-svcbk-SVCBK-P12-RESCH").click();
+    await expect(page.getByTestId("svcbk-status-SVCBK-P12-RESCH")).toHaveAttribute(
+      "data-status",
+      "CONFIRMED",
+    );
+
+    await page.getByTestId("reschedule-session-SVCBK-P12-RESCH").click();
+    await expect(page.getByTestId("reschedule-panel")).toBeVisible();
+    await page.getByTestId("reschedule-starts-input").fill("2027-09-13T14:00");
+    await page.getByTestId("reschedule-ends-input").fill("2027-09-13T16:00");
+    await page.getByTestId("reschedule-reason-input").fill("Customer shifted to afternoon");
+    await page.getByTestId("reschedule-submit-btn").click();
+    await expect(page.getByTestId("service-bookings-notice")).toContainText("Rescheduled");
+
+    // 4. PILOT0-04: Photo Production Task Checklist + Reopen + Audit History
+    await navigateToView(page, "production");
+    await page.getByTestId("prod-reopen-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("prod-reopen-panel")).toBeVisible();
+    await page.getByTestId("prod-reopen-confirm-btn").click();
+    await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveAttribute(
+      "data-status",
+      "IN_PROGRESS",
+    );
+
+    await page
+      .getByTestId("prod-add-task-input-SVCBK-E2E-10")
+      .fill("Chỉnh màu váy cưới");
+    await page.getByTestId("prod-add-task-btn-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("prod-tasks-box-SVCBK-E2E-10")).toContainText(
+      "Chỉnh màu váy cưới",
+    );
+    const taskToggle = page
+      .getByTestId("prod-tasks-box-SVCBK-E2E-10")
+      .locator('input[type="checkbox"]')
+      .first();
+    await taskToggle.click();
+    await expect(taskToggle).toBeChecked();
+    await expect(page.getByTestId("prod-tasks-box-SVCBK-E2E-10")).toContainText("1/1 done");
+
+    await page.getByTestId("prod-audit-toggle-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("prod-audit-list-SVCBK-E2E-10")).toBeVisible();
+
+    // 5. PILOT0-04: Draft Album Edit + Multi-file upload
+    await navigateToView(page, "photos");
+    await page.getByTestId("album-title-input").fill("P12 Draft Album Before Edit");
+    await page.getByTestId("create-album-btn").click();
+    await expect(page.getByTestId("edit-album-draft-btn")).toBeVisible();
+    await page.getByTestId("edit-album-draft-btn").click();
+    await page.getByTestId("edit-album-title-input").fill("P12 Draft Album Renamed");
+    await page.getByTestId("save-album-draft-btn").click();
+    await expect(page.getByTestId("album-detail-panel")).toContainText("P12 Draft Album Renamed");
+
+    await page.getByTestId("photo-file-input").setInputFiles([
+      { name: "p12_batch_1.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+      { name: "p12_batch_2.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+    ]);
+    await page.getByTestId("upload-photo-btn").click();
+    await expect(page.getByTestId("asset-row-p12_batch_1.png")).toBeVisible();
+    await expect(page.getByTestId("asset-row-p12_batch_2.png")).toBeVisible();
+
+    // 6. PILOT0-06 & PILOT0-07: Multi-viewport layout verification (390x844, 768x1024, 1280x800)
+    await navigateToView(page, "analytics");
+
+    // Mobile 390x844
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileMetrics = await page.evaluate(() => {
+      const topbar = document.querySelector('[data-testid="app-topbar"]');
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        topbarHeight: topbar ? topbar.getBoundingClientRect().height : 0,
+      };
+    });
+    expect(mobileMetrics.scrollWidth).toBeLessThanOrEqual(mobileMetrics.innerWidth);
+    expect(mobileMetrics.topbarHeight).toBeLessThanOrEqual(80);
+    await expect(page.getByTestId("mobile-menu-btn")).toBeVisible();
+    await page.getByTestId("mobile-menu-btn").click();
+    await expect(page.getByTestId("mobile-drawer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("mobile-drawer")).toHaveCount(0);
+
+    // Tablet 768x1024
+    await page.setViewportSize({ width: 768, height: 1024 });
+    const tabletMetrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(tabletMetrics.scrollWidth).toBeLessThanOrEqual(tabletMetrics.innerWidth);
+
+    // Desktop 1280x800 with collapsible sidebar
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByTestId("desktop-sidebar")).toBeVisible();
+    await page.getByTestId("sidebar-collapse-btn").click();
+    await expect(page.getByTestId("desktop-sidebar")).toHaveClass(/collapsed/);
+    await page.getByTestId("sidebar-collapse-btn").click();
+    await expect(page.getByTestId("desktop-sidebar")).not.toHaveClass(/collapsed/);
   });
 });

@@ -5,6 +5,8 @@ import type {
   NotificationPreferenceDTO,
   StudioFlowClient,
 } from "../api/client";
+import { useI18n } from "../i18n";
+import { formatTenantDisplayDateTime } from "../utils/dates";
 
 interface NotificationsPageProps {
   client: StudioFlowClient;
@@ -23,6 +25,7 @@ const EVENT_LABELS: Record<string, string> = {
 };
 
 export function NotificationsPage({ client, permissions }: NotificationsPageProps) {
+  const { t, statusLabel } = useI18n();
   const canManage = permissions.includes("notification:manage");
 
   const [inAppItems, setInAppItems] = useState<NotificationDeliveryDTO[]>([]);
@@ -161,12 +164,8 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
   return (
     <section className="sf-stack" data-testid="notifications-page">
       <div className="sf-card">
-        <h2>Notification Center</h2>
-        <p className="sf-subtitle">
-          Operational notifications backed by a transactional PostgreSQL outbox. Real external
-          customer email/SMS sending is disabled in this pilot phase; simulated mock email delivery
-          is available for controlled verification.
-        </p>
+        <h2>{t("notifTitle")}</h2>
+        <p className="sf-muted">{t("notifSubtitle")}</p>
 
         {error && <div className="sf-alert">{error}</div>}
         {notice && (
@@ -177,7 +176,7 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
 
         <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
           <span className="sf-badge" data-testid="notifications-unread-badge">
-            Unread: {unreadCount}
+            {t("unreadCountLabel")}: {unreadCount}
           </span>
           <label style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
             <input
@@ -185,10 +184,10 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
               checked={unreadOnly}
               onChange={(e) => setUnreadOnly(e.target.checked)}
             />
-            Unread only
+            {t("unreadOnly")}
           </label>
           <button type="button" onClick={() => void loadData()} disabled={loading || busy}>
-            Refresh
+            {t("refresh")}
           </button>
           {canManage && (
             <>
@@ -198,7 +197,7 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
                 onClick={() => void handleProcessOutbox()}
                 disabled={busy}
               >
-                Process Outbox Now
+                {t("processOutboxNow")}
               </button>
               <button
                 type="button"
@@ -206,7 +205,7 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
                 onClick={() => void handleScanReminders()}
                 disabled={busy}
               >
-                Scan Operational Reminders
+                {t("scanReminders")}
               </button>
             </>
           )}
@@ -214,11 +213,11 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
       </div>
 
       <div className="sf-card">
-        <h3>In-App Operational Feed</h3>
+        <h3>{t("inAppFeedTitle")}</h3>
         {loading ? (
-          <p>Loading notifications...</p>
+          <p>{t("loadingMetrics")}</p>
         ) : inAppItems.length === 0 ? (
-          <p className="sf-subtitle">No in-app notifications yet.</p>
+          <p className="sf-muted">{t("noNotifsYet")}</p>
         ) : (
           <div className="sf-stack">
             {inAppItems.map((item) => (
@@ -235,16 +234,18 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
                   style={{ justifyContent: "space-between", alignItems: "center" }}
                 >
                   <strong>{item.subject}</strong>
-                  <span className="sf-badge">{item.isRead ? "READ" : "UNREAD"}</span>
+                  <span className="sf-badge">
+                    {statusLabel(item.isRead ? "read" : "unread")}
+                  </span>
                 </div>
                 <p style={{ margin: "0.4rem 0" }}>{item.body}</p>
                 <div
                   className="sf-row"
                   style={{ justifyContent: "space-between", fontSize: "0.85rem" }}
                 >
-                  <span className="sf-subtitle">
-                    Event: {EVENT_LABELS[item.eventType] ?? item.eventType} |{" "}
-                    {new Date(item.createdAt).toLocaleString()}
+                  <span className="sf-muted">
+                    {EVENT_LABELS[item.eventType] ?? item.eventType} ·{" "}
+                    {formatTenantDisplayDateTime(item.createdAt)}
                   </span>
                   {!item.isRead && (
                     <button
@@ -253,7 +254,7 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
                       onClick={() => void handleMarkRead(item.id)}
                       disabled={busy}
                     >
-                      Mark Read
+                      {t("markRead")}
                     </button>
                   )}
                 </div>
@@ -266,11 +267,8 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
       {canManage && (
         <>
           <div className="sf-card" data-testid="notification-preferences-panel">
-            <h3>Tenant Notification Preferences (Owner / Manager)</h3>
-            <p className="sf-subtitle">
-              Controls which operational events dispatch to the In-App Notification Center or the
-              simulated Mock Email adapter. External SMTP/Zalo/SMS remains disabled.
-            </p>
+            <h3>{t("notifPrefsTitle")}</h3>
+            <div className="sf-table-wrap">
             <table className="sf-table">
               <thead>
                 <tr>
@@ -305,13 +303,15 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
 
           <div className="sf-card" data-testid="notification-outbox-panel">
-            <h3>Outbox Queue &amp; Delivery History</h3>
+            <h3>{t("notifOutboxTitle")}</h3>
             {outboxItems.length === 0 ? (
-              <p className="sf-subtitle">No outbox events recorded.</p>
+              <p className="sf-muted">—</p>
             ) : (
+              <div className="sf-table-wrap">
               <table className="sf-table">
                 <thead>
                   <tr>
@@ -327,7 +327,7 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
                     <tr key={ev.id}>
                       <td>{EVENT_LABELS[ev.eventType] ?? ev.eventType}</td>
                       <td>
-                        <span className="sf-badge">{ev.status.toUpperCase()}</span>
+                        <span className="sf-badge">{statusLabel(ev.status)}</span>
                       </td>
                       <td>
                         {ev.attemptCount}/{ev.maxAttempts}
@@ -348,11 +348,13 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
 
             {deliveryHistory.length > 0 && (
               <div style={{ marginTop: "1rem" }}>
                 <h4>Recent Channel Deliveries ({deliveryHistory.length})</h4>
+                <div className="sf-table-wrap">
                 <table className="sf-table">
                   <thead>
                     <tr>
@@ -367,12 +369,13 @@ export function NotificationsPage({ client, permissions }: NotificationsPageProp
                       <tr key={d.id}>
                         <td>{d.channel}</td>
                         <td>{d.providerName}</td>
-                        <td>{d.status.toUpperCase()}</td>
+                        <td>{statusLabel(d.status)}</td>
                         <td>{d.subject}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
           </div>

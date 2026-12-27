@@ -1,14 +1,26 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { studioFlowClient, type TenantMemberDTO } from "../api/client";
 
-function extractAndStripFragmentToken(): string | null {
+// Capture and strip URL hash token once outside React StrictMode double-effects so the
+// one-time secret never stays in browser history/Referer while surviving dev double-mounts.
+let capturedInviteToken: string | null = null;
+function consumeInviteTokenFromLocation(): string | null {
+  if (capturedInviteToken !== null) {
+    return capturedInviteToken;
+  }
   const hash = window.location.hash || "";
   const match = /token=([^&]+)/.exec(hash);
-  // Always strip fragment immediately so one-time token never persists in URL bar or history
   if (hash) {
     window.history.replaceState(null, "", window.location.pathname);
   }
-  return match ? decodeURIComponent(match[1]) : null;
+  if (match) {
+    const raw = decodeURIComponent(match[1]).trim();
+    if (raw) {
+      capturedInviteToken = raw;
+      return raw;
+    }
+  }
+  return null;
 }
 
 export function AcceptInvitePage() {
@@ -21,7 +33,7 @@ export function AcceptInvitePage() {
   const [acceptedMember, setAcceptedMember] = useState<TenantMemberDTO | null>(null);
 
   useEffect(() => {
-    const token = extractAndStripFragmentToken();
+    const token = consumeInviteTokenFromLocation();
     if (!token || token.length < 16) {
       setError(
         "Liên kết mời không hợp lệ hoặc đã bị thiếu mã xác thực. Vui lòng yêu cầu Chủ studio tạo liên kết mời mới.",
@@ -52,7 +64,8 @@ export function AcceptInvitePage() {
         password,
         fullName: fullName.trim() || undefined,
       });
-      // Wipe token from component memory once accepted
+      // Wipe token from module and component memory once accepted
+      capturedInviteToken = null;
       setInviteToken(null);
       setPassword("");
       setConfirmPassword("");

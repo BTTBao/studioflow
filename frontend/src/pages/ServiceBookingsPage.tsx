@@ -8,6 +8,7 @@ import type {
   StudioFlowClient,
   StudioResourceDTO,
 } from "../api/client";
+import { useI18n } from "../i18n";
 import {
   DEFAULT_TENANT_TIMEZONE,
   formatTenantDateTimeLocal,
@@ -22,6 +23,7 @@ interface ServiceBookingsPageProps {
 }
 
 export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPageProps) {
+  const { statusLabel, resourceTypeLabel } = useI18n();
   const canManage = permissions.includes("studio.service_booking:manage");
   const canConfirm = permissions.includes("studio.service_booking:confirm");
 
@@ -320,7 +322,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                       checked={selectedResourceIds.includes(r.id)}
                       onChange={() => toggleResource(r.id)}
                     />{" "}
-                    {r.code} ({r.resourceType})
+                    {r.code} ({resourceTypeLabel(r.resourceType)})
                   </label>
                 ))}
               </div>
@@ -405,16 +407,26 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                     <div data-testid={`svcbk-rental-status-${b.bookingCode}`}>
                       {b.linkedRental?.notice}
                     </div>
-                    <div data-testid={`svcbk-fin-status-${b.bookingCode}`}>
-                      Finance: <strong>{b.financialSettlementStatus}</strong>
+                    <div
+                      data-testid={`svcbk-fin-status-${b.bookingCode}`}
+                      data-status={b.financialSettlementStatus}
+                    >
+                      <strong>{statusLabel(b.financialSettlementStatus)}</strong>
                     </div>
                   </td>
                   <td>
-                    <span className="sf-badge" data-testid={`svcbk-status-${b.bookingCode}`}>
-                      {b.status.toUpperCase()}
+                    <span
+                      className="sf-badge"
+                      data-testid={`svcbk-status-${b.bookingCode}`}
+                      data-status={b.status.toUpperCase()}
+                    >
+                      {statusLabel(b.status)}
                     </span>
-                    <div data-testid={`svcbk-op-status-${b.bookingCode}`}>
-                      Op: {b.operationalCompletionStatus}
+                    <div
+                      data-testid={`svcbk-op-status-${b.bookingCode}`}
+                      data-status={b.operationalCompletionStatus}
+                    >
+                      {statusLabel(b.operationalCompletionStatus)}
                     </div>
                   </td>
                   <td>
@@ -504,7 +516,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                       checked={reschedResourceIds.includes(r.id)}
                       onChange={() => toggleReschedResource(r.id)}
                     />{" "}
-                    {r.code} ({r.resourceType})
+                    {r.code} ({resourceTypeLabel(r.resourceType)})
                   </label>
                 ))}
               </div>

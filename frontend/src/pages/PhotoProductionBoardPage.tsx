@@ -7,6 +7,7 @@ import type {
   ServiceBookingDTO,
   StudioFlowClient,
 } from "../api/client";
+import { useI18n } from "../i18n";
 import { formatTenantDisplayDateTime } from "../utils/dates";
 
 interface PhotoProductionBoardPageProps {
@@ -18,6 +19,7 @@ export function PhotoProductionBoardPage({
   client,
   permissions,
 }: PhotoProductionBoardPageProps) {
+  const { statusLabel } = useI18n();
   const canManage = permissions.includes("photo.production:manage");
   const canDeliver = permissions.includes("photo.production:deliver");
 
@@ -307,8 +309,19 @@ export function PhotoProductionBoardPage({
                     <strong>{job.serviceBookingCode}</strong>
                     <div>{job.customerName}</div>
                     <div>
-                      Op: <strong data-testid={`prod-op-status-${job.serviceBookingCode}`}>{job.operationalCompletionStatus}</strong> | Fin:{" "}
-                      <span data-testid={`prod-fin-status-${job.serviceBookingCode}`}>{job.financialSettlementStatus}</span>
+                      <strong
+                        data-testid={`prod-op-status-${job.serviceBookingCode}`}
+                        data-status={job.operationalCompletionStatus}
+                      >
+                        {statusLabel(job.operationalCompletionStatus)}
+                      </strong>{" "}
+                      ·{" "}
+                      <span
+                        data-testid={`prod-fin-status-${job.serviceBookingCode}`}
+                        data-status={job.financialSettlementStatus}
+                      >
+                        {statusLabel(job.financialSettlementStatus)}
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -337,8 +350,12 @@ export function PhotoProductionBoardPage({
                     )}
                   </td>
                   <td>
-                    <span className="sf-badge" data-testid={`prod-status-${job.serviceBookingCode}`}>
-                      {job.status.toUpperCase()}
+                    <span
+                      className="sf-badge"
+                      data-testid={`prod-status-${job.serviceBookingCode}`}
+                      data-status={job.status.toUpperCase()}
+                    >
+                      {statusLabel(job.status)}
                     </span>
                   </td>
                   <td>
@@ -493,7 +510,7 @@ export function PhotoProductionBoardPage({
                   <td>
                     {job.deliveryReady ? (
                       <span className="sf-badge" data-testid={`prod-ready-${job.serviceBookingCode}`}>
-                        READY FOR DELIVERY
+                        {statusLabel("ready_for_delivery")}
                       </span>
                     ) : (
                       <ul>
