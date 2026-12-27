@@ -147,7 +147,8 @@ def clean_db(db_engine: Engine) -> Iterator[None]:
     with db_engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE TABLE financial_idempotency_records, financial_reversals, "
+                "TRUNCATE TABLE financial_proposed_charges, financial_refund_requests, "
+                "financial_manual_receipts, financial_idempotency_records, financial_reversals, "
                 "financial_journal_lines, financial_journal_entries, financial_accounts, "
                 "tenant_membership_audit_logs, tenant_membership_invites, "
                 "tenant_brandings, tenant_memberships, refresh_sessions, users, "
