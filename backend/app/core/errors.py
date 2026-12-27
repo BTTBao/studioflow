@@ -256,6 +256,26 @@ class RateLimitExceededError(AppError):
     message = "Too many requests. Please wait before retrying."
 
 
+class StorageBackendError(AppError):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "STORAGE_BACKEND_ERROR"
+    message = "Photo object storage backend is currently unavailable or rejected credentials."
+
+
+class ZipExportLimitExceededError(AppError):
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    code = "ZIP_EXPORT_LIMIT_EXCEEDED"
+    message = (
+        "Requested ZIP export exceeds permitted limits. Select fewer photos and try again."
+    )
+
+
+class ZipExportConcurrencyError(AppError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = "ZIP_EXPORT_BUSY"
+    message = "Too many concurrent ZIP exports are in progress. Please retry shortly."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"
