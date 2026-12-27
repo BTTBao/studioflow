@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -183,9 +184,18 @@ class PortalPhotoAssetResponse(BaseModel):
     height: int
     byte_size: int = Field(serialization_alias="byteSize")
     can_download: bool = Field(serialization_alias="canDownload")
+    is_favorite: bool = Field(default=False, serialization_alias="isFavorite")
     thumbnail_url: str = Field(serialization_alias="thumbnailUrl")
     preview_url: str = Field(serialization_alias="previewUrl")
     download_url: str | None = Field(default=None, serialization_alias="downloadUrl")
+
+
+class PortalZipLimitsResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    max_files: int = Field(serialization_alias="maxFiles")
+    max_source_bytes: int = Field(serialization_alias="maxSourceBytes")
+    max_archive_bytes: int = Field(serialization_alias="maxArchiveBytes")
 
 
 class PortalAlbumViewResponse(BaseModel):
@@ -199,8 +209,27 @@ class PortalAlbumViewResponse(BaseModel):
     published_at: datetime | None = Field(default=None, serialization_alias="publishedAt")
     allow_download: bool = Field(serialization_alias="allowDownload")
     cover_asset_id: UUID | None = Field(default=None, serialization_alias="coverAssetId")
+    favorite_count: int = Field(default=0, serialization_alias="favoriteCount")
+    zip_limits: PortalZipLimitsResponse | None = Field(
+        default=None, serialization_alias="zipLimits"
+    )
     branding: TenantBrandingResponse
     assets: list[PortalPhotoAssetResponse] = Field(default_factory=list)
+
+
+class PortalFavoritesResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    album_id: UUID = Field(serialization_alias="albumId")
+    favorite_count: int = Field(serialization_alias="favoriteCount")
+    asset_ids: list[UUID] = Field(default_factory=list, serialization_alias="assetIds")
+
+
+class PortalZipExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    mode: Literal["selected", "favorites", "all"]
+    asset_ids: list[UUID] | None = Field(default=None, alias="assetIds")
 
 
 class PortalDownloadDescriptorResponse(BaseModel):

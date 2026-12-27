@@ -38,6 +38,9 @@ export function CustomerPortalPage({ albumId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<PortalPhotoAssetDTO | null>(null);
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
+  const [zipError, setZipError] = useState<string | null>(null);
+  const [zipBusy, setZipBusy] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -148,6 +151,91 @@ export function CustomerPortalPage({ albumId }: Props) {
     }
   }
 
+  async function handleToggleFavorite(asset: PortalPhotoAssetDTO) {
+    if (!album) return;
+    setZipError(null);
+    const method = asset.isFavorite ? "DELETE" : "PUT";
+    try {
+      const res = await fetch(
+        `${apiBase}/api/v1/portal/albums/${album.albumId}/assets/${asset.id}/favorite`,
+        {
+          method,
+          credentials: "include",
+          referrerPolicy: "no-referrer",
+        },
+      );
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as
+          | { error?: { message?: string } }
+          | null;
+        throw new Error(errBody?.error?.message ?? "Failed to update favorite.");
+      }
+      const favData = (await res.json()) as {
+        favoriteCount: number;
+        assetIds: string[];
+      };
+      const favSet = new Set(favData.assetIds);
+      setAlbum((prev) =>
+        prev
+          ? {
+              ...prev,
+              favoriteCount: favData.favoriteCount,
+              assets: prev.assets.map((item) => ({
+                ...item,
+                isFavorite: favSet.has(item.id),
+              })),
+            }
+          : prev,
+      );
+    } catch (err) {
+      setZipError(err instanceof Error ? err.message : "Failed to update favorite.");
+    }
+  }
+
+  async function handleDownloadZip(mode: "favorites" | "all") {
+    if (!album) return;
+    setZipBusy(true);
+    setZipError(null);
+    setDownloadStatus(null);
+    try {
+      const res = await fetch(`${apiBase}/api/v1/portal/albums/${album.albumId}/download-zip`, {
+        method: "POST",
+        credentials: "include",
+        referrerPolicy: "no-referrer",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as
+          | { error?: { message?: string } }
+          | null;
+        throw new Error(
+          errBody?.error?.message ?? `ZIP export failed (${res.status}).`,
+        );
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = `${album.title.replace(/[^A-Za-z0-9._-]+/g, "_") || "album"}.zip`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(blobUrl);
+      setDownloadStatus(`Downloaded ${mode} ZIP archive (${blob.size} bytes).`);
+    } catch (err) {
+      setZipError(err instanceof Error ? err.message : "ZIP export failed.");
+    } finally {
+      setZipBusy(false);
+    }
+  }
+
+  const displayedAssets = album
+    ? favoritesOnly
+      ? album.assets.filter((a) => a.isFavorite)
+      : album.assets
+    : [];
+
   return (
     <div className="sf-shell" data-testid="customer-portal-shell">
       <header className="sf-header">
@@ -190,10 +278,52 @@ export function CustomerPortalPage({ albumId }: Props) {
               {album.description && <p className="sf-muted">{album.description}</p>}
               <p className="sf-muted">
                 {album.assets.length} photo(s) ·{" "}
+                <strong data-testid="portal-favorite-count">
+                  {album.favoriteCount} favorite(s)
+                </strong>{" "}
+                ·{" "}
                 {album.allowDownload
                   ? "Full-resolution downloads enabled"
                   : "Preview only (downloads disabled)"}
               </p>
+              <div className="sf-row" style={{ marginTop: "0.75rem" }}>
+                <label className="sf-row" style={{ gap: "0.35rem" }}>
+                  <input
+                    type="checkbox"
+                    data-testid="portal-filter-favorites"
+                    checked={favoritesOnly}
+                    onChange={(e) => setFavoritesOnly(e.target.checked)}
+                  />
+                  Show favorites only
+                </label>
+                {album.allowDownload && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="portal-download-favorites-zip"
+                      disabled={zipBusy || album.favoriteCount === 0}
+                      onClick={() => void handleDownloadZip("favorites")}
+                    >
+                      {zipBusy
+                        ? "Preparing ZIP..."
+                        : `Download Favorites ZIP (${album.favoriteCount})`}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="portal-download-all-zip"
+                      disabled={zipBusy || album.assets.length === 0}
+                      onClick={() => void handleDownloadZip("all")}
+                    >
+                      {zipBusy ? "Preparing ZIP..." : "Download All ZIP"}
+                    </button>
+                  </>
+                )}
+              </div>
+              {zipError && (
+                <div className="sf-alert" role="alert" data-testid="portal-zip-error">
+                  {zipError}
+                </div>
+              )}
               {downloadStatus && (
                 <div className="sf-notice" data-testid="portal-download-status">
                   {downloadStatus}
@@ -202,7 +332,7 @@ export function CustomerPortalPage({ albumId }: Props) {
             </section>
 
             <section className="sf-portal-gallery" data-testid="portal-gallery-grid">
-              {album.assets.map((asset) => (
+              {displayedAssets.map((asset) => (
                 <article
                   key={asset.id}
                   className="sf-photo-tile"
@@ -222,6 +352,13 @@ export function CustomerPortalPage({ albumId }: Props) {
                       {asset.width}×{asset.height}
                     </span>
                     <div className="sf-row">
+                      <button
+                        type="button"
+                        data-testid={`portal-fav-btn-${asset.displayFilename}`}
+                        onClick={() => void handleToggleFavorite(asset)}
+                      >
+                        {asset.isFavorite ? "♥ Favorited" : "♡ Favorite"}
+                      </button>
                       <button
                         type="button"
                         data-testid={`portal-preview-btn-${asset.displayFilename}`}
