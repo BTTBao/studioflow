@@ -43,6 +43,11 @@ class PermissionCode(StrEnum):
     PHOTO_ALBUM_WRITE = "photo.album:write"
     PHOTO_ALBUM_PUBLISH = "photo.album:publish"
     PHOTO_ACCESS_MANAGE = "photo.access:manage"
+    STUDIO_RESOURCE_READ = "studio.resource:read"
+    STUDIO_RESOURCE_MANAGE = "studio.resource:manage"
+    STUDIO_BOOKING_READ = "studio.booking:read"
+    STUDIO_BOOKING_MANAGE = "studio.booking:manage"
+    STUDIO_BOOKING_CONFIRM = "studio.booking:confirm"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -125,6 +130,21 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.PHOTO_ACCESS_MANAGE: (
         "Generate and revoke customer album delivery access links."
     ),
+    PermissionCode.STUDIO_RESOURCE_READ: (
+        "View tenant-scoped studio locations, rooms, resources, and availability."
+    ),
+    PermissionCode.STUDIO_RESOURCE_MANAGE: (
+        "Create, update, and record unavailability for studio rooms and resources."
+    ),
+    PermissionCode.STUDIO_BOOKING_READ: (
+        "View tenant-scoped studio session bookings and schedules."
+    ),
+    PermissionCode.STUDIO_BOOKING_MANAGE: (
+        "Create, update, cancel, and complete studio session bookings."
+    ),
+    PermissionCode.STUDIO_BOOKING_CONFIRM: (
+        "Confirm studio bookings and atomically reserve assigned resources."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -164,6 +184,11 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PHOTO_ALBUM_WRITE,
             PermissionCode.PHOTO_ALBUM_PUBLISH,
             PermissionCode.PHOTO_ACCESS_MANAGE,
+            PermissionCode.STUDIO_RESOURCE_READ,
+            PermissionCode.STUDIO_RESOURCE_MANAGE,
+            PermissionCode.STUDIO_BOOKING_READ,
+            PermissionCode.STUDIO_BOOKING_MANAGE,
+            PermissionCode.STUDIO_BOOKING_CONFIRM,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -198,6 +223,11 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PHOTO_ALBUM_WRITE,
             PermissionCode.PHOTO_ALBUM_PUBLISH,
             PermissionCode.PHOTO_ACCESS_MANAGE,
+            PermissionCode.STUDIO_RESOURCE_READ,
+            PermissionCode.STUDIO_RESOURCE_MANAGE,
+            PermissionCode.STUDIO_BOOKING_READ,
+            PermissionCode.STUDIO_BOOKING_MANAGE,
+            PermissionCode.STUDIO_BOOKING_CONFIRM,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -218,6 +248,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.FINANCE_CHARGE_PROPOSE,
             PermissionCode.PHOTO_ALBUM_READ,
             PermissionCode.PHOTO_ALBUM_WRITE,
+            PermissionCode.STUDIO_RESOURCE_READ,
+            PermissionCode.STUDIO_BOOKING_READ,
+            PermissionCode.STUDIO_BOOKING_MANAGE,
         }
     ),
     RoleCode.CASHIER: frozenset(
@@ -234,6 +267,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.FINANCE_REFUND_REQUEST,
             PermissionCode.FINANCE_REFUND_RECORD,
             PermissionCode.PHOTO_ALBUM_READ,
+            PermissionCode.STUDIO_RESOURCE_READ,
+            PermissionCode.STUDIO_BOOKING_READ,
         }
     ),
 }

@@ -25,9 +25,10 @@ from app.modules.rental.order_router import router as rental_order_router
 from app.modules.rental.policy_router import router as rental_policy_router
 from app.modules.rental.router import router as rental_router
 from app.modules.rental.spike_router import spike_router
+from app.modules.scheduling.router import router as scheduling_router
 from app.modules.tenancy.router import router as tenancy_router
 
-EXPECTED_ALEMBIC_HEAD = "20261227_0018"
+EXPECTED_ALEMBIC_HEAD = "20261227_0019"
 
 
 def _probe_postgres_and_migrations(app: FastAPI) -> tuple[bool, bool, str | None]:
@@ -112,6 +113,7 @@ def create_app(
     app.include_router(finance_router)
     app.include_router(photo_delivery_router)
     app.include_router(photo_portal_router)
+    app.include_router(scheduling_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 

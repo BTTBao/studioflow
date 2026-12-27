@@ -163,3 +163,19 @@ source_modules = [
 forbidden_modules = [
     "app.modules.photo_delivery",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Other modules do not depend on Studio Scheduling"
+type = "forbidden"
+source_modules = [
+    "app.modules.identity",
+    "app.modules.rbac",
+    "app.modules.tenancy",
+    "app.modules.catalog",
+    "app.modules.rental",
+    "app.modules.finance",
+    "app.modules.photo_delivery",
+]
+forbidden_modules = [
+    "app.modules.scheduling",
+]
