@@ -58,17 +58,47 @@ def _run_docker(args: list[str], *, check: bool = True) -> subprocess.CompletedP
     )
 
 
-def _wait_pg_ready(container_name: str, user: str = "postgres", timeout_s: float = 45.0) -> None:
+def _wait_pg_ready(
+    container_name: str,
+    *,
+    db_name: str = "studioflow_pitr",
+    user: str = "postgres",
+    timeout_s: float = 45.0,
+) -> int:
+    """Wait until PostgreSQL accepts real TCP queries (after initdb temporary server restart)."""
     deadline = time.monotonic() + timeout_s
+    port = _get_published_port(container_name)
+    probe_url = f"postgresql+psycopg://{user}:pitr_test_pw@127.0.0.1:{port}/{db_name}"
     while time.monotonic() < deadline:
-        res = _run_docker(
-            ["exec", container_name, "pg_isready", "-U", user, "-d", "postgres"],
+        # Check TCP inside container (initdb temp server does NOT listen on 127.0.0.1!)
+        ready = _run_docker(
+            [
+                "exec",
+                container_name,
+                "pg_isready",
+                "-h",
+                "127.0.0.1",
+                "-p",
+                "5432",
+                "-U",
+                user,
+                "-d",
+                db_name,
+            ],
             check=False,
         )
-        if res.returncode == 0:
-            return
+        if ready.returncode == 0:
+            probe_engine = create_engine(probe_url, future=True)
+            try:
+                with probe_engine.connect() as conn:
+                    conn.execute(text("SELECT 1"))
+                return port
+            except Exception:
+                pass
+            finally:
+                probe_engine.dispose()
         time.sleep(0.5)
-    raise RuntimeError(f"PostgreSQL container {container_name} did not become ready in time.")
+    raise RuntimeError(f"PostgreSQL container {container_name} did not become TCP-ready in time.")
 
 
 def _get_published_port(container_name: str, container_port: int = 5432) -> int:
@@ -145,8 +175,7 @@ def test_p9c_isolated_postgres_wal_archiving_and_pitr_drill() -> None:
                 "max_wal_senders=4",
             ]
         )
-        _wait_pg_ready(primary_name)
-        primary_port = _get_published_port(primary_name)
+        primary_port = _wait_pg_ready(primary_name)
         primary_url = (
             f"postgresql+psycopg://postgres:pitr_test_pw@127.0.0.1:{primary_port}/studioflow_pitr"
         )
@@ -260,10 +289,9 @@ def test_p9c_isolated_postgres_wal_archiving_and_pitr_drill() -> None:
                 recovery_script,
             ]
         )
-        _wait_pg_ready(recovery_name)
+        rec_port = _wait_pg_ready(recovery_name)
 
         # Wait until recovery promotes out of read-only standby mode
-        rec_port = _get_published_port(recovery_name)
         rec_url = (
             f"postgresql+psycopg://postgres:pitr_test_pw@127.0.0.1:{rec_port}/studioflow_pitr"
         )
