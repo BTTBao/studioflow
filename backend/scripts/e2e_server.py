@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import signal
 import sys
+import tempfile
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -177,7 +178,14 @@ def _seed_deterministic_data(settings: Settings) -> None:
                 phone="0901234567",
                 email="minh.anh@studioflow.vn",
             )
-            db.add_all([var_a, cust_a])
+            cust_b = Customer(
+                id=uuid4(),
+                tenant_id=tenant_b.id,
+                full_name="Tran Thu Ha (Beta)",
+                phone="0907654321",
+                email="thu.ha@studioflow.vn",
+            )
+            db.add_all([var_a, cust_a, cust_b])
             db.flush()
 
             # 4 deterministic Studio Alpha assets demonstrating all 4 availability states
@@ -343,7 +351,7 @@ def main() -> None:
         else PostgresContainer("postgres:16-alpine")
     )
 
-    with ctx as container:
+    with ctx as container, tempfile.TemporaryDirectory(prefix="sf_e2e_photos_") as photo_dir:
         raw_url = explicit_db_url or container.get_connection_url()  # type: ignore[union-attr]
         db_url = normalize_postgres_url(raw_url)
         _run_migrations(db_url)
@@ -364,6 +372,7 @@ def main() -> None:
             RENTAL_SANDBOX_CONFIRMATION_ENABLED=True,
             FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED=True,
             FINANCE_REQUIRE_DISTINCT_REFUND_APPROVER=True,
+            PHOTO_STORAGE_LOCAL_DIR=photo_dir,
         )
         _seed_deterministic_data(settings)
 
