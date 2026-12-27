@@ -694,3 +694,60 @@ body {
     max-width: 100%;
   }
 }
+
+.sf-advanced-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.45rem;
+  border: 1px dashed var(--sf-border);
+  background: transparent;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sf-advanced-toggle:hover {
+  background: #f1f5f9;
+  color: var(--sf-surface-fg);
+}
+
+.sf-advanced-list {
+  display: grid;
+  gap: 0.2rem;
+  padding-left: 0.2rem;
+  margin-top: 0.25rem;
+}
+
+.sf-quick-customer-box {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.sf-resource-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.85rem;
+  align-items: center;
+  padding: 0.35rem 0;
+}
+
+.sf-workflow-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.5rem;
+  background: #f8fafc;
+  border: 1px solid var(--sf-border);
+  font-size: 0.85rem;
+}

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { studioFlowClient, type TenantContextInfo } from "./api/client";
+import {
+  isAdvancedNavPinnedByDefault,
+  isAdvancedView,
+  type StudioViewId,
+} from "./config/mvpVisibility";
 import { I18nProvider, useI18n, type TranslationKey } from "./i18n";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { AvailabilityCalendarPage } from "./pages/AvailabilityCalendarPage";
@@ -7,6 +12,7 @@ import { BrandingSettingsPage } from "./pages/BrandingSettingsPage";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
 import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
 import { CustomerPortalPage } from "./pages/CustomerPortalPage";
+import { CustomersPage } from "./pages/CustomersPage";
 import { DraftOrdersPage } from "./pages/DraftOrdersPage";
 import { FinanceSettlementPage } from "./pages/FinanceSettlementPage";
 import { MyWorkHomePage } from "./pages/MyWorkHomePage";
@@ -22,33 +28,29 @@ import { StaffManagementPage } from "./pages/StaffManagementPage";
 import { StudioSchedulingPage } from "./pages/StudioSchedulingPage";
 import { TenantBrandingProvider, useTenantBranding } from "./theme/BrandingProvider";
 
-export type ActiveView =
-  | "analytics"
-  | "my_work"
-  | "notifications"
-  | "service_bookings"
-  | "studio"
-  | "packages"
-  | "production"
-  | "photos"
-  | "calendar"
-  | "custody"
-  | "orders"
-  | "catalog"
-  | "finance"
-  | "staff"
-  | "branding"
-  | "policy"
-  | "sessions";
+export type ActiveView = StudioViewId;
 
-type PrimaryHubId = "today" | "cashier" | "bookings" | "photos" | "dressrent" | "admin";
+type PrimaryHubId = "today" | "cashier" | "bookings" | "customers" | "photos" | "admin";
 
 interface HubDefinition {
   id: PrimaryHubId;
-  section: "operations" | "studio_photo" | "dressrent" | "admin";
+  section: "operations" | "studio_photo" | "admin";
   icon: string;
   labelKey: TranslationKey;
   views: Array<{ id: ActiveView; labelKey: TranslationKey }>;
+}
+
+interface AdvancedNavItem {
+  id: ActiveView;
+  icon: string;
+  labelKey: TranslationKey;
+}
+
+export interface AlbumPrefillContext {
+  customerId: string;
+  suggestedTitle: string;
+  albumId?: string | null;
+  sourceBookingCode?: string;
 }
 
 const TENANT_PREF_KEY = "sf_active_tenant_id";
@@ -74,14 +76,18 @@ function saveSelectedTenantId(tenantId: string | null): void {
   }
 }
 
-function buildRoleHubs(ctx: TenantContextInfo): HubDefinition[] {
+/**
+ * MVP v0.1 Simplified Role-Based Primary Navigation (<= 5 destinations per role).
+ * Centered on: Customer -> Booking -> Photo Session -> Production -> Album Delivery.
+ */
+function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
   const perms = new Set(ctx.permissions);
   const has = (p: string) => perms.has(p);
   const role = ctx.role.toLowerCase();
 
   const hubs: HubDefinition[] = [];
 
-  // 1. Role-specific Today / My Work / Cashier landing hub
+  // 1. Role-specific Today / My Work / Cashier landing
   if (role === "cashier" && has("finance.ledger:read")) {
     const cashierViews: Array<{ id: ActiveView; labelKey: TranslationKey }> = [
       { id: "finance", labelKey: "tabFinance" },
@@ -127,16 +133,13 @@ function buildRoleHubs(ctx: TenantContextInfo): HubDefinition[] {
     });
   }
 
-  // 2. Bookings & Schedule hub
+  // 2. Lịch chụp (Bookings & Photo Sessions + Rooms & Crew)
   const bookingViews: Array<{ id: ActiveView; labelKey: TranslationKey }> = [];
   if (has("studio.service_booking:read")) {
     bookingViews.push({ id: "service_bookings", labelKey: "tabServiceBookings" });
   }
-  if (has("studio.booking:read")) {
+  if (has("studio.booking:read") && role !== "cashier") {
     bookingViews.push({ id: "studio", labelKey: "tabStudio" });
-  }
-  if (has("studio.package:read")) {
-    bookingViews.push({ id: "packages", labelKey: "tabPackages" });
   }
   if (bookingViews.length > 0) {
     hubs.push({
@@ -148,7 +151,18 @@ function buildRoleHubs(ctx: TenantContextInfo): HubDefinition[] {
     });
   }
 
-  // 3. Photo Production & Delivery hub
+  // 3. Khách hàng (Dedicated Customer Directory)
+  if (has("rental.customer:read")) {
+    hubs.push({
+      id: "customers",
+      section: "studio_photo",
+      icon: "☺",
+      labelKey: "hubCustomers",
+      views: [{ id: "customers", labelKey: "tabCustomers" }],
+    });
+  }
+
+  // 4. Hậu kỳ & Giao ảnh (Photo Production & Album Delivery)
   const photoViews: Array<{ id: ActiveView; labelKey: TranslationKey }> = [];
   if (has("photo.production:read")) {
     photoViews.push({ id: "production", labelKey: "tabProduction" });
@@ -166,31 +180,13 @@ function buildRoleHubs(ctx: TenantContextInfo): HubDefinition[] {
     });
   }
 
-  // 4. DressRent Operations hub
-  const dressViews: Array<{ id: ActiveView; labelKey: TranslationKey }> = [
-    { id: "calendar", labelKey: "tabCalendar" },
-    { id: "custody", labelKey: "tabCustody" },
-    { id: "catalog", labelKey: "tabCatalog" },
-  ];
-  if (role !== "cashier") {
-    dressViews.splice(2, 0, { id: "orders", labelKey: "tabOrders" });
-    if (has("finance.ledger:read")) {
-      dressViews.push({ id: "finance", labelKey: "tabFinance" });
-    }
-  }
-  hubs.push({
-    id: "dressrent",
-    section: "dressrent",
-    icon: "❖",
-    labelKey: "hubDressRent",
-    views: dressViews,
-  });
-
-  // 5. Secondary Administration hub (for Owner/Manager; Staff/Cashier use compact Sessions footer)
+  // 5. Quản lý studio (Owner / Manager secondary hub: Staff, Packages, Branding, Sessions)
   const adminViews: Array<{ id: ActiveView; labelKey: TranslationKey }> = [];
   if (has("tenant.member:read")) adminViews.push({ id: "staff", labelKey: "tabStaff" });
+  if (has("studio.package:read") && (role === "owner" || role === "manager")) {
+    adminViews.push({ id: "packages", labelKey: "tabPackages" });
+  }
   if (has("tenant.branding:manage")) adminViews.push({ id: "branding", labelKey: "tabBranding" });
-  if (has("rental.policy:manage")) adminViews.push({ id: "policy", labelKey: "tabPolicy" });
   if (adminViews.length > 0) {
     adminViews.push({ id: "sessions", labelKey: "tabSessions" });
     hubs.push({
@@ -205,6 +201,31 @@ function buildRoleHubs(ctx: TenantContextInfo): HubDefinition[] {
   return hubs;
 }
 
+/**
+ * Authorized secondary/advanced views (DressRent & Owner Finance).
+ * Hidden behind a collapsed disclosure by default so primary nav stays clean (<= 5 hubs).
+ */
+function buildAdvancedViews(ctx: TenantContextInfo): AdvancedNavItem[] {
+  const perms = new Set(ctx.permissions);
+  const has = (p: string) => perms.has(p);
+  const role = ctx.role.toLowerCase();
+
+  const items: AdvancedNavItem[] = [];
+  items.push({ id: "calendar", icon: "◫", labelKey: "tabCalendar" });
+  items.push({ id: "custody", icon: "⇄", labelKey: "tabCustody" });
+  if (role !== "cashier") {
+    items.push({ id: "orders", icon: "▤", labelKey: "tabOrders" });
+  }
+  items.push({ id: "catalog", icon: "❖", labelKey: "tabCatalog" });
+  if (has("rental.policy:manage")) {
+    items.push({ id: "policy", icon: "§", labelKey: "tabPolicy" });
+  }
+  if (role !== "cashier" && has("finance.ledger:read")) {
+    items.push({ id: "finance", icon: "₫", labelKey: "tabFinance" });
+  }
+  return items;
+}
+
 function resolveDefaultView(ctx: TenantContextInfo, hubs: HubDefinition[]): ActiveView {
   const role = ctx.role.toLowerCase();
   const perms = new Set(ctx.permissions);
@@ -217,7 +238,7 @@ function resolveDefaultView(ctx: TenantContextInfo, hubs: HubDefinition[]): Acti
   if (role === "staff") {
     return "my_work";
   }
-  return hubs[0]?.views[0]?.id ?? "catalog";
+  return hubs[0]?.views[0]?.id ?? "customers";
 }
 
 function StudioFlowShell() {
@@ -229,6 +250,12 @@ function StudioFlowShell() {
   const [activeView, setActiveView] = useState<ActiveView>("analytics");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(isAdvancedNavPinnedByDefault);
+
+  // Lightweight cross-screen workflow handoffs (Customer -> Booking -> Production -> Album)
+  const [prefillBookingCustomerId, setPrefillBookingCustomerId] = useState<string | null>(null);
+  const [prefillProductionBookingId, setPrefillProductionBookingId] = useState<string | null>(null);
+  const [prefillAlbumCtx, setPrefillAlbumCtx] = useState<AlbumPrefillContext | null>(null);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -238,7 +265,11 @@ function StudioFlowShell() {
 
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const hubs = useMemo(() => (tenantCtx ? buildRoleHubs(tenantCtx) : []), [tenantCtx]);
+  const hubs = useMemo(() => (tenantCtx ? buildPrimaryHubs(tenantCtx) : []), [tenantCtx]);
+  const advancedViews = useMemo(
+    () => (tenantCtx ? buildAdvancedViews(tenantCtx) : []),
+    [tenantCtx],
+  );
 
   const activeHub = useMemo<HubDefinition | null>(() => {
     for (const h of hubs) {
@@ -246,7 +277,7 @@ function StudioFlowShell() {
         return h;
       }
     }
-    return hubs[0] ?? null;
+    return null;
   }, [hubs, activeView]);
 
   // Accessible Escape-to-close and focus management for mobile drawer
@@ -269,8 +300,9 @@ function StudioFlowShell() {
       const ctx = await client.getTenantContext();
       const brandingRes = await client.getCurrentBranding();
       setTenantCtx(ctx);
-      const nextHubs = buildRoleHubs(ctx);
+      const nextHubs = buildPrimaryHubs(ctx);
       setActiveView(resolveDefaultView(ctx, nextHubs));
+      setAdvancedOpen(isAdvancedNavPinnedByDefault());
       setBranding({
         studioName: brandingRes.studioName,
         logoUrl: brandingRes.logoUrl,
@@ -340,6 +372,9 @@ function StudioFlowShell() {
     saveSelectedTenantId(null);
     setTenantCtx(null);
     setMobileDrawerOpen(false);
+    setPrefillBookingCustomerId(null);
+    setPrefillProductionBookingId(null);
+    setPrefillAlbumCtx(null);
     resetBranding();
     try {
       await client.logout();
@@ -353,6 +388,21 @@ function StudioFlowShell() {
     setMobileDrawerOpen(false);
   }
 
+  function handleStartBookingForCustomer(customerId: string) {
+    setPrefillBookingCustomerId(customerId);
+    navigateToView("service_bookings");
+  }
+
+  function handleStartProductionForBooking(bookingId: string) {
+    setPrefillProductionBookingId(bookingId);
+    navigateToView("production");
+  }
+
+  function handleOpenAlbumForJob(ctx: AlbumPrefillContext) {
+    setPrefillAlbumCtx(ctx);
+    navigateToView("photos");
+  }
+
   function renderNavItems(inDrawer: boolean) {
     const sections: Array<{
       key: HubDefinition["section"];
@@ -360,7 +410,6 @@ function StudioFlowShell() {
     }> = [
       { key: "operations", labelKey: "secOperations" },
       { key: "studio_photo", labelKey: "secStudioPhoto" },
-      { key: "dressrent", labelKey: "secDressRent" },
       { key: "admin", labelKey: "secAdmin" },
     ];
     const hasAdminHub = hubs.some((h) => h.id === "admin");
@@ -375,8 +424,7 @@ function StudioFlowShell() {
               <div className="sf-nav-group" key={sec.key}>
                 <div className="sf-nav-group-label">{t(sec.labelKey)}</div>
                 {groupHubs.map((hub) => {
-                  const isActive =
-                    activeHub?.id === hub.id && (hasAdminHub || activeView !== "sessions");
+                  const isActive = activeHub?.id === hub.id;
                   return (
                     <button
                       key={hub.id}
@@ -409,6 +457,48 @@ function StudioFlowShell() {
               <span aria-hidden="true">⚿</span>
               <span className="sf-hub-label">{t("tabSessions")}</span>
             </button>
+          )}
+
+          {advancedViews.length > 0 && (
+            <div>
+              <button
+                type="button"
+                className="sf-advanced-toggle"
+                data-testid={
+                  inDrawer ? "drawer-toggle-advanced-btn" : "toggle-advanced-modules-btn"
+                }
+                aria-expanded={advancedOpen}
+                onClick={() => setAdvancedOpen((prev) => !prev)}
+                title={t("advancedToggleShow")}
+              >
+                <span className="sf-hub-label">
+                  {advancedOpen ? t("advancedToggleHide") : t("advancedToggleShow")}
+                </span>
+                <span aria-hidden="true">{advancedOpen ? "▴" : "▾"}</span>
+              </button>
+
+              {advancedOpen && (
+                <div
+                  className="sf-advanced-list"
+                  data-testid={inDrawer ? "drawer-advanced-list" : "advanced-modules-list"}
+                >
+                  {advancedViews.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={inDrawer ? `drawer-adv-${item.id}` : `adv-nav-${item.id}`}
+                      className={`sf-hub-btn${activeView === item.id ? " active" : ""}`}
+                      aria-current={activeView === item.id ? "page" : undefined}
+                      onClick={() => navigateToView(item.id)}
+                      title={t(item.labelKey)}
+                    >
+                      <span aria-hidden="true">{item.icon}</span>
+                      <span className="sf-hub-label">{t(item.labelKey)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </>
@@ -604,25 +694,38 @@ function StudioFlowShell() {
               {activeHub &&
                 activeHub.views.length > 1 &&
                 activeHub.views.some((v) => v.id === activeView) && (
-                <nav
-                  className="sf-subtabs"
-                  aria-label={t(activeHub.labelKey)}
-                  data-testid="contextual-subtabs"
-                >
-                  {activeHub.views.map((v) => (
+                  <nav
+                    className="sf-subtabs"
+                    aria-label={t(activeHub.labelKey)}
+                    data-testid="contextual-subtabs"
+                  >
+                    {activeHub.views.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        data-testid={`subtab-${v.id}`}
+                        className={`sf-subtab-btn${activeView === v.id ? " active" : ""}`}
+                        aria-current={activeView === v.id ? "page" : undefined}
+                        onClick={() => navigateToView(v.id)}
+                      >
+                        {t(v.labelKey)}
+                      </button>
+                    ))}
+                  </nav>
+                )}
+
+              {isAdvancedView(activeView) &&
+                !(tenantCtx.role.toLowerCase() === "cashier" && (activeView === "finance" || activeView === "orders")) && (
+                  <div className="sf-workflow-banner" style={{ marginBottom: "0.75rem" }} data-testid="advanced-view-banner">
+                    <span className="sf-muted">{t("advancedBannerNotice")}</span>
                     <button
-                      key={v.id}
                       type="button"
-                      data-testid={`subtab-${v.id}`}
-                      className={`sf-subtab-btn${activeView === v.id ? " active" : ""}`}
-                      aria-current={activeView === v.id ? "page" : undefined}
-                      onClick={() => navigateToView(v.id)}
+                      onClick={() => navigateToView(resolveDefaultView(tenantCtx, hubs))}
                     >
-                      {t(v.labelKey)}
+                      ← {t("hubToday")}
                     </button>
-                  ))}
-                </nav>
-              )}
+                  </div>
+                )}
 
               {activeView === "analytics" ? (
                 <OperationsDashboardPage
@@ -635,18 +738,47 @@ function StudioFlowShell() {
                   permissions={tenantCtx.permissions}
                   onNavigateView={(v) => navigateToView(v as ActiveView)}
                 />
+              ) : activeView === "customers" ? (
+                <CustomersPage
+                  client={client}
+                  permissions={tenantCtx.permissions}
+                  onStartBookingForCustomer={handleStartBookingForCustomer}
+                />
               ) : activeView === "notifications" ? (
                 <NotificationsPage client={client} permissions={tenantCtx.permissions} />
               ) : activeView === "service_bookings" ? (
-                <ServiceBookingsPage client={client} permissions={tenantCtx.permissions} />
+                <ServiceBookingsPage
+                  client={client}
+                  permissions={tenantCtx.permissions}
+                  prefillCustomerId={prefillBookingCustomerId}
+                  onPrefillConsumed={() => setPrefillBookingCustomerId(null)}
+                  onStartProduction={handleStartProductionForBooking}
+                  onOpenPackages={() => navigateToView("packages")}
+                />
               ) : activeView === "studio" ? (
                 <StudioSchedulingPage client={client} permissions={tenantCtx.permissions} />
               ) : activeView === "packages" ? (
                 <ServicePackagesPage client={client} permissions={tenantCtx.permissions} />
               ) : activeView === "production" ? (
-                <PhotoProductionBoardPage client={client} permissions={tenantCtx.permissions} />
+                <PhotoProductionBoardPage
+                  client={client}
+                  permissions={tenantCtx.permissions}
+                  prefillBookingId={prefillProductionBookingId}
+                  onPrefillConsumed={() => setPrefillProductionBookingId(null)}
+                  onOpenAlbumDelivery={handleOpenAlbumForJob}
+                />
               ) : activeView === "photos" ? (
-                <PhotoDeliveryPage client={client} permissions={tenantCtx.permissions} />
+                <PhotoDeliveryPage
+                  client={client}
+                  permissions={tenantCtx.permissions}
+                  prefillAlbumContext={prefillAlbumCtx}
+                  onPrefillConsumed={() => setPrefillAlbumCtx(null)}
+                  onBackToProduction={
+                    tenantCtx.permissions.includes("photo.production:read")
+                      ? () => navigateToView("production")
+                      : undefined
+                  }
+                />
               ) : activeView === "calendar" ? (
                 <AvailabilityCalendarPage client={client} permissions={tenantCtx.permissions} />
               ) : activeView === "custody" ? (

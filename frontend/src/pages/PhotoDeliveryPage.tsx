@@ -6,12 +6,25 @@ import type {
   StudioFlowClient,
 } from "../api/client";
 
+import type { AlbumPrefillContext } from "../App";
+import { useI18n } from "../i18n";
+
 interface Props {
   client: StudioFlowClient;
   permissions: string[];
+  prefillAlbumContext?: AlbumPrefillContext | null;
+  onPrefillConsumed?: () => void;
+  onBackToProduction?: () => void;
 }
 
-export function PhotoDeliveryPage({ client, permissions }: Props) {
+export function PhotoDeliveryPage({
+  client,
+  permissions,
+  prefillAlbumContext,
+  onPrefillConsumed,
+  onBackToProduction,
+}: Props) {
+  const { t } = useI18n();
   const [albums, setAlbums] = useState<PhotoAlbumDTO[]>([]);
   const [customers, setCustomers] = useState<CustomerItem[]>([]);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string>("");
@@ -20,8 +33,10 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
 
   // Create album form
-  const [customerId, setCustomerId] = useState("");
-  const [title, setTitle] = useState("");
+  const [customerId, setCustomerId] = useState(prefillAlbumContext?.customerId ?? "");
+  const [title, setTitle] = useState(
+    prefillAlbumContext && !prefillAlbumContext.albumId ? prefillAlbumContext.suggestedTitle : "",
+  );
   const [description, setDescription] = useState("");
   const [allowDownload, setAllowDownload] = useState(true);
 
@@ -58,16 +73,16 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
       ]);
       setAlbums(albumsRes.items);
       setCustomers(custRes.items);
-      if (custRes.items.length > 0 && !customerId) {
+      if (custRes.items.length > 0 && !customerId && !prefillAlbumContext) {
         setCustomerId(custRes.items[0].id);
       }
-      if (albumsRes.items.length > 0 && !selectedAlbumId) {
+      if (albumsRes.items.length > 0 && !selectedAlbumId && !prefillAlbumContext?.albumId) {
         setSelectedAlbumId(albumsRes.items[0].id);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load photo albums.");
     }
-  }, [client, customerId, selectedAlbumId]);
+  }, [client, customerId, prefillAlbumContext, selectedAlbumId]);
 
   const loadAlbumDetail = useCallback(
     async (albumId: string) => {
@@ -88,6 +103,22 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
   useEffect(() => {
     void loadListAndCustomers();
   }, [loadListAndCustomers]);
+
+  // Apply contextual prefill once customers/albums have loaded
+  useEffect(() => {
+    if (!prefillAlbumContext) return;
+    if (customers.some((c) => c.id === prefillAlbumContext.customerId)) {
+      setCustomerId(prefillAlbumContext.customerId);
+    }
+    if (prefillAlbumContext.albumId) {
+      setSelectedAlbumId(prefillAlbumContext.albumId);
+    } else if (prefillAlbumContext.suggestedTitle) {
+      setTitle(prefillAlbumContext.suggestedTitle);
+    }
+    if (customers.length > 0) {
+      onPrefillConsumed?.();
+    }
+  }, [customers, prefillAlbumContext, onPrefillConsumed]);
 
   useEffect(() => {
     if (selectedAlbumId) {
@@ -301,11 +332,26 @@ export function PhotoDeliveryPage({ client, permissions }: Props) {
 
   return (
     <div className="sf-stack" data-testid="photo-delivery-page">
+      {onBackToProduction && (
+        <div className="sf-workflow-banner">
+          <span className="sf-muted">
+            Sau khi tải ảnh, phát hành và tạo link khách hàng, quay lại bảng Hậu kỳ để gắn album và
+            hoàn tất giao ảnh.
+          </span>
+          <button
+            type="button"
+            data-testid="back-to-production-btn"
+            onClick={onBackToProduction}
+          >
+            {t("btnBackToProduction")}
+          </button>
+        </div>
+      )}
       <section className="sf-card">
-        <h2>Photo Delivery Albums</h2>
+        <h2>Album ảnh &amp; Giao khách hàng</h2>
         <p className="sf-muted">
-          Upload studio photos to private tenant-scoped storage, publish finished albums, and issue
-          revocable expiring links for the branded customer portal.
+          Tải ảnh hoàn thiện lên kho lưu trữ riêng tư của studio, phát hành album và cấp đường dẫn
+          có thời hạn cho cổng nhận ảnh khách hàng.
         </p>
         {error && (
           <div className="sf-alert" role="alert" data-testid="photo-error">
