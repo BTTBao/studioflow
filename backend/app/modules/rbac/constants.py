@@ -12,6 +12,10 @@ class PermissionCode(StrEnum):
     TENANT_MEMBER_READ = "tenant.member:read"
     TENANT_MEMBER_MANAGE = "tenant.member:manage"
     RBAC_ROLE_READ = "rbac.role:read"
+    RENTAL_CUSTOMER_READ = "rental.customer:read"
+    RENTAL_CUSTOMER_WRITE = "rental.customer:write"
+    RENTAL_CATALOG_READ = "rental.catalog:read"
+    RENTAL_CATALOG_WRITE = "rental.catalog:write"
     RENTAL_ASSET_READ = "rental.asset:read"
     RENTAL_ASSET_WRITE = "rental.asset:write"
     RENTAL_RESERVATION_READ = "rental.reservation:read"
@@ -30,6 +34,12 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.TENANT_MEMBER_READ: "View tenant memberships and assigned roles.",
     PermissionCode.TENANT_MEMBER_MANAGE: "Create, update, or disable tenant memberships.",
     PermissionCode.RBAC_ROLE_READ: "View roles and capability permission mappings.",
+    PermissionCode.RENTAL_CUSTOMER_READ: "View tenant-scoped customer records.",
+    PermissionCode.RENTAL_CUSTOMER_WRITE: "Create or update tenant-scoped customer records.",
+    PermissionCode.RENTAL_CATALOG_READ: "View rental product categories, products, and variants.",
+    PermissionCode.RENTAL_CATALOG_WRITE: (
+        "Create or update rental categories, products, and variants."
+    ),
     PermissionCode.RENTAL_ASSET_READ: "View tenant-scoped rental assets.",
     PermissionCode.RENTAL_ASSET_WRITE: "Create or update tenant-scoped rental assets.",
     PermissionCode.RENTAL_RESERVATION_READ: "View tenant-scoped asset reservations.",
@@ -43,6 +53,10 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.TENANT_MEMBER_READ,
             PermissionCode.TENANT_MEMBER_MANAGE,
             PermissionCode.RBAC_ROLE_READ,
+            PermissionCode.RENTAL_CUSTOMER_READ,
+            PermissionCode.RENTAL_CUSTOMER_WRITE,
+            PermissionCode.RENTAL_CATALOG_READ,
+            PermissionCode.RENTAL_CATALOG_WRITE,
             PermissionCode.RENTAL_ASSET_READ,
             PermissionCode.RENTAL_ASSET_WRITE,
             PermissionCode.RENTAL_RESERVATION_READ,
@@ -54,6 +68,10 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
         {
             PermissionCode.TENANT_MEMBER_READ,
             PermissionCode.RBAC_ROLE_READ,
+            PermissionCode.RENTAL_CUSTOMER_READ,
+            PermissionCode.RENTAL_CUSTOMER_WRITE,
+            PermissionCode.RENTAL_CATALOG_READ,
+            PermissionCode.RENTAL_CATALOG_WRITE,
             PermissionCode.RENTAL_ASSET_READ,
             PermissionCode.RENTAL_ASSET_WRITE,
             PermissionCode.RENTAL_RESERVATION_READ,
@@ -64,6 +82,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
     RoleCode.STAFF: frozenset(
         {
             PermissionCode.RBAC_ROLE_READ,
+            PermissionCode.RENTAL_CUSTOMER_READ,
+            PermissionCode.RENTAL_CUSTOMER_WRITE,
+            PermissionCode.RENTAL_CATALOG_READ,
             PermissionCode.RENTAL_ASSET_READ,
             PermissionCode.RENTAL_RESERVATION_READ,
             PermissionCode.RENTAL_RESERVATION_WRITE,
@@ -72,6 +93,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
     RoleCode.CASHIER: frozenset(
         {
             PermissionCode.RBAC_ROLE_READ,
+            PermissionCode.RENTAL_CUSTOMER_READ,
+            PermissionCode.RENTAL_CATALOG_READ,
             PermissionCode.RENTAL_ASSET_READ,
             PermissionCode.RENTAL_RESERVATION_READ,
         }

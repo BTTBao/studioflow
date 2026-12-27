@@ -1,0 +1,171 @@
+export interface ApiErrorBody {
+  error?: {
+    code?: string;
+    message?: string;
+  };
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface TenantContextInfo {
+  tenantId: string;
+  userId: string;
+  membershipId: string;
+  role: string;
+  permissions: string[];
+}
+
+export interface CustomerItem {
+  id: string;
+  tenantId: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  notes: string | null;
+  isActive: boolean;
+}
+
+export interface ProductItem {
+  id: string;
+  tenantId: string;
+  categoryId: string | null;
+  sku: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+}
+
+export interface VariantItem {
+  id: string;
+  tenantId: string;
+  productId: string;
+  variantCode: string;
+  sizeLabel: string;
+  color: string;
+  isActive: boolean;
+}
+
+export interface PhysicalAssetItem {
+  id: string;
+  tenantId: string;
+  variantId: string | null;
+  assetCode: string;
+  sizeLabel: string | null;
+  conditionGrade: "new" | "excellent" | "good" | "fair" | "damaged";
+  lifecycleStatus:
+    | "available"
+    | "reserved"
+    | "checked_out"
+    | "cleaning"
+    | "maintenance"
+    | "damaged"
+    | "lost"
+    | "retired";
+  custodyStatus: "in_studio" | "with_customer" | "in_laundry" | "in_repair" | "lost";
+  notes: string | null;
+}
+
+export class StudioFlowApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export class StudioFlowClient {
+  private baseUrl: string;
+  private accessToken: string | null = null;
+  private tenantIdHeader: string | null = null;
+
+  constructor(baseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000") {
+    this.baseUrl = baseUrl.replace(/\/$/, "");
+  }
+
+  setSession(accessToken: string | null, tenantIdHeader: string | null = null): void {
+    this.accessToken = accessToken;
+    this.tenantIdHeader = tenantIdHeader;
+  }
+
+  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    if (!headers.has("Content-Type") && init.body) {
+      headers.set("Content-Type", "application/json");
+    }
+    if (this.accessToken) {
+      headers.set("Authorization", `Bearer ${this.accessToken}`);
+    }
+    if (this.tenantIdHeader) {
+      headers.set("X-Tenant-Id", this.tenantIdHeader);
+    }
+
+    const res = await fetch(`${this.baseUrl}${path}`, { ...init, headers });
+    if (res.status === 204) {
+      return undefined as T;
+    }
+
+    const data = (await res.json().catch(() => ({}))) as ApiErrorBody & T;
+    if (!res.ok) {
+      throw new StudioFlowApiError(
+        res.status,
+        data.error?.code ?? "REQUEST_FAILED",
+        data.error?.message ?? `Request failed with status ${res.status}`,
+      );
+    }
+    return data;
+  }
+
+  login(email: string, password: string): Promise<{ accessToken: string; refreshToken: string }> {
+    return this.request("/api/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+  }
+
+  getTenantContext(): Promise<TenantContextInfo> {
+    return this.request("/api/v1/tenants/current");
+  }
+
+  listCustomers(limit = 50, offset = 0): Promise<PaginatedResponse<CustomerItem>> {
+    return this.request(`/api/v1/customers?limit=${limit}&offset=${offset}`);
+  }
+
+  createCustomer(payload: { fullName: string; phone: string; email?: string }): Promise<CustomerItem> {
+    return this.request("/api/v1/customers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listProducts(limit = 50, offset = 0): Promise<PaginatedResponse<ProductItem>> {
+    return this.request(`/api/v1/catalog/products?limit=${limit}&offset=${offset}`);
+  }
+
+  listVariants(limit = 50, offset = 0): Promise<PaginatedResponse<VariantItem>> {
+    return this.request(`/api/v1/catalog/variants?limit=${limit}&offset=${offset}`);
+  }
+
+  listAssets(limit = 50, offset = 0): Promise<PaginatedResponse<PhysicalAssetItem>> {
+    return this.request(`/api/v1/inventory/assets?limit=${limit}&offset=${offset}`);
+  }
+
+  createAsset(payload: {
+    assetCode: string;
+    variantId?: string | null;
+    sizeLabel?: string | null;
+    conditionGrade?: PhysicalAssetItem["conditionGrade"];
+  }): Promise<PhysicalAssetItem> {
+    return this.request("/api/v1/inventory/assets", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+}

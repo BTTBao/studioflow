@@ -1,24 +1,34 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import (
     AssetCodeConflictError,
+    AssetInUseError,
     AssetNotFoundError,
     InvalidReservationRangeError,
     ReservationConflictError,
     ReservationNotFoundError,
+    ResourceNotFoundError,
     extract_pg_sqlstate,
 )
+from app.modules.catalog.models import ProductVariant
 from app.modules.rbac.constants import PermissionCode
-from app.modules.rental.models import AssetReservation, RentalAsset, ReservationStatus
+from app.modules.rental.models import (
+    AssetCustodyStatus,
+    AssetLifecycleStatus,
+    AssetReservation,
+    RentalAsset,
+    ReservationStatus,
+)
 from app.modules.rental.schemas import (
     CreateAssetRequest,
     CreateReservationRequest,
     CreateTenantReservationRequest,
+    UpdateAssetRequest,
 )
 from app.modules.tenancy.context import TenantContext
 
@@ -26,6 +36,17 @@ PG_EXCLUSION_VIOLATION = "23P01"
 PG_FOREIGN_KEY_VIOLATION = "23503"
 PG_UNIQUE_VIOLATION = "23505"
 PG_CHECK_VIOLATION = "23514"
+
+
+def _verify_variant_owned_by_tenant(db: Session, *, tenant_id: UUID, variant_id: UUID) -> None:
+    variant_exists = db.execute(
+        select(ProductVariant.id).where(
+            ProductVariant.id == variant_id,
+            ProductVariant.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+    if variant_exists is None:
+        raise ResourceNotFoundError("Product variant was not found for the specified tenant.")
 
 
 def _insert_active_reservation(
@@ -102,6 +123,39 @@ def list_assets_for_tenant(db: Session, ctx: TenantContext) -> list[RentalAsset]
     )
 
 
+def list_assets_paginated_for_tenant(
+    db: Session,
+    ctx: TenantContext,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    variant_id: UUID | None = None,
+    lifecycle_status: AssetLifecycleStatus | None = None,
+    custody_status: AssetCustodyStatus | None = None,
+) -> tuple[list[RentalAsset], int]:
+    ctx.require(PermissionCode.RENTAL_ASSET_READ)
+    base_stmt = select(RentalAsset).where(RentalAsset.tenant_id == ctx.tenant_id)
+    count_stmt = select(func.count(RentalAsset.id)).where(RentalAsset.tenant_id == ctx.tenant_id)
+
+    if variant_id is not None:
+        base_stmt = base_stmt.where(RentalAsset.variant_id == variant_id)
+        count_stmt = count_stmt.where(RentalAsset.variant_id == variant_id)
+    if lifecycle_status is not None:
+        base_stmt = base_stmt.where(RentalAsset.lifecycle_status == lifecycle_status.value)
+        count_stmt = count_stmt.where(RentalAsset.lifecycle_status == lifecycle_status.value)
+    if custody_status is not None:
+        base_stmt = base_stmt.where(RentalAsset.custody_status == custody_status.value)
+        count_stmt = count_stmt.where(RentalAsset.custody_status == custody_status.value)
+
+    total = int(db.execute(count_stmt).scalar_one())
+    items = list(
+        db.execute(base_stmt.order_by(RentalAsset.asset_code).limit(limit).offset(offset))
+        .scalars()
+        .all()
+    )
+    return items, total
+
+
 def get_asset_for_tenant(db: Session, ctx: TenantContext, asset_id: UUID) -> RentalAsset:
     ctx.require(PermissionCode.RENTAL_ASSET_READ)
     asset = db.execute(
@@ -121,21 +175,121 @@ def create_asset_for_tenant(
     payload: CreateAssetRequest,
 ) -> RentalAsset:
     ctx.require(PermissionCode.RENTAL_ASSET_WRITE)
+    if payload.variant_id is not None:
+        _verify_variant_owned_by_tenant(db, tenant_id=ctx.tenant_id, variant_id=payload.variant_id)
+
     asset = RentalAsset(
         id=uuid4(),
         tenant_id=ctx.tenant_id,
+        variant_id=payload.variant_id,
         asset_code=payload.asset_code.strip(),
+        size_label=payload.size_label.strip() if payload.size_label else None,
+        condition_grade=payload.condition_grade.value,
+        lifecycle_status=payload.lifecycle_status.value,
+        custody_status=AssetCustodyStatus.IN_STUDIO.value,
+        notes=payload.notes,
     )
     db.add(asset)
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        if extract_pg_sqlstate(exc.orig) == PG_UNIQUE_VIOLATION:
+        sqlstate = extract_pg_sqlstate(exc.orig)
+        if sqlstate == PG_UNIQUE_VIOLATION:
             raise AssetCodeConflictError() from None
+        if sqlstate == PG_FOREIGN_KEY_VIOLATION:
+            raise ResourceNotFoundError(
+                "Product variant was not found for the specified tenant."
+            ) from None
         raise
     db.refresh(asset)
     return asset
+
+
+def update_asset_for_tenant(
+    db: Session,
+    ctx: TenantContext,
+    asset_id: UUID,
+    payload: UpdateAssetRequest,
+) -> RentalAsset:
+    ctx.require(PermissionCode.RENTAL_ASSET_WRITE)
+    asset = db.execute(
+        select(RentalAsset).where(
+            RentalAsset.id == asset_id,
+            RentalAsset.tenant_id == ctx.tenant_id,
+        )
+    ).scalar_one_or_none()
+    if asset is None:
+        raise AssetNotFoundError()
+
+    if payload.asset_code is not None:
+        asset.asset_code = payload.asset_code.strip()
+    if "variant_id" in payload.model_fields_set:
+        if payload.variant_id is not None:
+            _verify_variant_owned_by_tenant(
+                db, tenant_id=ctx.tenant_id, variant_id=payload.variant_id
+            )
+        asset.variant_id = payload.variant_id
+    if "size_label" in payload.model_fields_set:
+        asset.size_label = payload.size_label.strip() if payload.size_label else None
+    if payload.condition_grade is not None:
+        asset.condition_grade = payload.condition_grade.value
+    if payload.lifecycle_status is not None:
+        asset.lifecycle_status = payload.lifecycle_status.value
+    if "notes" in payload.model_fields_set:
+        asset.notes = payload.notes
+    asset.updated_at = datetime.now(UTC)
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        sqlstate = extract_pg_sqlstate(exc.orig)
+        if sqlstate == PG_UNIQUE_VIOLATION:
+            raise AssetCodeConflictError() from None
+        if sqlstate == PG_FOREIGN_KEY_VIOLATION:
+            raise ResourceNotFoundError(
+                "Product variant was not found for the specified tenant."
+            ) from None
+        raise
+    db.refresh(asset)
+    return asset
+
+
+def delete_asset_for_tenant(db: Session, ctx: TenantContext, asset_id: UUID) -> None:
+    """Delete an unreferenced physical asset; refuse deletion if history references exist."""
+    ctx.require(PermissionCode.RENTAL_ASSET_WRITE)
+    asset = db.execute(
+        select(RentalAsset).where(
+            RentalAsset.id == asset_id,
+            RentalAsset.tenant_id == ctx.tenant_id,
+        )
+    ).scalar_one_or_none()
+    if asset is None:
+        raise AssetNotFoundError()
+
+    has_reservations = (
+        db.execute(
+            select(AssetReservation.id)
+            .where(
+                AssetReservation.tenant_id == ctx.tenant_id,
+                AssetReservation.asset_id == asset_id,
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
+    if has_reservations:
+        raise AssetInUseError()
+
+    db.delete(asset)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if extract_pg_sqlstate(exc.orig) == PG_FOREIGN_KEY_VIOLATION:
+            raise AssetInUseError() from None
+        raise
 
 
 def list_reservations_for_tenant(db: Session, ctx: TenantContext) -> list[AssetReservation]:

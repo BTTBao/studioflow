@@ -3,15 +3,44 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from app.modules.rental.models import ReservationStatus
+from app.modules.rental.models import (
+    AssetConditionGrade,
+    AssetCustodyStatus,
+    AssetLifecycleStatus,
+    ReservationStatus,
+)
 
 
 class CreateAssetRequest(BaseModel):
-    """Create a rental asset scoped to the server-derived TenantContext."""
+    """Create a physical rental asset scoped to the server-derived TenantContext."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     asset_code: str = Field(alias="assetCode", min_length=1, max_length=100)
+    variant_id: UUID | None = Field(default=None, alias="variantId")
+    size_label: str | None = Field(default=None, alias="sizeLabel", max_length=50)
+    condition_grade: AssetConditionGrade = Field(
+        default=AssetConditionGrade.GOOD,
+        alias="conditionGrade",
+    )
+    lifecycle_status: AssetLifecycleStatus = Field(
+        default=AssetLifecycleStatus.AVAILABLE,
+        alias="lifecycleStatus",
+    )
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class UpdateAssetRequest(BaseModel):
+    """Update physical asset metadata while preserving stable UUID identity and tenant."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    asset_code: str | None = Field(default=None, alias="assetCode", min_length=1, max_length=100)
+    variant_id: UUID | None = Field(default=None, alias="variantId")
+    size_label: str | None = Field(default=None, alias="sizeLabel", max_length=50)
+    condition_grade: AssetConditionGrade | None = Field(default=None, alias="conditionGrade")
+    lifecycle_status: AssetLifecycleStatus | None = Field(default=None, alias="lifecycleStatus")
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class AssetResponse(BaseModel):
@@ -19,7 +48,13 @@ class AssetResponse(BaseModel):
 
     id: UUID
     tenant_id: UUID = Field(serialization_alias="tenantId")
+    variant_id: UUID | None = Field(serialization_alias="variantId")
     asset_code: str = Field(serialization_alias="assetCode")
+    size_label: str | None = Field(serialization_alias="sizeLabel")
+    condition_grade: AssetConditionGrade = Field(serialization_alias="conditionGrade")
+    lifecycle_status: AssetLifecycleStatus = Field(serialization_alias="lifecycleStatus")
+    custody_status: AssetCustodyStatus = Field(serialization_alias="custodyStatus")
+    notes: str | None
 
 
 class CreateTenantReservationRequest(BaseModel):

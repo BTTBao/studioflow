@@ -74,6 +74,24 @@ class AssetCodeConflictError(AppError):
     message = "A rental asset with this code already exists for this tenant."
 
 
+class AssetInUseError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ASSET_IN_USE"
+    message = "Asset is referenced by rental history and cannot be deleted; retire it instead."
+
+
+class ResourceNotFoundError(AppError):
+    status_code = status.HTTP_404_NOT_FOUND
+    code = "RESOURCE_NOT_FOUND"
+    message = "Requested resource was not found for the specified tenant."
+
+
+class ResourceConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "RESOURCE_CONFLICT"
+    message = "A resource with the same unique identifier already exists for this tenant."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"
