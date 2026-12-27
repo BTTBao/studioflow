@@ -1,6 +1,8 @@
 :root {
   --sf-primary: #1f3a5f;
+  --sf-primary-fg: #ffffff;
   --sf-accent: #b45309;
+  --sf-accent-fg: #ffffff;
   --sf-surface: #f8fafc;
   --sf-border: #cbd5e1;
   --sf-text: #0f172a;
@@ -26,7 +28,7 @@ body {
 
 .sf-header {
   background: var(--sf-primary);
-  color: #ffffff;
+  color: var(--sf-primary-fg);
   padding: 0.9rem 1.5rem;
   display: flex;
   align-items: center;
@@ -80,6 +82,7 @@ body {
 
 .sf-nav button.active {
   background: var(--sf-accent);
+  color: var(--sf-accent-fg);
   border-color: var(--sf-accent);
 }
 
@@ -257,4 +260,53 @@ button:disabled {
 .sf-timeline-list li,
 .sf-conflict-list li {
   margin-bottom: 0.3rem;
+}
+
+.sf-brand-logo {
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  background: #ffffff;
+}
+
+.sf-notice {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+  padding: 0.6rem 0.85rem;
+  border-radius: 0.375rem;
+  margin-bottom: 0.75rem;
+}
+
+.sf-branding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  max-width: 720px;
+}
+
+.sf-branding-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.sf-color-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+}
+
+.sf-color-inputs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.sf-color-inputs input[type="color"] {
+  padding: 0.1rem;
+  width: 2.5rem;
+  height: 2.2rem;
 }

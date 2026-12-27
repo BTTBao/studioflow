@@ -1,16 +1,34 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.core.errors import AuthorizationError
+from app.core.errors import AppError, AuthorizationError
 from app.modules.identity.models import User
 from app.modules.rbac.constants import PermissionCode, RoleCode
 from app.modules.rbac.models import Role
 from app.modules.rbac.service import get_permissions_for_role_id, get_role_by_code
+from app.modules.tenancy.branding_utils import (
+    DEFAULT_ACCENT_COLOR,
+    DEFAULT_PRIMARY_COLOR,
+    DEFAULT_STUDIO_NAME,
+    DEFAULT_SURFACE_COLOR,
+    pick_accessible_foreground,
+    validate_logo_url,
+    validate_palette_contrast,
+)
 from app.modules.tenancy.context import TenantContext
-from app.modules.tenancy.models import TenantMembership
+from app.modules.tenancy.models import TenantBranding, TenantMembership
+from app.modules.tenancy.schemas import TenantBrandingResponse, UpdateTenantBrandingRequest
+
+
+class InvalidBrandingError(AppError):
+    status_code = 422
+    code = "INVALID_BRANDING"
+    message = "Branding settings failed security or accessibility validation."
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,3 +152,150 @@ def list_tenant_members(
         )
         for membership, user, role in rows
     ]
+
+
+def _get_tenant_display_name(db: Session, tenant_id: UUID) -> str:
+    name = db.execute(
+        text("SELECT name FROM tenants WHERE id = :tenant_id"),
+        {"tenant_id": tenant_id},
+    ).scalar_one_or_none()
+    if isinstance(name, str) and name.strip():
+        return name.strip()[:120]
+    return DEFAULT_STUDIO_NAME
+
+
+def get_tenant_branding(db: Session, ctx: TenantContext) -> TenantBrandingResponse:
+    """Return branding for the authenticated tenant, falling back to safe defaults."""
+    record = db.get(TenantBranding, ctx.tenant_id)
+    if record is None:
+        studio_name = _get_tenant_display_name(db, ctx.tenant_id)
+        return TenantBrandingResponse(
+            tenant_id=ctx.tenant_id,
+            studio_name=studio_name,
+            logo_url=None,
+            primary_color=DEFAULT_PRIMARY_COLOR,
+            accent_color=DEFAULT_ACCENT_COLOR,
+            surface_color=DEFAULT_SURFACE_COLOR,
+            primary_foreground_color=pick_accessible_foreground(DEFAULT_PRIMARY_COLOR),
+            accent_foreground_color=pick_accessible_foreground(DEFAULT_ACCENT_COLOR),
+            surface_foreground_color=pick_accessible_foreground(DEFAULT_SURFACE_COLOR),
+            is_default=True,
+            updated_by_user_id=None,
+            updated_at=None,
+        )
+
+    return TenantBrandingResponse(
+        tenant_id=record.tenant_id,
+        studio_name=record.studio_name,
+        logo_url=record.logo_url,
+        primary_color=record.primary_color,
+        accent_color=record.accent_color,
+        surface_color=record.surface_color,
+        primary_foreground_color=pick_accessible_foreground(record.primary_color),
+        accent_foreground_color=pick_accessible_foreground(record.accent_color),
+        surface_foreground_color=pick_accessible_foreground(record.surface_color),
+        is_default=False,
+        updated_by_user_id=record.updated_by_user_id,
+        updated_at=record.updated_at,
+    )
+
+
+def update_tenant_branding(
+    db: Session,
+    ctx: TenantContext,
+    payload: UpdateTenantBrandingRequest,
+    *,
+    trusted_logo_origins: Sequence[str],
+) -> TenantBrandingResponse:
+    """Update controlled branding for the authenticated tenant (Owner-only)."""
+    ctx.require(PermissionCode.TENANT_BRANDING_MANAGE)
+
+    record = db.execute(
+        select(TenantBranding)
+        .where(TenantBranding.tenant_id == ctx.tenant_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+
+    fields_set = payload.model_fields_set
+    current_name = (
+        record.studio_name if record is not None else _get_tenant_display_name(db, ctx.tenant_id)
+    )
+    current_logo = record.logo_url if record is not None else None
+    current_primary = record.primary_color if record is not None else DEFAULT_PRIMARY_COLOR
+    current_accent = record.accent_color if record is not None else DEFAULT_ACCENT_COLOR
+    current_surface = record.surface_color if record is not None else DEFAULT_SURFACE_COLOR
+
+    new_name = (
+        payload.studio_name
+        if "studio_name" in fields_set and payload.studio_name is not None
+        else current_name
+    )
+    new_primary = (
+        payload.primary_color
+        if "primary_color" in fields_set and payload.primary_color is not None
+        else current_primary
+    )
+    new_accent = (
+        payload.accent_color
+        if "accent_color" in fields_set and payload.accent_color is not None
+        else current_accent
+    )
+    new_surface = (
+        payload.surface_color
+        if "surface_color" in fields_set and payload.surface_color is not None
+        else current_surface
+    )
+
+    try:
+        new_logo = (
+            validate_logo_url(payload.logo_url, trusted_origins=trusted_logo_origins)
+            if "logo_url" in fields_set
+            else current_logo
+        )
+        primary_fg, accent_fg, surface_fg = validate_palette_contrast(
+            primary_color=new_primary,
+            accent_color=new_accent,
+            surface_color=new_surface,
+        )
+    except ValueError as exc:
+        raise InvalidBrandingError(str(exc)) from None
+
+    now = datetime.now(UTC)
+    if record is None:
+        record = TenantBranding(
+            tenant_id=ctx.tenant_id,
+            studio_name=new_name,
+            logo_url=new_logo,
+            primary_color=new_primary,
+            accent_color=new_accent,
+            surface_color=new_surface,
+            updated_by_user_id=ctx.user_id,
+            updated_at=now,
+        )
+        db.add(record)
+    else:
+        record.studio_name = new_name
+        record.logo_url = new_logo
+        record.primary_color = new_primary
+        record.accent_color = new_accent
+        record.surface_color = new_surface
+        record.updated_by_user_id = ctx.user_id
+        record.updated_at = now
+
+    db.commit()
+    db.refresh(record)
+
+    return TenantBrandingResponse(
+        tenant_id=record.tenant_id,
+        studio_name=record.studio_name,
+        logo_url=record.logo_url,
+        primary_color=record.primary_color,
+        accent_color=record.accent_color,
+        surface_color=record.surface_color,
+        primary_foreground_color=primary_fg,
+        accent_foreground_color=accent_fg,
+        surface_foreground_color=surface_fg,
+        is_default=False,
+        updated_by_user_id=record.updated_by_user_id,
+        updated_at=record.updated_at,
+    )
