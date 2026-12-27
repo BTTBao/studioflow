@@ -91,8 +91,35 @@ export interface RentalOrderDTO {
   startsAt: string;
   endsAt: string;
   notes: string | null;
+  policyVersionId?: string | null;
+  confirmedQuoteId?: string | null;
+  financialSettlementStatus?: "pending_settlement" | "settled";
   version: number;
   items: RentalOrderItemDTO[];
+}
+
+export interface ConfirmationEligibilityDTO {
+  orderId: string;
+  productionPolicyApproved: boolean;
+  sandboxConfirmationEnabled: boolean;
+  hasValidAcceptedQuote: boolean;
+  acceptedQuoteId: string | null;
+  eligibleForSandboxConfirmation: boolean;
+  blockers: string[];
+}
+
+export interface OrderReturnOutcomeDTO {
+  order: RentalOrderDTO;
+  outstandingItemCount: number;
+  returnedItems: Array<{
+    orderItemId: string;
+    assetId: string;
+    assetCode: string;
+    inspectionCondition: string;
+    affectedFutureReservationIds: string[];
+    incidents: IncidentDTO[];
+  }>;
+  affectedFutureReservationIds: string[];
 }
 
 export interface OperationalBlockDTO {
@@ -821,6 +848,60 @@ export class StudioFlowClient {
     return this.request(`/api/v1/rental-orders/${orderId}/confirm`, {
       method: "POST",
       body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  getConfirmationEligibility(orderId: string): Promise<ConfirmationEligibilityDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/confirmation-eligibility`);
+  }
+
+  confirmOrderSandbox(
+    orderId: string,
+    expectedVersion: number,
+    idempotencyKey?: string,
+  ): Promise<RentalOrderDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/rental-orders/${orderId}/confirm-sandbox`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  handoverWholeOrder(
+    orderId: string,
+    notes?: string,
+    idempotencyKey?: string,
+  ): Promise<{ order: RentalOrderDTO }> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/rental-orders/${orderId}/handover`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ notes: notes || null }),
+    });
+  }
+
+  recordOrderReturns(
+    orderId: string,
+    payload: {
+      cleaningDurationHours?: number;
+      items: Array<{
+        orderItemId: string;
+        inspectionCondition: "excellent" | "good" | "fair" | "damaged" | "lost";
+        inspectionNotes: string;
+        evidenceReference?: string;
+      }>;
+    },
+    idempotencyKey?: string,
+  ): Promise<OrderReturnOutcomeDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/rental-orders/${orderId}/returns`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
     });
   }
 
