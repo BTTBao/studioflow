@@ -22,6 +22,8 @@ from app.core.errors import (
     ZipExportLimitExceededError,
 )
 from app.modules.catalog.models import Customer
+from app.modules.notifications.models import NotificationEventType
+from app.modules.notifications.service import enqueue_notification_event
 from app.modules.photo_delivery.image_processor import validate_and_process_photo
 from app.modules.photo_delivery.models import (
     PhotoAlbum,
@@ -741,6 +743,20 @@ def create_album_access_link(
         actor_type=PhotoEventActorType.STAFF,
         actor_user_id=ctx.user_id,
         details=f"Expires at {expires_at.isoformat()}",
+    )
+    # Transactional outbox notification — NEVER include raw_token or portal_path!
+    enqueue_notification_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        event_type=NotificationEventType.PHOTO_ALBUM_ACCESS_LINK_ISSUED,
+        dedupe_key=f"album_grant:{grant.id}:issued",
+        source_entity_type="photo_album_access_token",
+        source_entity_id=grant.id,
+        payload={
+            "albumTitle": album.title,
+            "expiresAt": expires_at.isoformat(),
+        },
+        recipient_label=grant.label or "Customer",
     )
     db.commit()
 

@@ -56,6 +56,9 @@ class PermissionCode(StrEnum):
     PHOTO_PRODUCTION_READ = "photo.production:read"
     PHOTO_PRODUCTION_MANAGE = "photo.production:manage"
     PHOTO_PRODUCTION_DELIVER = "photo.production:deliver"
+    NOTIFICATION_READ = "notification:read"
+    NOTIFICATION_MANAGE = "notification:manage"
+    ANALYTICS_READ = "analytics:read"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -177,6 +180,15 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.PHOTO_PRODUCTION_DELIVER: (
         "Finalize verified customer photo delivery and operational service completion."
     ),
+    PermissionCode.NOTIFICATION_READ: (
+        "View tenant-scoped in-app notifications and unread state."
+    ),
+    PermissionCode.NOTIFICATION_MANAGE: (
+        "Manage tenant notification preferences, inspect delivery failures, and resend."
+    ),
+    PermissionCode.ANALYTICS_READ: (
+        "View tenant-scoped studio operations analytics, utilization, and workload dashboards."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -229,6 +241,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PHOTO_PRODUCTION_READ,
             PermissionCode.PHOTO_PRODUCTION_MANAGE,
             PermissionCode.PHOTO_PRODUCTION_DELIVER,
+            PermissionCode.NOTIFICATION_READ,
+            PermissionCode.NOTIFICATION_MANAGE,
+            PermissionCode.ANALYTICS_READ,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -276,6 +291,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PHOTO_PRODUCTION_READ,
             PermissionCode.PHOTO_PRODUCTION_MANAGE,
             PermissionCode.PHOTO_PRODUCTION_DELIVER,
+            PermissionCode.NOTIFICATION_READ,
+            PermissionCode.NOTIFICATION_MANAGE,
+            PermissionCode.ANALYTICS_READ,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -304,6 +322,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.STUDIO_SERVICE_BOOKING_MANAGE,
             PermissionCode.PHOTO_PRODUCTION_READ,
             PermissionCode.PHOTO_PRODUCTION_MANAGE,
+            PermissionCode.NOTIFICATION_READ,
         }
     ),
     RoleCode.CASHIER: frozenset(
@@ -325,6 +344,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.STUDIO_PACKAGE_READ,
             PermissionCode.STUDIO_SERVICE_BOOKING_READ,
             PermissionCode.PHOTO_PRODUCTION_READ,
+            PermissionCode.NOTIFICATION_READ,
         }
     ),
 }

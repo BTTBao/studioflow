@@ -1638,6 +1638,86 @@ export class StudioFlowClient {
       body: JSON.stringify({ expectedVersion, deliveryNotes: deliveryNotes || null }),
     });
   }
+
+  // Batch P11-A: Notifications
+  listInAppNotifications(options?: {
+    unreadOnly?: boolean;
+    limit?: number;
+    offset?: number;
+  }): Promise<InAppNotificationFeedDTO> {
+    const params = new URLSearchParams();
+    if (options?.unreadOnly) params.set("unreadOnly", "true");
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/notifications/in-app?${params.toString()}`);
+  }
+
+  markNotificationRead(deliveryId: string): Promise<NotificationDeliveryDTO> {
+    return this.request(`/api/v1/notifications/in-app/${deliveryId}/read`, {
+      method: "POST",
+    });
+  }
+
+  getNotificationPreferences(): Promise<NotificationPreferenceDTO[]> {
+    return this.request("/api/v1/notifications/preferences");
+  }
+
+  updateNotificationPreferences(
+    preferences: Array<{
+      eventType: NotificationEventType;
+      inAppEnabled: boolean;
+      emailEnabled: boolean;
+    }>,
+  ): Promise<NotificationPreferenceDTO[]> {
+    return this.request("/api/v1/notifications/preferences", {
+      method: "PUT",
+      body: JSON.stringify({ preferences }),
+    });
+  }
+
+  listNotificationOutbox(options?: {
+    status?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<NotificationOutboxEventDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/notifications/outbox?${params.toString()}`);
+  }
+
+  listNotificationDeliveries(options?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<NotificationDeliveryDTO>> {
+    const params = new URLSearchParams();
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/notifications/deliveries?${params.toString()}`);
+  }
+
+  resendNotificationOutboxEvent(eventId: string): Promise<NotificationOutboxEventDTO> {
+    return this.request(`/api/v1/notifications/outbox/${eventId}/resend`, {
+      method: "POST",
+    });
+  }
+
+  processNotificationOutbox(batchSize = 20): Promise<ProcessOutboxResultDTO> {
+    return this.request(`/api/v1/notifications/worker/process?batchSize=${batchSize}`, {
+      method: "POST",
+    });
+  }
+
+  scanOperationalReminders(expiringWithinHours = 48): Promise<{
+    enqueuedExpiringAlbumLinks: number;
+    enqueuedOverdueRentals: number;
+  }> {
+    return this.request(
+      `/api/v1/studio/notifications/scan-reminders?expiringWithinHours=${expiringWithinHours}`,
+      { method: "POST" },
+    );
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -2219,6 +2299,70 @@ export interface PortalDeliveryStatusDTO {
   visiblePhotosCount: number;
   isDelivered: boolean;
   deliveredAt: string | null;
+}
+
+export type NotificationEventType =
+  | "studio_booking_confirmed"
+  | "studio_booking_rescheduled"
+  | "studio_booking_cancelled"
+  | "photo_production_ready_for_delivery"
+  | "photo_album_access_link_issued"
+  | "photo_album_access_expiring"
+  | "photo_delivery_completed"
+  | "rental_return_overdue";
+
+export interface NotificationDeliveryDTO {
+  id: string;
+  outboxEventId: string;
+  eventType: string;
+  channel: string;
+  subject: string;
+  body: string;
+  status: "sent" | "failed" | "dead_letter";
+  providerName: string;
+  providerMessageId: string | null;
+  attemptNumber: number;
+  sanitizedError: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+}
+
+export interface InAppNotificationFeedDTO {
+  items: NotificationDeliveryDTO[];
+  total: number;
+  unreadCount: number;
+}
+
+export interface NotificationPreferenceDTO {
+  eventType: NotificationEventType;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+  updatedAt: string | null;
+}
+
+export interface NotificationOutboxEventDTO {
+  id: string;
+  eventType: NotificationEventType;
+  dedupeKey: string;
+  sourceEntityType: string;
+  sourceEntityId: string;
+  recipientLabel: string | null;
+  status: "pending" | "processing" | "processed" | "failed_retryable" | "dead_letter";
+  attemptCount: number;
+  maxAttempts: number;
+  nextAttemptAt: string;
+  lastError: string | null;
+  createdAt: string;
+  processedAt: string | null;
+}
+
+export interface ProcessOutboxResultDTO {
+  claimed: number;
+  processed: number;
+  retried: number;
+  deadLettered: number;
 }
 
 export const studioFlowClient = new StudioFlowClient();
