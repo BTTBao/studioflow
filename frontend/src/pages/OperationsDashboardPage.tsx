@@ -55,14 +55,14 @@ export function OperationsDashboardPage({
           <button type="button" onClick={() => onNavigateTab("service_bookings")}>
             {t("qaNewBooking")}
           </button>
+          <button type="button" onClick={() => onNavigateTab("customers")}>
+            {t("hubCustomers")}
+          </button>
           <button type="button" onClick={() => onNavigateTab("production")}>
             {t("qaProduction")}
           </button>
           <button type="button" onClick={() => onNavigateTab("photos")}>
             {t("qaPhotoDelivery")}
-          </button>
-          <button type="button" onClick={() => onNavigateTab("custody")}>
-            {t("qaCustody")}
           </button>
         </div>
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   CustomerItem,
   RentalOrderDTO,
@@ -20,12 +20,43 @@ import {
 interface ServiceBookingsPageProps {
   client: StudioFlowClient;
   permissions: string[];
+  prefillCustomerId?: string | null;
+  onPrefillConsumed?: () => void;
+  onStartProduction?: (bookingId: string) => void;
+  onOpenPackages?: () => void;
 }
 
-export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPageProps) {
-  const { statusLabel, resourceTypeLabel } = useI18n();
+function addMinutesToLocalInput(localInput: string, minutes: number): string {
+  if (!localInput || !Number.isFinite(minutes) || minutes <= 0) return localInput;
+  const iso = toVnIsoFromLocalInput(localInput);
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return localInput;
+  const end = new Date(dt.getTime() + minutes * 60_000);
+  return isoToTenantDateTimeLocal(end.toISOString());
+}
+
+function generateSuggestedBookingCode(existingCount: number): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const seq = String(existingCount + 1).padStart(3, "0");
+  return `BK-${y}${m}${d}-${seq}`;
+}
+
+export function ServiceBookingsPage({
+  client,
+  permissions,
+  prefillCustomerId,
+  onPrefillConsumed,
+  onStartProduction,
+  onOpenPackages,
+}: ServiceBookingsPageProps) {
+  const { t, statusLabel, resourceTypeLabel } = useI18n();
   const canManage = permissions.includes("studio.service_booking:manage");
   const canConfirm = permissions.includes("studio.service_booking:confirm");
+  const canCreateCustomer = permissions.includes("rental.customer:write");
+  const canManageProduction = permissions.includes("photo.production:manage");
 
   const [bookings, setBookings] = useState<ServiceBookingDTO[]>([]);
   const [packages, setPackages] = useState<ServicePackageDTO[]>([]);
@@ -43,16 +74,22 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
   const [startsAt, setStartsAt] = useState(() => formatTenantDateTimeLocal(1, 9, 0));
   const [endsAt, setEndsAt] = useState(() => formatTenantDateTimeLocal(1, 11, 0));
   const [selectedResourceIds, setSelectedResourceIds] = useState<string[]>([]);
-  const [cancelReason, setCancelReason] = useState("Customer requested cancellation");
+  const [cancelReason, setCancelReason] = useState("Khách hàng yêu cầu hủy lịch");
 
-  // Reschedule modal/panel state (B2 / PILOT0-04)
+  // Inline quick-add customer state (reduces screen hopping in Step 1 -> Step 3)
+  const [showQuickCustomer, setShowQuickCustomer] = useState(false);
+  const [quickCustName, setQuickCustName] = useState("");
+  const [quickCustPhone, setQuickCustPhone] = useState("");
+  const [quickCustBusy, setQuickCustBusy] = useState(false);
+
+  // Reschedule modal/panel state
   const [reschedTarget, setReschedTarget] = useState<{
     booking: ServiceBookingDTO;
     session: ServiceBookingSessionDTO;
   } | null>(null);
   const [reschedStartsAt, setReschedStartsAt] = useState("");
   const [reschedEndsAt, setReschedEndsAt] = useState("");
-  const [reschedReason, setReschedReason] = useState("Customer requested schedule adjustment");
+  const [reschedReason, setReschedReason] = useState("Khách hàng yêu cầu đổi giờ chụp");
   const [reschedResourceIds, setReschedResourceIds] = useState<string[]>([]);
   const [reschedBusy, setReschedBusy] = useState(false);
 
@@ -75,20 +112,60 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
       setResources(resList);
       setCustomers(custRes.items);
       setRentalOrders(ordRes.items);
-      if (!customerId && custRes.items.length > 0) {
+      if (!customerId && !prefillCustomerId && custRes.items.length > 0) {
         setCustomerId(custRes.items[0].id);
       }
       if (!packageVersionId && pkgRes.items.length > 0 && pkgRes.items[0].activeVersionId) {
         setPackageVersionId(pkgRes.items[0].activeVersionId);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load service bookings.");
+      setError(err instanceof Error ? err.message : "Không thể tải danh sách lịch chụp.");
     }
-  }, [client, customerId, packageVersionId, permissions]);
+  }, [client, customerId, packageVersionId, permissions, prefillCustomerId]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Apply customer prefill when jumping from CustomersPage ("Đặt lịch chụp →")
+  useEffect(() => {
+    if (prefillCustomerId) {
+      setCustomerId(prefillCustomerId);
+      onPrefillConsumed?.();
+    }
+  }, [prefillCustomerId, onPrefillConsumed]);
+
+  const selectedPackageDuration = useMemo(() => {
+    const pkg = packages.find((p) => p.activeVersionId === packageVersionId);
+    const ver = pkg?.versions.find((v) => v.id === packageVersionId);
+    return ver?.plannedDurationMinutes ?? 120;
+  }, [packages, packageVersionId]);
+
+  const groupedResources = useMemo(() => {
+    const groups = new Map<string, StudioResourceDTO[]>();
+    for (const r of resources) {
+      const list = groups.get(r.resourceType) ?? [];
+      list.push(r);
+      groups.set(r.resourceType, list);
+    }
+    return Array.from(groups.entries());
+  }, [resources]);
+
+  function handlePackageChange(nextVersionId: string) {
+    setPackageVersionId(nextVersionId);
+    const pkg = packages.find((p) => p.activeVersionId === nextVersionId);
+    const ver = pkg?.versions.find((v) => v.id === nextVersionId);
+    if (ver?.plannedDurationMinutes && startsAt) {
+      setEndsAt(addMinutesToLocalInput(startsAt, ver.plannedDurationMinutes));
+    }
+  }
+
+  function handleStartChange(nextStart: string) {
+    setStartsAt(nextStart);
+    if (nextStart) {
+      setEndsAt(addMinutesToLocalInput(nextStart, selectedPackageDuration));
+    }
+  }
 
   function toggleResource(id: string) {
     setSelectedResourceIds((prev) =>
@@ -96,13 +173,37 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
     );
   }
 
+  async function handleQuickCreateCustomer(e: FormEvent) {
+    e.preventDefault();
+    if (!quickCustName.trim() || !quickCustPhone.trim()) return;
+    setQuickCustBusy(true);
+    setError(null);
+    try {
+      const created = await client.createCustomer({
+        fullName: quickCustName.trim(),
+        phone: quickCustPhone.trim(),
+      });
+      setCustomers((prev) => [created, ...prev]);
+      setCustomerId(created.id);
+      setQuickCustName("");
+      setQuickCustPhone("");
+      setShowQuickCustomer(false);
+      setNotice(`Đã thêm khách hàng "${created.fullName}" và tự động chọn vào lịch chụp.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể tạo khách hàng nhanh.");
+    } finally {
+      setQuickCustBusy(false);
+    }
+  }
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    const resolvedCode = bookingCode.trim() || generateSuggestedBookingCode(bookings.length);
     try {
       const created = await client.createServiceBooking({
-        bookingCode,
+        bookingCode: resolvedCode,
         customerId,
         packageVersionId,
         linkedRentalOrderId: linkedRentalOrderId || null,
@@ -116,10 +217,10 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
         ],
       });
       setBookingCode("");
-      setNotice(`Service booking ${created.bookingCode} created in draft.`);
+      setNotice(`Đã tạo lịch chụp nháp ${created.bookingCode}. Nhấn "Xác nhận lịch" để giữ phòng & nhân sự.`);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create service booking.");
+      setError(err instanceof Error ? err.message : "Không thể tạo lịch chụp.");
     }
   }
 
@@ -129,11 +230,11 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
     try {
       const updated = await client.confirmServiceBooking(b.id, b.version);
       setNotice(
-        `Service booking ${updated.bookingCode} confirmed atomically! (DressRent costume status remains independent.)`,
+        `Đã xác nhận lịch chụp ${updated.bookingCode} và giữ chỗ phòng/nhân sự thành công.`,
       );
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to confirm service booking.");
+      setError(err instanceof Error ? err.message : "Không thể xác nhận lịch chụp.");
     }
   }
 
@@ -142,10 +243,10 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
     setNotice(null);
     try {
       await client.completeServiceBookingSession(b.id, studioBookingId, b.version);
-      setNotice(`Session completed for ${b.bookingCode}. Ready for Photo Production!`);
+      setNotice(`Session completed for ${b.bookingCode}. Đã sẵn sàng chuyển sang Hậu kỳ ảnh!`);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to complete session.");
+      setError(err instanceof Error ? err.message : "Không thể đánh dấu hoàn thành buổi chụp.");
     }
   }
 
@@ -154,10 +255,10 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
     setNotice(null);
     try {
       await client.cancelServiceBooking(b.id, b.version, cancelReason);
-      setNotice(`Service booking ${b.bookingCode} cancelled and resources released.`);
+      setNotice(`Đã hủy lịch chụp ${b.bookingCode} và giải phóng phòng/nhân sự.`);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to cancel service booking.");
+      setError(err instanceof Error ? err.message : "Không thể hủy lịch chụp.");
     }
   }
 
@@ -167,7 +268,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
     setReschedTarget({ booking, session });
     setReschedStartsAt(isoToTenantDateTimeLocal(session.studioBooking.startsAt));
     setReschedEndsAt(isoToTenantDateTimeLocal(session.studioBooking.endsAt));
-    setReschedReason("Customer requested schedule adjustment");
+    setReschedReason("Khách hàng yêu cầu đổi giờ chụp");
     setReschedResourceIds(session.studioBooking.assignments.map((a) => a.resourceId));
   }
 
@@ -189,7 +290,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
         {
           expectedVersion: reschedTarget.booking.version,
           sessionLinkId: reschedTarget.session.id,
-          reason: reschedReason.trim() || "Rescheduled via console",
+          reason: reschedReason.trim() || "Đổi lịch qua bảng điều khiển",
           newStartsAt: toVnIsoFromLocalInput(reschedStartsAt),
           newEndsAt: toVnIsoFromLocalInput(reschedEndsAt),
           studioTimezone: DEFAULT_TENANT_TIMEZONE,
@@ -200,18 +301,20 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
       setReschedTarget(null);
       await loadData();
       setNotice(
-        `Rescheduled session for ${updated.bookingCode} atomically. Previous booking history preserved.`,
+        `Rescheduled session for ${updated.bookingCode} — Đã dời lịch chụp thành công.`,
       );
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Reschedule rejected — previous confirmed reservation was preserved.",
+          : "Không thể dời lịch — lịch cũ đã xác nhận vẫn được giữ nguyên.",
       );
     } finally {
       setReschedBusy(false);
     }
   }
+
+  const publishedPackages = packages.filter((p) => p.activeVersionId);
 
   return (
     <section className="sf-grid" data-testid="service-bookings-page">
@@ -221,46 +324,74 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
         </div>
       )}
       {notice && (
-        <div className="sf-card" data-testid="service-bookings-notice">
+        <div className="sf-notice" data-testid="service-bookings-notice">
           {notice}
         </div>
       )}
 
       {canManage && (
         <div className="sf-card">
-          <h2>Create Studio Service Booking</h2>
+          <div className="sf-card-header">
+            <div>
+              <h2>Tạo lịch chụp mới</h2>
+              <p className="sf-muted">
+                Chọn khách hàng, gói chụp, giờ chụp và phân công phòng / ekip trong một bước.
+              </p>
+            </div>
+            {canCreateCustomer && (
+              <button
+                type="button"
+                data-testid="quick-add-customer-toggle"
+                onClick={() => setShowQuickCustomer((v) => !v)}
+              >
+                {showQuickCustomer ? t("btnHideQuickCustomer") : t("btnQuickAddCustomer")}
+              </button>
+            )}
+          </div>
+
+          {showQuickCustomer && canCreateCustomer && (
+            <form
+              className="sf-quick-customer-box sf-inline-form"
+              onSubmit={(e) => void handleQuickCreateCustomer(e)}
+              data-testid="quick-add-customer-form"
+            >
+              <input
+                type="text"
+                data-testid="quick-cust-name"
+                placeholder="Họ tên khách hàng mới"
+                value={quickCustName}
+                onChange={(e) => setQuickCustName(e.target.value)}
+                required
+              />
+              <input
+                type="tel"
+                data-testid="quick-cust-phone"
+                placeholder="Số điện thoại"
+                value={quickCustPhone}
+                onChange={(e) => setQuickCustPhone(e.target.value)}
+                required
+              />
+              <button type="submit" data-testid="quick-cust-submit" disabled={quickCustBusy}>
+                {quickCustBusy ? "..." : "Lưu & chọn ngay"}
+              </button>
+            </form>
+          )}
+
+          {publishedPackages.length === 0 && (
+            <div className="sf-workflow-banner" style={{ marginBottom: "0.75rem" }}>
+              <span>Chưa có gói chụp nào được phát hành.</span>
+              {onOpenPackages && (
+                <button type="button" onClick={onOpenPackages}>
+                  Mở quản lý Gói chụp →
+                </button>
+              )}
+            </div>
+          )}
+
           <form className="sf-form" onSubmit={handleCreate}>
             <div className="sf-row">
               <label>
-                Booking Code
-                <input
-                  data-testid="svcbk-code-input"
-                  value={bookingCode}
-                  onChange={(e) => setBookingCode(e.target.value)}
-                  placeholder="SVCBK-2027-001"
-                  required
-                />
-              </label>
-              <label>
-                Published Package
-                <select
-                  data-testid="svcbk-package-select"
-                  value={packageVersionId}
-                  onChange={(e) => setPackageVersionId(e.target.value)}
-                  required
-                >
-                  <option value="">Select published package...</option>
-                  {packages
-                    .filter((p) => p.activeVersionId)
-                    .map((p) => (
-                      <option key={p.id} value={p.activeVersionId!}>
-                        {p.code} — {p.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                Customer
+                Khách hàng
                 <select
                   data-testid="svcbk-customer-select"
                   value={customerId}
@@ -269,25 +400,50 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                 >
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.fullName}
+                      {c.fullName} ({c.phone})
                     </option>
                   ))}
                 </select>
               </label>
+              <label>
+                Gói chụp đã phát hành
+                <select
+                  data-testid="svcbk-package-select"
+                  value={packageVersionId}
+                  onChange={(e) => handlePackageChange(e.target.value)}
+                  required
+                >
+                  <option value="">Chọn gói chụp...</option>
+                  {publishedPackages.map((p) => (
+                    <option key={p.id} value={p.activeVersionId!}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Mã lịch chụp (tự tạo nếu để trống)
+                <input
+                  data-testid="svcbk-code-input"
+                  value={bookingCode}
+                  onChange={(e) => setBookingCode(e.target.value)}
+                  placeholder={generateSuggestedBookingCode(bookings.length)}
+                />
+              </label>
             </div>
             <div className="sf-row">
               <label>
-                Session Starts (+07:00)
+                Bắt đầu (+07:00)
                 <input
                   data-testid="svcbk-starts-input"
                   type="datetime-local"
                   value={startsAt}
-                  onChange={(e) => setStartsAt(e.target.value)}
+                  onChange={(e) => handleStartChange(e.target.value)}
                   required
                 />
               </label>
               <label>
-                Session Ends (+07:00)
+                Kết thúc (+07:00)
                 <input
                   data-testid="svcbk-ends-input"
                   type="datetime-local"
@@ -296,186 +452,237 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                   required
                 />
               </label>
-              <label>
-                Optional DressRent Draft Order
-                <select
-                  value={linkedRentalOrderId}
-                  onChange={(e) => setLinkedRentalOrderId(e.target.value)}
-                >
-                  <option value="">None (separate from photo session)</option>
-                  {rentalOrders.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.orderCode} ({o.status})
-                    </option>
-                  ))}
-                </select>
-              </label>
             </div>
             <div>
-              <strong>Assign Required Studio Resources:</strong>
-              <div className="sf-row">
-                {resources.map((r) => (
-                  <label key={r.id}>
-                    <input
-                      type="checkbox"
-                      data-testid={`svcbk-res-${r.code}`}
-                      checked={selectedResourceIds.includes(r.id)}
-                      onChange={() => toggleResource(r.id)}
-                    />{" "}
-                    {r.code} ({resourceTypeLabel(r.resourceType)})
-                  </label>
-                ))}
-              </div>
+              <strong>Phân công phòng chụp &amp; nhân sự:</strong>
+              {groupedResources.length === 0 ? (
+                <p className="sf-muted">
+                  Chưa có phòng chụp hoặc nhân sự. Hãy thêm tại tab &quot;Phòng &amp; Nhân sự&quot;.
+                </p>
+              ) : (
+                groupedResources.map(([resType, items]) => (
+                  <div key={resType} className="sf-resource-group">
+                    <span className="sf-badge">{resourceTypeLabel(resType)}</span>
+                    {items.map((r) => (
+                      <label key={r.id}>
+                        <input
+                          type="checkbox"
+                          data-testid={`svcbk-res-${r.code}`}
+                          checked={selectedResourceIds.includes(r.id)}
+                          onChange={() => toggleResource(r.id)}
+                        />{" "}
+                        {r.name} (<code>{r.code}</code>)
+                      </label>
+                    ))}
+                  </div>
+                ))
+              )}
             </div>
+
+            {rentalOrders.length > 0 && (
+              <details>
+                <summary className="sf-muted" style={{ cursor: "pointer", fontSize: "0.85rem" }}>
+                  Tùy chọn nâng cao: Liên kết đơn thuê trang phục DressRent
+                </summary>
+                <div style={{ marginTop: "0.5rem" }}>
+                  <label>
+                    Đơn thuê nháp DressRent
+                    <select
+                      value={linkedRentalOrderId}
+                      onChange={(e) => setLinkedRentalOrderId(e.target.value)}
+                    >
+                      <option value="">Không liên kết (độc lập với lịch chụp)</option>
+                      {rentalOrders.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.orderCode} ({o.status})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </details>
+            )}
+
             <button type="submit" data-testid="create-svcbk-btn">
-              Create Service Booking Draft
+              Tạo lịch chụp nháp
             </button>
           </form>
         </div>
       )}
 
       <div className="sf-card">
-        <h3>Studio Service Bookings</h3>
-        <label>
-          Cancellation Reason
-          <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
-        </label>
+        <div className="sf-card-header">
+          <h3>Danh sách Lịch chụp ({bookings.length})</h3>
+          <label style={{ fontSize: "0.85rem" }}>
+            Lý do hủy mặc định
+            <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+          </label>
+        </div>
         <div className="sf-table-wrap">
-        <table className="sf-table" data-testid="service-bookings-table">
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Package Snapshot</th>
-              <th>Customer</th>
-              <th>Sessions &amp; Resources</th>
-              <th>DressRent &amp; Finance</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bookings.map((b) => {
-              const currentSessions = b.sessions.filter((s) => s.isCurrent);
-              return (
-                <tr key={b.id} data-testid={`svcbk-row-${b.bookingCode}`}>
-                  <td>
-                    <strong>{b.bookingCode}</strong>
-                  </td>
-                  <td>
-                    {b.packageSnapshot.packageName} (v{b.packageSnapshot.versionNumber})
-                    <div>
-                      Ref:{" "}
-                      {(b.packageSnapshot.referencePriceVnd ?? 0).toLocaleString("en-US")} VND
-                    </div>
-                  </td>
-                  <td>{b.customerName}</td>
-                  <td>
-                    <ul>
-                      {currentSessions.map((s) => (
-                        <li key={s.id}>
-                          S{s.sessionSequence}: [{s.studioBooking.status}]{" "}
-                          {formatTenantDisplayDateTime(s.studioBooking.startsAt)} →{" "}
-                          {formatTenantDisplayDateTime(s.studioBooking.endsAt)} ·{" "}
-                          {s.studioBooking.assignments.map((a) => a.resourceCode).join(", ")}
-                          <div className="sf-row" style={{ gap: "0.35rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
-                            {s.studioBooking.status === "confirmed" && canConfirm && (
-                              <button
-                                type="button"
-                                data-testid={`reschedule-session-${b.bookingCode}`}
-                                onClick={() => openReschedule(b, s)}
-                              >
-                                Reschedule
-                              </button>
-                            )}
-                            {s.studioBooking.status === "confirmed" && canManage && (
-                              <button
-                                type="button"
-                                data-testid={`complete-session-${b.bookingCode}`}
-                                onClick={() =>
-                                  void handleCompleteSession(b, s.studioBooking.id)
-                                }
-                              >
-                                Complete Session
-                              </button>
-                            )}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                  <td>
-                    <div data-testid={`svcbk-rental-status-${b.bookingCode}`}>
-                      {b.linkedRental?.notice}
-                    </div>
-                    <div
-                      data-testid={`svcbk-fin-status-${b.bookingCode}`}
-                      data-status={b.financialSettlementStatus}
-                    >
-                      <strong>{statusLabel(b.financialSettlementStatus)}</strong>
-                    </div>
-                  </td>
-                  <td>
-                    <span
-                      className="sf-badge"
-                      data-testid={`svcbk-status-${b.bookingCode}`}
-                      data-status={b.status.toUpperCase()}
-                    >
-                      {statusLabel(b.status)}
-                    </span>
-                    <div
-                      data-testid={`svcbk-op-status-${b.bookingCode}`}
-                      data-status={b.operationalCompletionStatus}
-                    >
-                      {statusLabel(b.operationalCompletionStatus)}
-                    </div>
-                  </td>
-                  <td>
-                    {b.status === "draft" && canConfirm && (
-                      <button
-                        type="button"
-                        data-testid={`confirm-svcbk-${b.bookingCode}`}
-                        onClick={() => void handleConfirm(b)}
+          <table className="sf-table" data-testid="service-bookings-table">
+            <thead>
+              <tr>
+                <th>Mã lịch</th>
+                <th>Gói chụp</th>
+                <th>Khách hàng</th>
+                <th>Buổi chụp &amp; Ekip</th>
+                <th>Ghi chú</th>
+                <th>Trạng thái</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bookings.map((b) => {
+                const currentSessions = b.sessions.filter((s) => s.isCurrent);
+                const hasCompletedSession = currentSessions.some(
+                  (s) => s.studioBooking.status === "completed",
+                );
+                return (
+                  <tr key={b.id} data-testid={`svcbk-row-${b.bookingCode}`}>
+                    <td>
+                      <strong>{b.bookingCode}</strong>
+                    </td>
+                    <td>
+                      {b.packageSnapshot.packageName} (v{b.packageSnapshot.versionNumber})
+                      <div className="sf-muted" style={{ fontSize: "0.82rem" }}>
+                        Tham khảo:{" "}
+                        {(b.packageSnapshot.referencePriceVnd ?? 0).toLocaleString("en-US")} VND
+                      </div>
+                    </td>
+                    <td>{b.customerName}</td>
+                    <td>
+                      <ul style={{ margin: 0, paddingLeft: "1rem" }}>
+                        {currentSessions.map((s) => (
+                          <li key={s.id}>
+                            S{s.sessionSequence}: [{statusLabel(s.studioBooking.status)}]{" "}
+                            {formatTenantDisplayDateTime(s.studioBooking.startsAt)} →{" "}
+                            {formatTenantDisplayDateTime(s.studioBooking.endsAt)} ·{" "}
+                            {s.studioBooking.assignments.map((a) => a.resourceCode).join(", ")}
+                            <div
+                              className="sf-row"
+                              style={{ gap: "0.35rem", marginTop: "0.3rem", flexWrap: "wrap" }}
+                            >
+                              {s.studioBooking.status === "confirmed" && canConfirm && (
+                                <button
+                                  type="button"
+                                  data-testid={`reschedule-session-${b.bookingCode}`}
+                                  onClick={() => openReschedule(b, s)}
+                                >
+                                  Đổi giờ
+                                </button>
+                              )}
+                              {s.studioBooking.status === "confirmed" && canManage && (
+                                <button
+                                  type="button"
+                                  data-testid={`complete-session-${b.bookingCode}`}
+                                  onClick={() =>
+                                    void handleCompleteSession(b, s.studioBooking.id)
+                                  }
+                                >
+                                  Hoàn thành buổi chụp
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                    <td>
+                      <div
+                        data-testid={`svcbk-rental-status-${b.bookingCode}`}
+                        style={{ fontSize: "0.82rem" }}
                       >
-                        Confirm
-                      </button>
-                    )}
-                    {(b.status === "draft" || b.status === "confirmed") && canManage && (
-                      <button
-                        type="button"
-                        data-testid={`cancel-svcbk-${b.bookingCode}`}
-                        onClick={() => void handleCancel(b)}
+                        {b.linkedRental?.notice}
+                      </div>
+                      <div
+                        data-testid={`svcbk-fin-status-${b.bookingCode}`}
+                        data-status={b.financialSettlementStatus}
+                        className="sf-muted"
+                        style={{ fontSize: "0.8rem" }}
                       >
-                        Cancel
-                      </button>
-                    )}
+                        {statusLabel(b.financialSettlementStatus)}
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className="sf-badge"
+                        data-testid={`svcbk-status-${b.bookingCode}`}
+                        data-status={b.status.toUpperCase()}
+                      >
+                        {statusLabel(b.status)}
+                      </span>
+                      <div
+                        data-testid={`svcbk-op-status-${b.bookingCode}`}
+                        data-status={b.operationalCompletionStatus}
+                        className="sf-muted"
+                        style={{ fontSize: "0.8rem", marginTop: "0.2rem" }}
+                      >
+                        {statusLabel(b.operationalCompletionStatus)}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="sf-row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
+                        {b.status === "draft" && canConfirm && (
+                          <button
+                            type="button"
+                            data-testid={`confirm-svcbk-${b.bookingCode}`}
+                            onClick={() => void handleConfirm(b)}
+                          >
+                            Xác nhận lịch
+                          </button>
+                        )}
+                        {(b.status === "confirmed" || b.status === "in_production") &&
+                          hasCompletedSession &&
+                          canManageProduction &&
+                          onStartProduction && (
+                            <button
+                              type="button"
+                              data-testid={`start-production-${b.bookingCode}`}
+                              onClick={() => onStartProduction(b.id)}
+                            >
+                              {t("btnStartProduction")}
+                            </button>
+                          )}
+                        {(b.status === "draft" || b.status === "confirmed") && canManage && (
+                          <button
+                            type="button"
+                            data-testid={`cancel-svcbk-${b.bookingCode}`}
+                            onClick={() => void handleCancel(b)}
+                          >
+                            Hủy lịch
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {bookings.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="sf-muted">
+                    Chưa có lịch chụp nào.
                   </td>
                 </tr>
-              );
-            })}
-            {bookings.length === 0 && (
-              <tr>
-                <td colSpan={7}>No studio service bookings yet.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
       {reschedTarget && (
         <div className="sf-card" data-testid="reschedule-panel">
           <h3>
-            Reschedule Session S{reschedTarget.session.sessionSequence} —{" "}
+            Đổi giờ buổi chụp S{reschedTarget.session.sessionSequence} —{" "}
             {reschedTarget.booking.bookingCode}
           </h3>
           <p className="sf-muted">
-            Backend enforces atomic resource locking and GiST exclusion. If the new time or
-            resources conflict, your existing confirmed session remains intact.
+            Hệ thống kiểm tra trùng lịch phòng &amp; nhân sự tự động. Nếu khung giờ mới bị trùng,
+            lịch chụp hiện tại vẫn được giữ nguyên an toàn.
           </p>
           <form className="sf-form" onSubmit={(e) => void handleSubmitReschedule(e)}>
             <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
               <label>
-                New Start (+07:00)
+                Bắt đầu mới (+07:00)
                 <input
                   type="datetime-local"
                   data-testid="reschedule-starts-input"
@@ -485,7 +692,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                 />
               </label>
               <label>
-                New End (+07:00)
+                Kết thúc mới (+07:00)
                 <input
                   type="datetime-local"
                   data-testid="reschedule-ends-input"
@@ -495,7 +702,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                 />
               </label>
               <label>
-                Reason
+                Lý do đổi lịch
                 <input
                   type="text"
                   data-testid="reschedule-reason-input"
@@ -506,7 +713,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
               </label>
             </div>
             <div>
-              <strong>Assigned Studio Resources:</strong>
+              <strong>Phân công phòng &amp; nhân sự:</strong>
               <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
                 {resources.map((r) => (
                   <label key={r.id}>
@@ -523,7 +730,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
             </div>
             <div className="sf-row" style={{ gap: "0.5rem" }}>
               <button type="submit" data-testid="reschedule-submit-btn" disabled={reschedBusy}>
-                {reschedBusy ? "Rescheduling..." : "Confirm Reschedule"}
+                {reschedBusy ? "Đang cập nhật..." : "Xác nhận đổi lịch"}
               </button>
               <button
                 type="button"
@@ -531,7 +738,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                 onClick={() => setReschedTarget(null)}
                 disabled={reschedBusy}
               >
-                Close
+                Đóng
               </button>
             </div>
           </form>

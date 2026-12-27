@@ -10,16 +10,24 @@ import type {
 import { useI18n } from "../i18n";
 import { formatTenantDisplayDateTime } from "../utils/dates";
 
+import type { AlbumPrefillContext } from "../App";
+
 interface PhotoProductionBoardPageProps {
   client: StudioFlowClient;
   permissions: string[];
+  prefillBookingId?: string | null;
+  onPrefillConsumed?: () => void;
+  onOpenAlbumDelivery?: (ctx: AlbumPrefillContext) => void;
 }
 
 export function PhotoProductionBoardPage({
   client,
   permissions,
+  prefillBookingId,
+  onPrefillConsumed,
+  onOpenAlbumDelivery,
 }: PhotoProductionBoardPageProps) {
-  const { statusLabel } = useI18n();
+  const { t, statusLabel } = useI18n();
   const canManage = permissions.includes("photo.production:manage");
   const canDeliver = permissions.includes("photo.production:deliver");
 
@@ -64,17 +72,24 @@ export function PhotoProductionBoardPage({
       const eligibleBookings = bkRes.items.filter(
         (b) => b.status === "confirmed" || b.status === "in_production",
       );
-      if (!selectedBookingId && eligibleBookings.length > 0) {
+      if (!selectedBookingId && !prefillBookingId && eligibleBookings.length > 0) {
         setSelectedBookingId(eligibleBookings[0].id);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load photo production board.");
     }
-  }, [client, permissions, selectedBookingId, statusFilter]);
+  }, [client, permissions, prefillBookingId, selectedBookingId, statusFilter]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (prefillBookingId) {
+      setSelectedBookingId(prefillBookingId);
+      onPrefillConsumed?.();
+    }
+  }, [prefillBookingId, onPrefillConsumed]);
 
   async function handleCreateJob(e: FormEvent) {
     e.preventDefault();
@@ -231,67 +246,69 @@ export function PhotoProductionBoardPage({
 
       {canManage && (
         <div className="sf-card">
-          <h2>Start Photo Production Job</h2>
+          <h2>Tạo đơn Hậu kỳ ảnh</h2>
           <form className="sf-form" onSubmit={handleCreateJob}>
             <div className="sf-row">
               <label>
-                Confirmed Service Booking
+                Lịch chụp đã xác nhận
                 <select
                   data-testid="prod-booking-select"
                   value={selectedBookingId}
                   onChange={(e) => setSelectedBookingId(e.target.value)}
                   required
                 >
-                  <option value="">Select service booking...</option>
+                  <option value="">Chọn lịch chụp...</option>
                   {bookings
                     .filter((b) => b.status === "confirmed" || b.status === "in_production")
                     .map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.bookingCode} — {b.customerName} ({b.status})
+                        {b.bookingCode} — {b.customerName} ({statusLabel(b.status)})
                       </option>
                     ))}
                 </select>
               </label>
               <label>
-                Production Notes
+                Ghi chú hậu kỳ
                 <input
                   value={jobNotes}
                   onChange={(e) => setJobNotes(e.target.value)}
-                  placeholder="Color grading / skin retouching notes"
+                  placeholder="Chỉnh màu / retouch da / lưu ý khách hàng"
                 />
               </label>
             </div>
             <button type="submit" data-testid="create-prod-job-btn">
-              Create Production Job
+              Tạo đơn hậu kỳ
             </button>
           </form>
         </div>
       )}
 
       <div className="sf-card">
-        <h3>Photo Production Board</h3>
-        <label>
-          Filter by Status
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="all">All Statuses</option>
-            <option value="not_started">Not Started</option>
-            <option value="in_progress">In Progress</option>
-            <option value="ready_for_review">Ready for Review</option>
-            <option value="ready_for_delivery">Ready for Delivery</option>
-            <option value="delivered">Delivered</option>
-          </select>
-        </label>
+        <div className="sf-card-header">
+          <h3>Bảng theo dõi Hậu kỳ ảnh ({jobs.length})</h3>
+          <label>
+            Lọc trạng thái
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="all">Tất cả trạng thái</option>
+              <option value="not_started">{statusLabel("not_started")}</option>
+              <option value="in_progress">{statusLabel("in_progress")}</option>
+              <option value="ready_for_review">{statusLabel("ready_for_review")}</option>
+              <option value="ready_for_delivery">{statusLabel("ready_for_delivery")}</option>
+              <option value="delivered">{statusLabel("delivered")}</option>
+            </select>
+          </label>
+        </div>
 
         <div className="sf-table-wrap">
         <table className="sf-table" data-testid="photo-production-table">
           <thead>
             <tr>
-              <th>Booking &amp; Customer</th>
-              <th>Status</th>
-              <th>Editing Progress &amp; Tasks</th>
-              <th>Linked Album &amp; Favorites</th>
-              <th>Delivery Readiness</th>
-              <th>Actions</th>
+              <th>Lịch chụp &amp; Khách hàng</th>
+              <th>Trạng thái</th>
+              <th>Tiến độ chỉnh ảnh &amp; Công việc</th>
+              <th>Album giao ảnh &amp; Yêu thích</th>
+              <th>Điều kiện giao ảnh</th>
+              <th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -467,19 +484,41 @@ export function PhotoProductionBoardPage({
                   <td>
                     {job.albumTitle ? (
                       <div>
-                        <strong>{job.albumTitle}</strong> ({job.albumStatus})
+                        <strong>{job.albumTitle}</strong> ({statusLabel(job.albumStatus ?? "draft")})
                         <div>
-                          Active Links: {job.activeAccessGrantsCount} | Customer Favorites:{" "}
+                          Link đang mở: {job.activeAccessGrantsCount} · Yêu thích:{" "}
                           <strong data-testid={`prod-favs-${job.serviceBookingCode}`}>
                             {job.customerFavoritesCount}
                           </strong>
                         </div>
                       </div>
                     ) : (
-                      <span>No album linked</span>
+                      <span className="sf-muted">Chưa gắn album</span>
+                    )}
+                    {onOpenAlbumDelivery && (
+                      <div style={{ marginTop: "0.35rem" }}>
+                        <button
+                          type="button"
+                          data-testid={
+                            job.photoAlbumId
+                              ? `prod-open-album-${job.serviceBookingCode}`
+                              : `prod-create-album-${job.serviceBookingCode}`
+                          }
+                          onClick={() =>
+                            onOpenAlbumDelivery({
+                              customerId: job.customerId,
+                              suggestedTitle: `Album ${job.serviceBookingCode} — ${job.customerName}`,
+                              albumId: job.photoAlbumId,
+                              sourceBookingCode: job.serviceBookingCode,
+                            })
+                          }
+                        >
+                          {job.photoAlbumId ? t("btnOpenAlbum") : t("btnCreateAlbum")}
+                        </button>
+                      </div>
                     )}
                     {canManage && job.status !== "delivered" && (
-                      <div className="sf-row">
+                      <div className="sf-row" style={{ marginTop: "0.35rem" }}>
                         <select
                           data-testid={`prod-album-select-${job.serviceBookingCode}`}
                           value={albumSelectionByJob[job.id] ?? job.photoAlbumId ?? ""}
@@ -490,7 +529,7 @@ export function PhotoProductionBoardPage({
                             }))
                           }
                         >
-                          <option value="">Select customer album...</option>
+                          <option value="">Chọn album khách hàng...</option>
                           {customerAlbums.map((a) => (
                             <option key={a.id} value={a.id}>
                               {a.title} ({a.status})
@@ -502,7 +541,7 @@ export function PhotoProductionBoardPage({
                           data-testid={`prod-link-album-${job.serviceBookingCode}`}
                           onClick={() => void handleLinkAlbum(job)}
                         >
-                          Link Album
+                          Gắn Album
                         </button>
                       </div>
                     )}
@@ -521,13 +560,14 @@ export function PhotoProductionBoardPage({
                     )}
                   </td>
                   <td>
+                    <div className="sf-row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
                     {canManage && nextStatus && (
                       <button
                         type="button"
                         data-testid={`prod-advance-${job.serviceBookingCode}`}
                         onClick={() => void handleTransition(job, nextStatus)}
                       >
-                        Advance → {nextStatus}
+                        Chuyển → {statusLabel(nextStatus)}
                       </button>
                     )}
                     {canDeliver && job.status === "ready_for_delivery" && (
@@ -536,7 +576,7 @@ export function PhotoProductionBoardPage({
                         data-testid={`prod-deliver-${job.serviceBookingCode}`}
                         onClick={() => void handleDeliver(job)}
                       >
-                        Finalize Delivery
+                        Hoàn tất giao ảnh
                       </button>
                     )}
                     {canManage && canReopenStatus && (
@@ -545,12 +585,13 @@ export function PhotoProductionBoardPage({
                         data-testid={`prod-reopen-${job.serviceBookingCode}`}
                         onClick={() => {
                           setReopenJobTarget(job);
-                          setReopenReason("Customer requested retouching revision");
+                          setReopenReason("Khách hàng yêu cầu chỉnh sửa thêm");
                         }}
                       >
-                        Reopen
+                        Mở lại sửa
                       </button>
                     )}
+                    </div>
                   </td>
                 </tr>
               );
