@@ -1235,6 +1235,134 @@ export class StudioFlowClient {
       method: "POST",
     });
   }
+
+  // Batch P9: Studio Booking & Resource Scheduling
+  listStudioResources(options?: {
+    resourceType?: StudioResourceType;
+    activeOnly?: boolean;
+  }): Promise<StudioResourceDTO[]> {
+    const params = new URLSearchParams();
+    if (options?.resourceType) params.set("resourceType", options.resourceType);
+    if (options?.activeOnly) params.set("activeOnly", "true");
+    const qs = params.toString();
+    return this.request(`/api/v1/studio/resources${qs ? `?${qs}` : ""}`);
+  }
+
+  createStudioResource(payload: {
+    resourceType: StudioResourceType;
+    code: string;
+    name: string;
+    notes?: string | null;
+    staffUserId?: string | null;
+  }): Promise<StudioResourceDTO> {
+    return this.request("/api/v1/studio/resources", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  createStudioResourceUnavailability(
+    resourceId: string,
+    payload: {
+      reasonType: "leave" | "maintenance" | "studio_closure" | "other";
+      startsAt: string;
+      endsAt: string;
+      notes?: string | null;
+    },
+  ): Promise<StudioUnavailabilityDTO> {
+    return this.request(`/api/v1/studio/resources/${resourceId}/unavailability`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listStudioBookings(options?: {
+    status?: StudioBookingStatus;
+    resourceId?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<PaginatedResponse<StudioBookingDTO>> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    if (options?.resourceId) params.set("resourceId", options.resourceId);
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/studio/bookings?${params.toString()}`);
+  }
+
+  createStudioBooking(payload: {
+    customerId: string;
+    bookingCode: string;
+    sessionType: string;
+    startsAt: string;
+    endsAt: string;
+    studioTimezone?: string;
+    notes?: string | null;
+    assignments: Array<{ resourceId: string; roleLabel?: string | null }>;
+  }): Promise<StudioBookingDTO> {
+    return this.request("/api/v1/studio/bookings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateStudioBooking(
+    bookingId: string,
+    payload: {
+      expectedVersion: number;
+      sessionType?: string;
+      startsAt?: string;
+      endsAt?: string;
+      studioTimezone?: string;
+      notes?: string | null;
+      assignments?: Array<{ resourceId: string; roleLabel?: string | null }>;
+    },
+  ): Promise<StudioBookingDTO> {
+    return this.request(`/api/v1/studio/bookings/${bookingId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  confirmStudioBooking(bookingId: string, expectedVersion: number): Promise<StudioBookingDTO> {
+    return this.request(`/api/v1/studio/bookings/${bookingId}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  cancelStudioBooking(
+    bookingId: string,
+    expectedVersion: number,
+    reason: string,
+  ): Promise<StudioBookingDTO> {
+    return this.request(`/api/v1/studio/bookings/${bookingId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion, reason }),
+    });
+  }
+
+  completeStudioBooking(bookingId: string, expectedVersion: number): Promise<StudioBookingDTO> {
+    return this.request(`/api/v1/studio/bookings/${bookingId}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  getStudioAvailability(options: {
+    startsAt: string;
+    endsAt: string;
+    resourceType?: StudioResourceType;
+    resourceId?: string;
+  }): Promise<StudioAvailabilityCalendarDTO> {
+    const params = new URLSearchParams({
+      startsAt: options.startsAt,
+      endsAt: options.endsAt,
+    });
+    if (options.resourceType) params.set("resourceType", options.resourceType);
+    if (options.resourceId) params.set("resourceId", options.resourceId);
+    return this.request(`/api/v1/studio/availability?${params.toString()}`);
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -1472,6 +1600,112 @@ export interface PortalAlbumViewDTO {
   zipLimits: PortalZipLimitsDTO | null;
   branding: TenantBrandingDTO;
   assets: PortalPhotoAssetDTO[];
+}
+
+export type StudioResourceType =
+  | "studio_room"
+  | "photographer"
+  | "makeup_artist"
+  | "equipment"
+  | "other";
+export type StudioBookingStatus = "draft" | "confirmed" | "completed" | "cancelled";
+
+export interface StudioResourceDTO {
+  id: string;
+  tenantId: string;
+  locationId: string | null;
+  roomId: string | null;
+  staffUserId: string | null;
+  resourceType: StudioResourceType;
+  code: string;
+  name: string;
+  notes: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AffectedStudioBookingSummaryDTO {
+  bookingId: string;
+  bookingCode: string;
+  sessionType: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+export interface StudioUnavailabilityDTO {
+  id: string;
+  tenantId: string;
+  resourceId: string;
+  reasonType: "leave" | "maintenance" | "studio_closure" | "other";
+  status: "active" | "cancelled";
+  startsAt: string;
+  endsAt: string;
+  notes: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  affectedBookings: AffectedStudioBookingSummaryDTO[];
+}
+
+export interface StudioBookingAssignmentDTO {
+  id: string;
+  resourceId: string;
+  resourceCode: string;
+  resourceName: string;
+  resourceType: string;
+  roleLabel: string | null;
+  startsAt: string;
+  endsAt: string;
+  status: "draft" | "active" | "released" | "completed";
+}
+
+export interface StudioBookingDTO {
+  id: string;
+  tenantId: string;
+  customerId: string;
+  customerName: string;
+  bookingCode: string;
+  sessionType: string;
+  status: StudioBookingStatus;
+  startsAt: string;
+  endsAt: string;
+  studioTimezone: string;
+  notes: string | null;
+  cancellationReason: string | null;
+  version: number;
+  createdByUserId: string;
+  updatedByUserId: string;
+  confirmedByUserId: string | null;
+  confirmedAt: string | null;
+  cancelledByUserId: string | null;
+  cancelledAt: string | null;
+  completedByUserId: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  assignments: StudioBookingAssignmentDTO[];
+}
+
+export interface StudioAvailabilitySlotDTO {
+  kind: "confirmed_booking" | "unavailability";
+  referenceId: string;
+  label: string;
+  startsAt: string;
+  endsAt: string;
+  conflictBookingIds: string[];
+}
+
+export interface StudioResourceAvailabilityDTO {
+  resource: StudioResourceDTO;
+  slots: StudioAvailabilitySlotDTO[];
+  hasConflicts: boolean;
+}
+
+export interface StudioAvailabilityCalendarDTO {
+  startsAt: string;
+  endsAt: string;
+  defaultTimezone: string;
+  resources: StudioResourceAvailabilityDTO[];
 }
 
 export const studioFlowClient = new StudioFlowClient();

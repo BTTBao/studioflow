@@ -83,7 +83,10 @@ def _seed_deterministic_data(settings: Settings) -> None:
         with engine.begin() as conn:
             conn.execute(
                 text(
-                    "TRUNCATE TABLE photo_asset_selections, photo_delivery_events, "
+                    "TRUNCATE TABLE studio_resource_unavailability, "
+                    "studio_booking_resource_assignments, studio_bookings, "
+                    "studio_resources, studio_rooms, studio_locations, "
+                    "photo_asset_selections, photo_delivery_events, "
                     "photo_album_access_tokens, photo_assets, photo_albums, "
                     "financial_proposed_charges, financial_refund_requests, "
                     "financial_manual_receipts, financial_idempotency_records, "
