@@ -342,6 +342,44 @@ export interface QuotePreviewDTO {
   isContractAccepted: boolean;
 }
 
+export interface OrderQuoteAcceptanceDTO {
+  id: string;
+  quoteId: string;
+  acceptedPolicyVersionId: string;
+  acceptedByCustomerName: string;
+  acceptanceMethod:
+    | "in_studio_signature"
+    | "zalo_confirmed"
+    | "sms_otp_record"
+    | "email_confirmation"
+    | "staff_witnessed_verbal";
+  evidenceReference: string;
+  acceptedAt: string;
+  paymentReceivedClaimed: boolean;
+}
+
+export interface OrderQuoteDTO {
+  id: string;
+  orderId: string;
+  policyVersionId: string;
+  quoteVersion: number;
+  orderVersionSnapshot: number;
+  quoteHash: string;
+  status: "active" | "accepted" | "superseded" | "expired";
+  expiresAt: string;
+  billableUnits: number;
+  rentalChargeVnd: number;
+  reservationDepositVnd: number;
+  rentalPrepaymentVnd: number;
+  remainingRentalBalanceVnd: number;
+  refundableSecurityDepositVnd: number;
+  totalDueBeforeHandoverVnd: number;
+  createdAt: string;
+  acceptance: OrderQuoteAcceptanceDTO | null;
+  isReservation: boolean;
+  isProofOfPayment: boolean;
+}
+
 export class StudioFlowApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -783,6 +821,37 @@ export class StudioFlowClient {
     return this.request(`/api/v1/rental-orders/${orderId}/confirm`, {
       method: "POST",
       body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  listOrderQuotes(orderId: string): Promise<OrderQuoteDTO[]> {
+    return this.request(`/api/v1/rental-orders/${orderId}/quotes`);
+  }
+
+  generateOrderQuote(
+    orderId: string,
+    payload: { expiresInHours?: number; policyVersionId?: string } = {},
+  ): Promise<OrderQuoteDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/quotes`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  acceptOrderQuote(
+    orderId: string,
+    quoteId: string,
+    payload: {
+      acceptedByCustomerName: string;
+      acceptanceMethod: OrderQuoteAcceptanceDTO["acceptanceMethod"];
+      evidenceReference: string;
+      expectedPolicyVersionId?: string;
+      expectedQuoteHash?: string;
+    },
+  ): Promise<OrderQuoteDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/quotes/${quoteId}/accept`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   }
 
