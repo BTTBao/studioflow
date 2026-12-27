@@ -201,3 +201,16 @@ class PortalAlbumViewResponse(BaseModel):
     cover_asset_id: UUID | None = Field(default=None, serialization_alias="coverAssetId")
     branding: TenantBrandingResponse
     assets: list[PortalPhotoAssetResponse] = Field(default_factory=list)
+
+
+class PortalDownloadDescriptorResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    mode: str
+    url: str
+    expires_in_seconds: int | None = Field(
+        default=None, serialization_alias="expiresInSeconds"
+    )
+    immediate_revocation_guaranteed: bool = Field(
+        serialization_alias="immediateRevocationGuaranteed"
+    )

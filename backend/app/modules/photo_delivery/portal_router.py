@@ -10,11 +10,13 @@ from app.db.session import get_db
 from app.modules.photo_delivery.rate_limiter import SlidingWindowRateLimiter
 from app.modules.photo_delivery.schemas import (
     PortalAlbumViewResponse,
+    PortalDownloadDescriptorResponse,
     PortalSessionExchangeRequest,
     PortalSessionExchangeResponse,
 )
 from app.modules.photo_delivery.service import (
     VerifiedPortalSession,
+    create_portal_download_descriptor,
     decode_portal_jwt,
     exchange_access_token_for_portal_session,
     get_portal_album_view,
@@ -198,3 +200,32 @@ def get_portal_asset_download(
         "Content-Disposition": f'attachment; filename="{safe_filename}"',
     }
     return Response(content=data, media_type=mime, headers=headers)
+
+
+@router.get(
+    "/albums/{album_id}/assets/{asset_id}/download-link",
+    response_model=PortalDownloadDescriptorResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_portal_asset_download_link(
+    album_id: UUID,
+    asset_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PortalDownloadDescriptorResponse:
+    _apply_rate_limit(request, "portal_download")
+    session = _extract_portal_session(request)
+    settings: Settings = request.app.state.settings
+    for header_k, header_v in _PORTAL_SECURITY_HEADERS.items():
+        response.headers[header_k] = header_v
+    descriptor = create_portal_download_descriptor(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        asset_id=asset_id,
+        storage=_get_storage(request),
+        settings=settings,
+        client_ip=_client_ip(request),
+    )
+    return PortalDownloadDescriptorResponse.model_validate(descriptor)
