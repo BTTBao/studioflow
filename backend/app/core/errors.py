@@ -149,6 +149,12 @@ class CleaningBlockConflictError(AppError):
     message = "Overlapping active cleaning block already exists for this asset."
 
 
+class LastOwnerProtectedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "LAST_OWNER_PROTECTED"
+    message = "Cannot demote or disable the last active Owner of this studio."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"
