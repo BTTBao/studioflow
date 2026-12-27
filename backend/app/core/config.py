@@ -116,6 +116,39 @@ class Settings(BaseSettings):
         default=True,
         alias="FINANCE_REQUIRE_DISTINCT_REFUND_APPROVER",
     )
+    # Photo Delivery storage & portal security settings (private by default)
+    photo_storage_local_dir: str = Field(
+        default=".photo_storage",
+        alias="PHOTO_STORAGE_LOCAL_DIR",
+    )
+    photo_max_upload_bytes: int = Field(
+        default=15 * 1024 * 1024,
+        ge=1024,
+        le=50 * 1024 * 1024,
+        alias="PHOTO_MAX_UPLOAD_BYTES",
+    )
+    photo_max_image_pixels: int = Field(
+        default=25_000_000,
+        ge=10_000,
+        le=100_000_000,
+        alias="PHOTO_MAX_IMAGE_PIXELS",
+    )
+    photo_portal_session_ttl_seconds: int = Field(
+        default=900,
+        ge=60,
+        le=3600,
+        alias="PHOTO_PORTAL_SESSION_TTL_SECONDS",
+    )
+    photo_portal_cookie_name: str = Field(
+        default="sf_portal_session",
+        alias="PHOTO_PORTAL_COOKIE_NAME",
+    )
+    photo_portal_rate_limit_per_minute: int = Field(
+        default=120,
+        ge=1,
+        le=10_000,
+        alias="PHOTO_PORTAL_RATE_LIMIT_PER_MINUTE",
+    )
 
     @property
     def is_sandbox_confirmation_allowed(self) -> bool:

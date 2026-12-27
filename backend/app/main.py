@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +11,10 @@ from app.db.session import create_db_engine, create_session_factory
 from app.modules.catalog.router import router as catalog_router
 from app.modules.finance.router import router as finance_router
 from app.modules.identity.router import router as identity_router
+from app.modules.photo_delivery.portal_router import router as photo_portal_router
+from app.modules.photo_delivery.rate_limiter import SlidingWindowRateLimiter
+from app.modules.photo_delivery.router import router as photo_delivery_router
+from app.modules.photo_delivery.storage import LocalPrivatePhotoStorage
 from app.modules.rbac.router import router as rbac_router
 from app.modules.rental.availability_router import router as availability_router
 from app.modules.rental.custody_router import router as custody_router
@@ -50,12 +55,16 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.engine = engine
     app.state.session_factory = session_factory
+    app.state.photo_storage = LocalPrivatePhotoStorage(
+        Path(resolved_settings.photo_storage_local_dir)
+    )
+    app.state.portal_rate_limiter = SlidingWindowRateLimiter(window_seconds=60.0)
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
             "Authorization",
             "Content-Type",
@@ -77,6 +86,8 @@ def create_app(
     app.include_router(availability_router)
     app.include_router(rental_policy_router)
     app.include_router(finance_router)
+    app.include_router(photo_delivery_router)
+    app.include_router(photo_portal_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 
