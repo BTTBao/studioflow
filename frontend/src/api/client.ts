@@ -995,6 +995,254 @@ export class StudioFlowClient {
     if (params.offset !== undefined) query.set("offset", String(params.offset));
     return this.request(`/api/v1/rental/availability/calendar?${query.toString()}`);
   }
+
+  getOrderFinancialSummary(orderId: string): Promise<OrderFinancialSummaryDTO> {
+    return this.request(`/api/v1/finance/orders/${orderId}/summary`);
+  }
+
+  recordManualReceipt(
+    orderId: string,
+    payload: {
+      category: ManualReceiptDTO["category"];
+      amountVnd: number;
+      paymentMethod: ManualReceiptDTO["paymentMethod"];
+      evidenceReference?: string | null;
+      notes?: string | null;
+    },
+    idempotencyKey: string,
+  ): Promise<ManualReceiptDTO> {
+    return this.request(`/api/v1/finance/orders/${orderId}/receipts`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  createRefundRequest(
+    orderId: string,
+    payload: {
+      depositCategory: RefundRequestDTO["depositCategory"];
+      amountVnd: number;
+      reason: string;
+    },
+    idempotencyKey: string,
+  ): Promise<RefundRequestDTO> {
+    return this.request(`/api/v1/finance/orders/${orderId}/refund-requests`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  approveRefundRequest(
+    refundRequestId: string,
+    decisionNotes: string,
+  ): Promise<RefundRequestDTO> {
+    return this.request(`/api/v1/finance/refund-requests/${refundRequestId}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ decisionNotes }),
+    });
+  }
+
+  rejectRefundRequest(
+    refundRequestId: string,
+    decisionNotes: string,
+  ): Promise<RefundRequestDTO> {
+    return this.request(`/api/v1/finance/refund-requests/${refundRequestId}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ decisionNotes }),
+    });
+  }
+
+  recordRefundDisbursement(
+    refundRequestId: string,
+    payload: {
+      paymentMethod: "cash" | "bank_transfer";
+      evidenceReference?: string | null;
+    },
+    idempotencyKey: string,
+  ): Promise<RefundRequestDTO> {
+    return this.request(`/api/v1/finance/refund-requests/${refundRequestId}/record`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  proposeCharge(
+    orderId: string,
+    payload: {
+      incidentId?: string | null;
+      chargeType: ProposedChargeDTO["chargeType"];
+      amountVnd: number;
+      description: string;
+      evidenceReference?: string | null;
+    },
+  ): Promise<ProposedChargeDTO> {
+    return this.request(`/api/v1/finance/orders/${orderId}/proposed-charges`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  decideProposedCharge(
+    chargeId: string,
+    payload: { approve: boolean; decisionNotes: string },
+    idempotencyKey: string,
+  ): Promise<ProposedChargeDTO> {
+    return this.request(`/api/v1/finance/proposed-charges/${chargeId}/decide`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  reverseJournalEntry(
+    entryId: string,
+    reason: string,
+    idempotencyKey: string,
+  ): Promise<unknown> {
+    return this.request(`/api/v1/finance/journal-entries/${entryId}/reverse`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  finalizeOrderSettlement(orderId: string): Promise<OrderFinancialSummaryDTO> {
+    return this.request(`/api/v1/finance/orders/${orderId}/settle`, {
+      method: "POST",
+    });
+  }
+}
+
+export interface FinancialJournalLineDTO {
+  id: string;
+  journalEntryId: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  orderId: string | null;
+  lineIndex: number;
+  direction: "debit" | "credit";
+  amountVnd: number;
+  financialCategory: string;
+  memo: string | null;
+}
+
+export interface FinancialJournalEntryDTO {
+  id: string;
+  tenantId: string;
+  orderId: string | null;
+  entryNumber: string;
+  operationType: string;
+  businessReference: string;
+  verificationStatus:
+    | "internal_obligation"
+    | "manually_recorded_unverified"
+    | "verified_external";
+  currency: string;
+  totalDebitVnd: number;
+  totalCreditVnd: number;
+  description: string;
+  postedByUserId: string;
+  postedAt: string;
+  reversedByEntryId: string | null;
+  reversesEntryId: string | null;
+  lines: FinancialJournalLineDTO[];
+}
+
+export interface ManualReceiptDTO {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  journalEntryId: string;
+  category: "reservation_deposit" | "rental_prepayment" | "security_deposit";
+  amountVnd: number;
+  paymentMethod: "cash" | "bank_transfer";
+  evidenceReference: string | null;
+  verificationStatus: "manually_recorded_unverified";
+  idempotencyKey: string;
+  notes: string | null;
+  recordedByUserId: string;
+  recordedAt: string;
+  isReversed: boolean;
+}
+
+export interface RefundRequestDTO {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  depositCategory: "reservation_deposit" | "rental_prepayment" | "security_deposit";
+  amountVnd: number;
+  status: "requested" | "approved" | "rejected" | "recorded_as_refunded";
+  reason: string;
+  requestedByUserId: string;
+  requestedAt: string;
+  decidedByUserId: string | null;
+  decidedAt: string | null;
+  decisionNotes: string | null;
+  recordedByUserId: string | null;
+  recordedAt: string | null;
+  paymentMethod: "cash" | "bank_transfer" | null;
+  evidenceReference: string | null;
+  journalEntryId: string | null;
+}
+
+export interface ProposedChargeDTO {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  incidentId: string | null;
+  chargeType: "damage_charge" | "late_charge";
+  amountVnd: number;
+  status: "proposed" | "approved" | "rejected";
+  description: string;
+  evidenceReference: string | null;
+  proposedByUserId: string;
+  proposedAt: string;
+  decidedByUserId: string | null;
+  decidedAt: string | null;
+  decisionNotes: string | null;
+  journalEntryId: string | null;
+}
+
+export interface OrderFinancialSummaryDTO {
+  orderId: string;
+  orderCode: string;
+  orderOperationalStatus: string;
+  financialSettlementStatus: "pending_settlement" | "settled";
+  currency: string;
+  sandboxFinanceEnabled: boolean;
+  externalPaymentVerificationSupported: boolean;
+  rentalChargeDueVnd: number;
+  reservationDepositDueVnd: number;
+  rentalPrepaymentDueVnd: number;
+  securityDepositDueVnd: number;
+  approvedDamageChargesVnd: number;
+  approvedLateChargesVnd: number;
+  reservationDepositReceivedVnd: number;
+  rentalPrepaymentReceivedVnd: number;
+  securityDepositReceivedVnd: number;
+  totalRecordedReceivedVnd: number;
+  reservationDepositRefundedVnd: number;
+  rentalPrepaymentRefundedVnd: number;
+  securityDepositRefundedVnd: number;
+  totalRecordedRefundedVnd: number;
+  reservationDepositRefundableVnd: number;
+  rentalPrepaymentRefundableVnd: number;
+  securityDepositRefundableVnd: number;
+  totalRefundableVnd: number;
+  outstandingRentalObligationVnd: number;
+  pendingRefundRequestsCount: number;
+  pendingProposedChargesCount: number;
+  openIncidentsCount: number;
+  canSettle: boolean;
+  settlementBlockers: string[];
+  receipts: ManualReceiptDTO[];
+  refundRequests: RefundRequestDTO[];
+  proposedCharges: ProposedChargeDTO[];
+  movements: FinancialJournalEntryDTO[];
 }
 
 export const studioFlowClient = new StudioFlowClient();

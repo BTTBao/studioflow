@@ -360,6 +360,8 @@ def main() -> None:
             ],
             RENTAL_CONFIRMATION_POLICY_APPROVED=False,
             RENTAL_SANDBOX_CONFIRMATION_ENABLED=True,
+            FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED=True,
+            FINANCE_REQUIRE_DISTINCT_REFUND_APPROVER=True,
         )
         _seed_deterministic_data(settings)
 
