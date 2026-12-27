@@ -24,6 +24,10 @@ class PermissionCode(StrEnum):
     RENTAL_RESERVATION_READ = "rental.reservation:read"
     RENTAL_RESERVATION_WRITE = "rental.reservation:write"
     RENTAL_RESERVATION_RELEASE = "rental.reservation:release"
+    RENTAL_CUSTODY_MANAGE = "rental.custody:manage"
+    RENTAL_INCIDENT_READ = "rental.incident:read"
+    RENTAL_INCIDENT_WRITE = "rental.incident:write"
+    RENTAL_INCIDENT_RESOLVE = "rental.incident:resolve"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -51,6 +55,16 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.RENTAL_RESERVATION_READ: "View tenant-scoped asset reservations.",
     PermissionCode.RENTAL_RESERVATION_WRITE: "Create tenant-scoped asset reservations.",
     PermissionCode.RENTAL_RESERVATION_RELEASE: "Release active tenant-scoped reservations.",
+    PermissionCode.RENTAL_CUSTODY_MANAGE: (
+        "Manage physical asset handover, return, cleaning, and maintenance transitions."
+    ),
+    PermissionCode.RENTAL_INCIDENT_READ: "View operational rental incidents and booking impacts.",
+    PermissionCode.RENTAL_INCIDENT_WRITE: (
+        "Report late return, damage, loss, or maintenance issues."
+    ),
+    PermissionCode.RENTAL_INCIDENT_RESOLVE: (
+        "Resolve operational rental incidents with audit reason."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -71,6 +85,10 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_RESERVATION_READ,
             PermissionCode.RENTAL_RESERVATION_WRITE,
             PermissionCode.RENTAL_RESERVATION_RELEASE,
+            PermissionCode.RENTAL_CUSTODY_MANAGE,
+            PermissionCode.RENTAL_INCIDENT_READ,
+            PermissionCode.RENTAL_INCIDENT_WRITE,
+            PermissionCode.RENTAL_INCIDENT_RESOLVE,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -89,6 +107,10 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_RESERVATION_READ,
             PermissionCode.RENTAL_RESERVATION_WRITE,
             PermissionCode.RENTAL_RESERVATION_RELEASE,
+            PermissionCode.RENTAL_CUSTODY_MANAGE,
+            PermissionCode.RENTAL_INCIDENT_READ,
+            PermissionCode.RENTAL_INCIDENT_WRITE,
+            PermissionCode.RENTAL_INCIDENT_RESOLVE,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -102,6 +124,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_ORDER_WRITE,
             PermissionCode.RENTAL_RESERVATION_READ,
             PermissionCode.RENTAL_RESERVATION_WRITE,
+            PermissionCode.RENTAL_CUSTODY_MANAGE,
+            PermissionCode.RENTAL_INCIDENT_READ,
+            PermissionCode.RENTAL_INCIDENT_WRITE,
         }
     ),
     RoleCode.CASHIER: frozenset(
@@ -112,6 +137,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_ASSET_READ,
             PermissionCode.RENTAL_ORDER_READ,
             PermissionCode.RENTAL_RESERVATION_READ,
+            PermissionCode.RENTAL_INCIDENT_READ,
         }
     ),
 }

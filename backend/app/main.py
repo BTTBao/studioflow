@@ -10,6 +10,7 @@ from app.db.session import create_db_engine, create_session_factory
 from app.modules.catalog.router import router as catalog_router
 from app.modules.identity.router import router as identity_router
 from app.modules.rbac.router import router as rbac_router
+from app.modules.rental.custody_router import router as custody_router
 from app.modules.rental.order_router import router as rental_order_router
 from app.modules.rental.router import router as rental_router
 from app.modules.rental.spike_router import spike_router
@@ -62,6 +63,7 @@ def create_app(
     app.include_router(catalog_router)
     app.include_router(rental_router)
     app.include_router(rental_order_router)
+    app.include_router(custody_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 

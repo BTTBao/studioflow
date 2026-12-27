@@ -95,6 +95,29 @@ export interface RentalOrderDTO {
   items: RentalOrderItemDTO[];
 }
 
+export interface OperationalBlockDTO {
+  id: string;
+  assetId: string;
+  blockType: "cleaning" | "maintenance";
+  status: "active" | "completed" | "cancelled";
+  startsAt: string;
+  endsAt: string;
+  notes: string | null;
+}
+
+export interface IncidentDTO {
+  id: string;
+  assetId: string;
+  incidentType: "late_return" | "damage" | "lost_asset" | "maintenance_conflict";
+  status: "open" | "resolved";
+  severity: "low" | "medium" | "high" | "critical";
+  description: string;
+  reportedAt: string;
+  resolutionReason: string | null;
+  resolvedAt: string | null;
+  affectedReservationIds: string[];
+}
+
 export class StudioFlowApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -234,5 +257,46 @@ export class StudioFlowClient {
       `/api/v1/rental-orders/${orderId}/items/${itemId}?expectedVersion=${expectedVersion}`,
       { method: "DELETE" },
     );
+  }
+
+  listOperationalBlocks(activeOnly = true): Promise<OperationalBlockDTO[]> {
+    return this.request(`/api/v1/rental/operational-blocks?activeOnly=${activeOnly}`);
+  }
+
+  listIncidents(limit = 50, offset = 0): Promise<PaginatedResponse<IncidentDTO>> {
+    return this.request(`/api/v1/rental-incidents?limit=${limit}&offset=${offset}`);
+  }
+
+  createIncident(payload: {
+    assetId: string;
+    incidentType: IncidentDTO["incidentType"];
+    severity: IncidentDTO["severity"];
+    description: string;
+  }): Promise<IncidentDTO> {
+    return this.request("/api/v1/rental-incidents", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  resolveIncident(incidentId: string, resolutionReason: string): Promise<IncidentDTO> {
+    return this.request(`/api/v1/rental-incidents/${incidentId}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ resolutionReason }),
+    });
+  }
+
+  completeCleaning(assetId: string): Promise<unknown> {
+    return this.request(`/api/v1/rental/assets/${assetId}/cleaning-complete`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  }
+
+  markAssetAvailable(assetId: string): Promise<unknown> {
+    return this.request(`/api/v1/rental/assets/${assetId}/mark-available`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
   }
 }

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { StudioFlowClient, type TenantContextInfo } from "./api/client";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
+import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
 import { DraftOrdersPage } from "./pages/DraftOrdersPage";
 import { applyTenantBrandingVars, DEFAULT_BRANDING } from "./theme/branding";
 
-type ActiveTab = "catalog" | "orders";
+type ActiveTab = "catalog" | "orders" | "custody";
 
 export function App() {
   const client = useMemo(() => new StudioFlowClient(), []);
@@ -63,6 +64,13 @@ export function App() {
             >
               Draft Orders
             </button>
+            <button
+              type="button"
+              className={activeTab === "custody" ? "active" : ""}
+              onClick={() => setActiveTab("custody")}
+            >
+              Custody & Incidents
+            </button>
           </nav>
         )}
         {tenantCtx && (
@@ -102,8 +110,10 @@ export function App() {
           </form>
         ) : activeTab === "catalog" ? (
           <CatalogAssetsPage client={client} permissions={tenantCtx.permissions} />
-        ) : (
+        ) : activeTab === "orders" ? (
           <DraftOrdersPage client={client} permissions={tenantCtx.permissions} />
+        ) : (
+          <CustodyIncidentsPage client={client} permissions={tenantCtx.permissions} />
         )}
       </main>
     </div>

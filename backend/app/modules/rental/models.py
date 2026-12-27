@@ -76,6 +76,49 @@ class RentalOrderItemStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class CustodyEventType(StrEnum):
+    HANDOVER = "handover"
+    RETURN_ON_TIME = "return_on_time"
+    RETURN_EARLY = "return_early"
+    RETURN_LATE = "return_late"
+    SEND_TO_CLEANING = "send_to_cleaning"
+    CLEANING_COMPLETED = "cleaning_completed"
+    SEND_TO_MAINTENANCE = "send_to_maintenance"
+    MARK_AVAILABLE = "mark_available"
+    MARK_DAMAGED = "mark_damaged"
+    MARK_LOST = "mark_lost"
+
+
+class OperationalBlockType(StrEnum):
+    CLEANING = "cleaning"
+    MAINTENANCE = "maintenance"
+
+
+class OperationalBlockStatus(StrEnum):
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class IncidentType(StrEnum):
+    LATE_RETURN = "late_return"
+    DAMAGE = "damage"
+    LOST_ASSET = "lost_asset"
+    MAINTENANCE_CONFLICT = "maintenance_conflict"
+
+
+class IncidentStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+
+
+class IncidentSeverity(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
 class Tenant(Base):
     __tablename__ = "tenants"
 
@@ -155,6 +198,7 @@ class RentalAsset(Base):
 class AssetReservation(Base):
     __tablename__ = "asset_reservations"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_asset_reservations_tenant_id_id"),
         CheckConstraint("ends_at > starts_at", name="valid_range"),
         CheckConstraint(
             "status IN ('active', 'released')",
@@ -332,3 +376,233 @@ class RentalOrderItem(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+class AssetCustodyEvent(Base):
+    """Immutable audit trail of physical asset custody transitions."""
+
+    __tablename__ = "asset_custody_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "asset_id"],
+            ["rental_assets.tenant_id", "rental_assets.id"],
+            name="fk_asset_custody_events_tenant_asset",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "order_id"],
+            ["rental_orders.tenant_id", "rental_orders.id"],
+            name="fk_asset_custody_events_tenant_order",
+            ondelete="SET NULL",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "reservation_id"],
+            ["asset_reservations.tenant_id", "asset_reservations.id"],
+            name="fk_asset_custody_events_tenant_reservation",
+            ondelete="SET NULL",
+        ),
+        Index("ix_asset_custody_events_tenant_asset", "tenant_id", "asset_id", "occurred_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    asset_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    order_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    reservation_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    from_custody_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    to_custody_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    from_lifecycle_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    to_lifecycle_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    actor_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AssetOperationalBlock(Base):
+    """Canonical owner of cleaning buffers and maintenance unavailability blocks.
+
+    Maintenance blocks are NEVER rejected by future rental reservations; overlapping
+    commitments are surfaced explicitly via incidents and conflict queries.
+    """
+
+    __tablename__ = "asset_operational_blocks"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="valid_range"),
+        CheckConstraint("block_type IN ('cleaning', 'maintenance')", name="block_type"),
+        CheckConstraint("status IN ('active', 'completed', 'cancelled')", name="status"),
+        ForeignKeyConstraint(
+            ["tenant_id", "asset_id"],
+            ["rental_assets.tenant_id", "rental_assets.id"],
+            name="fk_asset_blocks_tenant_asset",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_reservation_id"],
+            ["asset_reservations.tenant_id", "asset_reservations.id"],
+            name="fk_asset_blocks_tenant_source_reservation",
+            ondelete="SET NULL",
+        ),
+        Index(
+            "uq_asset_blocks_active_cleaning_source",
+            "tenant_id",
+            "source_reservation_id",
+            unique=True,
+            postgresql_where=text(
+                "block_type = 'cleaning' AND status = 'active' "
+                "AND source_reservation_id IS NOT NULL"
+            ),
+        ),
+        Index("ix_asset_blocks_tenant_asset", "tenant_id", "asset_id", "starts_at", "ends_at"),
+        ExcludeConstraint(
+            (column("tenant_id"), "="),
+            (column("asset_id"), "="),
+            (func.tstzrange(column("starts_at"), column("ends_at"), "[)"), "&&"),
+            name="excl_asset_blocks_no_overlapping_cleaning",
+            using="gist",
+            where=text("block_type = 'cleaning' AND status = 'active'"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    asset_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    source_reservation_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    block_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=OperationalBlockStatus.ACTIVE.value,
+        server_default=text("'active'"),
+    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class RentalIncident(Base):
+    """Operational incident record (late return, damage, lost asset, maintenance conflict)."""
+
+    __tablename__ = "rental_incidents"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_rental_incidents_tenant_id_id"),
+        CheckConstraint(
+            "incident_type IN ('late_return', 'damage', 'lost_asset', 'maintenance_conflict')",
+            name="incident_type",
+        ),
+        CheckConstraint("status IN ('open', 'resolved')", name="status"),
+        CheckConstraint("severity IN ('low', 'medium', 'high', 'critical')", name="severity"),
+        ForeignKeyConstraint(
+            ["tenant_id", "asset_id"],
+            ["rental_assets.tenant_id", "rental_assets.id"],
+            name="fk_rental_incidents_tenant_asset",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "order_id"],
+            ["rental_orders.tenant_id", "rental_orders.id"],
+            name="fk_rental_incidents_tenant_order",
+            ondelete="SET NULL",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "reservation_id"],
+            ["asset_reservations.tenant_id", "asset_reservations.id"],
+            name="fk_rental_incidents_tenant_reservation",
+            ondelete="SET NULL",
+        ),
+        Index("ix_rental_incidents_tenant_asset_status", "tenant_id", "asset_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    asset_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    order_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    reservation_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    incident_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=IncidentStatus.OPEN.value,
+        server_default=text("'open'"),
+    )
+    severity: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=IncidentSeverity.MEDIUM.value,
+        server_default=text("'medium'"),
+    )
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    reported_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    reported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    resolved_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    resolution_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class RentalIncidentAffectedReservation(Base):
+    """Links an operational incident to every impacted future rental reservation."""
+
+    __tablename__ = "rental_incident_affected_reservations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "incident_id"],
+            ["rental_incidents.tenant_id", "rental_incidents.id"],
+            name="fk_incident_affected_res_incident",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "reservation_id"],
+            ["asset_reservations.tenant_id", "asset_reservations.id"],
+            name="fk_incident_affected_res_reservation",
+            ondelete="RESTRICT",
+        ),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    incident_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    reservation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
