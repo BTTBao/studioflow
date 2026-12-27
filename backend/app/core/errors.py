@@ -50,6 +50,12 @@ class AuthorizationError(AppError):
     message = "You do not have permission to perform this action."
 
 
+class CsrfValidationError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "CSRF_VALIDATION_FAILED"
+    message = "CSRF or origin validation failed for cookie-authenticated request."
+
+
 class AssetNotFoundError(AppError):
     status_code = status.HTTP_404_NOT_FOUND
     code = "ASSET_NOT_FOUND"
@@ -141,6 +147,12 @@ class CleaningBlockConflictError(AppError):
     status_code = status.HTTP_409_CONFLICT
     code = "CLEANING_BLOCK_CONFLICT"
     message = "Overlapping active cleaning block already exists for this asset."
+
+
+class LastOwnerProtectedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "LAST_OWNER_PROTECTED"
+    message = "Cannot demote or disable the last active Owner of this studio."
 
 
 class InvalidReservationRangeError(AppError):

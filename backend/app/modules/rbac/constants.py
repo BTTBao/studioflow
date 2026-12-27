@@ -29,6 +29,7 @@ class PermissionCode(StrEnum):
     RENTAL_INCIDENT_READ = "rental.incident:read"
     RENTAL_INCIDENT_WRITE = "rental.incident:write"
     RENTAL_INCIDENT_RESOLVE = "rental.incident:resolve"
+    RENTAL_POLICY_MANAGE = "rental.policy:manage"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -69,6 +70,9 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.RENTAL_INCIDENT_RESOLVE: (
         "Resolve operational rental incidents with audit reason."
     ),
+    PermissionCode.RENTAL_POLICY_MANAGE: (
+        "Create, edit, and publish tenant-specific rental policy versions."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -94,6 +98,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_INCIDENT_READ,
             PermissionCode.RENTAL_INCIDENT_WRITE,
             PermissionCode.RENTAL_INCIDENT_RESOLVE,
+            PermissionCode.RENTAL_POLICY_MANAGE,
         }
     ),
     RoleCode.MANAGER: frozenset(

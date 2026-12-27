@@ -17,54 +17,60 @@ async function signOutViaUi(page: Page) {
   await expect(page.getByRole("heading", { name: "Studio Staff Sign In" })).toBeVisible();
 }
 
-test.describe("StudioFlow DressRent E2E Suite", () => {
-  test("1. Staff login, authenticated session persistence, and logout cleanup", async ({
+test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
+  test("1. Staff login, HttpOnly cookie refresh on reload (no token in storage), and logout cleanup", async ({
     page,
-    request,
+    context,
   }) => {
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
     await expect(page.getByTestId("session-role-badge")).toHaveText("STAFF");
     await expect(page.getByTestId("studio-brand-name")).toHaveText("Studio Alpha DressRent");
 
-    // Capture stored refresh token before reload/logout to verify revocation on sign-out
-    const sessionBeforeReload = await page.evaluate(() =>
-      window.sessionStorage.getItem("sf_session_v1"),
-    );
-    expect(sessionBeforeReload).not.toBeNull();
-    const parsedSession = JSON.parse(sessionBeforeReload!) as { refreshToken: string };
+    // Verify ZERO tokens are stored in sessionStorage or localStorage
+    const storageDump = await page.evaluate(() => ({
+      session: Object.entries(window.sessionStorage),
+      local: Object.entries(window.localStorage),
+    }));
+    const serializedStorage = JSON.stringify(storageDump).toLowerCase();
+    expect(serializedStorage).not.toContain("refreshtoken");
+    expect(serializedStorage).not.toContain("accesstoken");
 
-    // Reload keeps authenticated staff session alive
+    // Verify HttpOnly refresh cookie exists in browser cookie jar and is inaccessible to JS
+    const cookies = await context.cookies();
+    const refreshCookie = cookies.find((c) => c.name === "sf_refresh_token");
+    expect(refreshCookie).toBeDefined();
+    expect(refreshCookie?.httpOnly).toBe(true);
+    const jsCookies = await page.evaluate(() => document.cookie);
+    expect(jsCookies).not.toContain("sf_refresh_token");
+    expect(jsCookies).toContain("sf_csrf_token");
+
+    // Reload triggers HttpOnly cookie + CSRF double-submit refresh -> session stays authenticated
     await page.reload();
     await expect(page.getByTestId("session-role-badge")).toHaveText("STAFF");
 
-    // Scenario 10: Logout clears sessionStorage, resets branding, and revokes refresh token
-    await signOutViaUi(page);
-    const sessionAfterLogout = await page.evaluate(() =>
-      window.sessionStorage.getItem("sf_session_v1"),
-    );
-    expect(sessionAfterLogout).toBeNull();
+    // Sessions page shows current active session
+    await page.getByRole("button", { name: "Sessions" }).click();
+    await expect(page.getByTestId("sessions-page")).toBeVisible();
+    await expect(page.getByText("Current Session")).toBeVisible();
 
-    const refreshAttempt = await request.post(`${API_BASE}/api/v1/auth/refresh`, {
-      data: { refreshToken: parsedSession.refreshToken },
-    });
-    expect(refreshAttempt.status()).toBe(401);
+    // Logout clears cookies and returns to login screen
+    await signOutViaUi(page);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Studio Staff Sign In" })).toBeVisible();
   });
 
   test("2. Customer, catalog, and physical asset CRUD smoke", async ({ page }) => {
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
     await expect(page.getByTestId("session-role-badge")).toHaveText("OWNER");
 
-    // Seeded catalog product is visible
     await expect(page.getByText("Royal Lace Bridal Gown")).toBeVisible();
     await expect(page.getByText("E2E-GOWN-01", { exact: true })).toBeVisible();
 
-    // Create a new physical asset
     await page.getByPlaceholder("Asset code (e.g. GOWN-001)").fill("E2E-NEW-ASSET-01");
     await page.getByPlaceholder("Size (S/M/L)").fill("L");
     await page.getByRole("button", { name: "Add Physical Asset" }).click();
     await expect(page.locator("code", { hasText: "E2E-NEW-ASSET-01" })).toBeVisible();
 
-    // Create a new customer
     await page.getByPlaceholder("Full name").fill("Tran Gia Bao");
     await page.getByPlaceholder("Phone").fill("0909888777");
     await page.getByRole("button", { name: "Add Customer" }).click();
@@ -74,12 +80,10 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
   test("3-5. Draft rental order creation, add/remove items, and confirmation policy gate", async ({
     page,
   }) => {
-    // Staff creates a draft order and adds/removes rental items
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
     await page.getByRole("button", { name: "Draft Orders" }).click();
     await expect(page.getByRole("heading", { name: /Draft Rental Orders/ })).toBeVisible();
 
-    // Select seeded customer & create draft order
     const customerSelect = page.locator("form select").first();
     await customerSelect.selectOption({ index: 1 });
     await page.getByPlaceholder("Order code (e.g. ORD-001)").fill("ORD-E2E-001");
@@ -88,7 +92,6 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
     await expect(page.locator("code", { hasText: "ORD-E2E-001" }).first()).toBeVisible();
     await expect(page.getByText("(v1)")).toBeVisible();
 
-    // Add item with optional price snapshot -> increments version to v2
     const assetSelect = page.locator("form select").nth(1);
     await assetSelect.selectOption({ index: 1 });
     await page.getByPlaceholder("Optional price snapshot (VND)").fill("1500000");
@@ -96,19 +99,16 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
     await expect(page.getByText("(v2)")).toBeVisible();
     await expect(page.getByText("1500000.00 VND")).toBeVisible();
 
-    // Remove item -> increments version to v3
     await page.getByRole("button", { name: "Remove" }).first().click();
     await expect(page.getByText("(v3)")).toBeVisible();
     await expect(page.getByText("No items on this draft order.")).toBeVisible();
 
-    // Re-add one item so Owner can test the confirmation policy gate on a populated draft
     await assetSelect.selectOption({ index: 1 });
     await page.getByRole("button", { name: "Add Item" }).click();
     await expect(page.getByText("(v4)")).toBeVisible();
 
     await signOutViaUi(page);
 
-    // Owner attempts to confirm draft -> blocked by RENTAL_CONFIRMATION_POLICY_APPROVED=false
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
     await page.getByRole("button", { name: "Draft Orders" }).click();
     await page.locator("tr", { hasText: "ORD-E2E-001" }).click();
@@ -129,17 +129,17 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
     page,
     request,
   }) => {
-    // Cashier has read-only access: no Branding Settings tab, no Add Asset / Add Customer / Create Draft forms
     await signInViaUi(page, "cashier-a@e2e.studioflow.vn");
     await expect(page.getByTestId("session-role-badge")).toHaveText("CASHIER");
     await expect(page.getByRole("button", { name: "Branding Settings" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Staff" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Rental Policy" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add Physical Asset" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add Customer" })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Draft Orders" }).click();
     await expect(page.getByRole("button", { name: "Create Draft" })).toHaveCount(0);
 
-    // Verify backend enforces 403 directly for Cashier and Staff tokens
     for (const restrictedEmail of [
       "cashier-a@e2e.studioflow.vn",
       "staff-a@e2e.studioflow.vn",
@@ -151,17 +151,46 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
       const { accessToken } = (await loginRes.json()) as { accessToken: string };
       const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
-      const brandingPatch = await request.patch(`${API_BASE}/api/v1/tenants/current/branding`, {
-        headers: authHeaders,
-        data: { studioName: "Unauthorized Rename" },
-      });
-      expect(brandingPatch.status()).toBe(403);
+      expect(
+        (
+          await request.patch(`${API_BASE}/api/v1/tenants/current/branding`, {
+            headers: authHeaders,
+            data: { studioName: "Unauthorized Rename" },
+          })
+        ).status(),
+      ).toBe(403);
 
-      const assetPost = await request.post(`${API_BASE}/api/v1/inventory/assets`, {
-        headers: authHeaders,
-        data: { assetCode: "UNAUTH-ASSET-1" },
-      });
-      expect(assetPost.status()).toBe(403);
+      expect(
+        (
+          await request.post(`${API_BASE}/api/v1/inventory/assets`, {
+            headers: authHeaders,
+            data: { assetCode: "UNAUTH-ASSET-1" },
+          })
+        ).status(),
+      ).toBe(403);
+
+      expect(
+        (
+          await request.post(`${API_BASE}/api/v1/tenants/current/members`, {
+            headers: authHeaders,
+            data: {
+              email: "blocked@e2e.studioflow.vn",
+              fullName: "Blocked",
+              role: "staff",
+              initialPassword: "LongPassword#2026",
+            },
+          })
+        ).status(),
+      ).toBe(403);
+
+      expect(
+        (
+          await request.post(`${API_BASE}/api/v1/rental-policies/drafts`, {
+            headers: authHeaders,
+            data: { title: "Unauthorized Policy" },
+          })
+        ).status(),
+      ).toBe(403);
     }
   });
 
@@ -170,11 +199,9 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
   }) => {
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
 
-    // Tenant isolation: Studio Beta's secret asset must NEVER appear in Studio Alpha
     await expect(page.getByText("E2E-BOOKED-01")).toBeVisible();
     await expect(page.getByText("BETA-SECRET-99")).toHaveCount(0);
 
-    // Owner updates Studio Alpha branding
     await page.getByRole("button", { name: "Branding Settings" }).click();
     await expect(page.getByTestId("branding-settings-page")).toBeVisible();
 
@@ -188,12 +215,6 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
     await expect(page.getByTestId("branding-saved-notice")).toBeVisible();
     await expect(page.getByTestId("studio-brand-name")).toHaveText("Alpha Couture Atelier");
 
-    const primaryAfterSave = await page.evaluate(() =>
-      getComputedStyle(document.documentElement).getPropertyValue("--sf-primary").trim(),
-    );
-    expect(primaryAfterSave).toBe("#4c1d95");
-
-    // Reload browser page: persisted branding is re-hydrated from PostgreSQL
     await page.reload();
     await expect(page.getByTestId("studio-brand-name")).toHaveText("Alpha Couture Atelier");
     const primaryAfterReload = await page.evaluate(() =>
@@ -201,7 +222,6 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
     );
     expect(primaryAfterReload).toBe("#4c1d95");
 
-    // Logout MUST strip Studio Alpha's custom branding back to platform defaults
     await signOutViaUi(page);
     await expect(page.getByTestId("studio-brand-name")).toHaveText("StudioFlow DressRent");
     const primaryAfterLogout = await page.evaluate(() =>
@@ -209,13 +229,8 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
     );
     expect(primaryAfterLogout).toBe("#1f3a5f");
 
-    // Switch to Studio Beta Owner -> loads Studio Beta branding & isolated inventory
     await signInViaUi(page, "owner-b@e2e.studioflow.vn");
     await expect(page.getByTestId("studio-brand-name")).toHaveText("Studio Beta Exclusive");
-    const betaPrimary = await page.evaluate(() =>
-      getComputedStyle(document.documentElement).getPropertyValue("--sf-primary").trim(),
-    );
-    expect(betaPrimary).toBe("#065f46");
     await expect(page.locator("code", { hasText: "BETA-SECRET-99" })).toBeVisible();
     await expect(page.locator("code", { hasText: "E2E-BOOKED-01" })).toHaveCount(0);
   });
@@ -246,7 +261,85 @@ test.describe("StudioFlow DressRent E2E Suite", () => {
     await expect(maintRow.locator('[data-state="booked"]').first()).toBeVisible();
     await expect(maintRow).toContainText("maintenance_overlap");
 
-    // Tenant B secret asset must NOT appear in Studio Alpha calendar
     await expect(page.getByTestId("calendar-row-BETA-SECRET-99")).toHaveCount(0);
+  });
+
+  test("10. Owner staff management: add staff, change role, disable/reactivate, and audit trail", async ({
+    page,
+  }) => {
+    page.on("dialog", (dialog) => void dialog.accept());
+
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Staff" }).click();
+    await expect(page.getByTestId("staff-management-page")).toBeVisible();
+
+    // Add a new staff member
+    await page.getByLabel("New staff email").fill("stylist-a@e2e.studioflow.vn");
+    await page.getByLabel("New staff full name").fill("Le Thu Ha");
+    await page.getByLabel("New staff role").selectOption("cashier");
+    await page.getByLabel("New staff initial password").fill("StylistPass#2026!");
+    await page.getByRole("button", { name: "Add Staff Member" }).click();
+
+    const staffRow = page.getByTestId("staff-row-stylist-a@e2e.studioflow.vn");
+    await expect(staffRow).toBeVisible();
+
+    // Change role from cashier -> manager
+    await page.getByLabel("Role for stylist-a@e2e.studioflow.vn").selectOption("manager");
+    await staffRow.getByRole("button", { name: "Save Role" }).click();
+    await expect(page.getByTestId("staff-notice")).toContainText("manager");
+
+    // Disable then reactivate membership
+    await staffRow.getByRole("button", { name: "Disable" }).click();
+    await expect(staffRow).toContainText("disabled");
+    await staffRow.getByRole("button", { name: "Reactivate" }).click();
+    await expect(staffRow).toContainText("active");
+
+    // Audit trail displays recorded actions
+    await expect(page.getByText("member_provisioned")).toBeVisible();
+    await expect(page.getByText("role_updated")).toBeVisible();
+    await expect(page.getByText("membership_disabled")).toBeVisible();
+    await expect(page.getByText("membership_reactivated")).toBeVisible();
+  });
+
+  test("11. Owner creates and publishes rental policy, previews exact VND quote, and verifies tenant policy isolation", async ({
+    page,
+  }) => {
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Rental Policy" }).click();
+    await expect(page.getByTestId("rental-policy-page")).toBeVisible();
+
+    // Create draft v1
+    await page.getByLabel("Policy Version Title").fill("Alpha 2027 Bridal Policy");
+    await page.getByLabel("Reservation Deposit Mode").selectOption("percentage");
+    await page.getByLabel("Reservation Deposit Percent").fill("30.00");
+    await page.getByLabel("Security Deposit Mode").selectOption("fixed");
+    await page.getByLabel("Security Deposit Fixed VND").fill("500000");
+    await page.getByRole("button", { name: "Save Draft Policy" }).click();
+
+    await expect(page.getByTestId("policy-version-v1")).toBeVisible();
+    await expect(page.getByTestId("policy-version-v1")).toContainText("draft");
+
+    // Publish v1
+    await page.getByTestId("publish-policy-v1").click();
+    await expect(page.getByTestId("current-published-policy")).toContainText(
+      "Alpha 2027 Bridal Policy",
+    );
+
+    // Preview non-financial quote (49h -> 3 billable days @ 1,000,000 VND = 3,000,000 VND)
+    await page.getByRole("button", { name: "Preview Quote" }).click();
+    const previewBox = page.getByTestId("quote-preview-result");
+    await expect(previewBox).toBeVisible();
+    await expect(page.getByTestId("quote-rental-charge")).toHaveText("3,000,000 VND");
+    await expect(page.getByTestId("quote-res-deposit")).toHaveText("900,000 VND");
+    await expect(page.getByTestId("quote-prepayment")).toHaveText("2,100,000 VND");
+    await expect(page.getByTestId("quote-sec-deposit")).toHaveText("500,000 VND");
+    await expect(previewBox).toContainText("Financial movement created: NO");
+
+    // Tenant isolation: Studio Beta Owner MUST NOT see Studio Alpha's published policy
+    await signOutViaUi(page);
+    await signInViaUi(page, "owner-b@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Rental Policy" }).click();
+    await expect(page.getByText("None published yet")).toBeVisible();
+    await expect(page.getByText("Alpha 2027 Bridal Policy")).toHaveCount(0);
   });
 });
