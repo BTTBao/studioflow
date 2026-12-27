@@ -1,0 +1,72 @@
+# Git & repo metadata
+.git/
+.gitignore
+.github/
+
+# Python virtualenvs & caches
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/.pyright/
+**/.import_linter_cache/
+**/.coverage*
+**/htmlcov/
+
+# Node / Frontend caches & build output
+**/node_modules/
+frontend/dist/
+frontend/build/
+**/.vite/
+**/*.tsbuildinfo
+
+# Playwright outputs & auth state
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+frontend/e2e/.auth/
+*.trace.zip
+
+# Secrets & local environment files
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+secrets/
+.secrets/
+credentials.json
+service-account*.json
+
+# Local DB dumps & volumes
+*.sql.gz
+*.dump
+*.backup
+*.bak
+*.sqlite
+*.sqlite3
+pgdata/
+postgres-data/
+db-data/
+docker-data/
+backups/
+
+# Logs, temp files, OS/IDE clutter
+*.log
+logs/
+tmp/
+temp/
+.tmp/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
