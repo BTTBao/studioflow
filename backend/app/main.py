@@ -1,3 +1,4 @@
+import hmac
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -7,6 +8,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 
 from app.core.config import Settings
+from app.core.coordination import build_coordination_components
 from app.core.errors import register_exception_handlers
 from app.core.observability import StructuredLoggingMiddleware, StudioFlowMetricsRegistry
 from app.db.session import create_db_engine, create_session_factory
@@ -14,10 +16,8 @@ from app.modules.catalog.router import router as catalog_router
 from app.modules.finance.router import router as finance_router
 from app.modules.identity.router import router as identity_router
 from app.modules.photo_delivery.portal_router import router as photo_portal_router
-from app.modules.photo_delivery.rate_limiter import SlidingWindowRateLimiter
 from app.modules.photo_delivery.router import router as photo_delivery_router
 from app.modules.photo_delivery.storage import create_photo_storage
-from app.modules.photo_delivery.zip_exporter import ZipExportLimiter
 from app.modules.rbac.router import router as rbac_router
 from app.modules.rental.availability_router import router as availability_router
 from app.modules.rental.custody_router import router as custody_router
@@ -58,12 +58,23 @@ def create_app(
     resolved_settings = settings or Settings()
     engine = create_db_engine(resolved_settings)
     session_factory = create_session_factory(engine)
+    metrics = StudioFlowMetricsRegistry()
+
+    def _on_redis_error() -> None:
+        metrics.inc("coordination_redis_error_total")
+
+    redis_coord, rate_limiter, zip_limiter = build_coordination_components(
+        resolved_settings,
+        on_redis_error=_on_redis_error,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
+            if redis_coord is not None:
+                redis_coord.close()
             engine.dispose()
 
     app = FastAPI(
@@ -76,11 +87,10 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.photo_storage = create_photo_storage(resolved_settings)
-    app.state.portal_rate_limiter = SlidingWindowRateLimiter(window_seconds=60.0)
-    app.state.zip_export_limiter = ZipExportLimiter(
-        resolved_settings.photo_zip_max_concurrent_jobs
-    )
-    app.state.metrics = StudioFlowMetricsRegistry()
+    app.state.redis_coordination = redis_coord
+    app.state.portal_rate_limiter = rate_limiter
+    app.state.zip_export_limiter = zip_limiter
+    app.state.metrics = metrics
 
     app.add_middleware(StructuredLoggingMiddleware)
     app.add_middleware(
@@ -125,12 +135,19 @@ def create_app(
 
     @app.get("/readyz", tags=["health"])
     def readiness_check(request: Request) -> Response:
-        """Dependency readiness probe with bounded DB timeout and storage verification."""
+        """Dependency readiness probe with bounded DB timeout, storage, and Redis checks."""
         pg_ok, mig_ok, mig_rev = _probe_postgres_and_migrations(request.app)
         storage = request.app.state.photo_storage
         storage_ok, storage_detail = storage.health_check()
 
-        is_ready = pg_ok and mig_ok and storage_ok
+        redis_coord_inst = getattr(request.app.state, "redis_coordination", None)
+        redis_required = resolved_settings.redis_enabled
+        if redis_coord_inst is not None:
+            redis_ok, redis_detail = redis_coord_inst.health_check()
+        else:
+            redis_ok, redis_detail = (False, "redis_disabled_local_mode")
+
+        is_ready = pg_ok and mig_ok and storage_ok and (redis_ok if redis_required else True)
         payload = {
             "status": "ready" if is_ready else "not_ready",
             "dependencies": {
@@ -147,9 +164,16 @@ def create_app(
                     "ok": storage_ok,
                     "detail": storage_detail,
                 },
+                "redis": {
+                    "required": redis_required,
+                    "enabled": redis_required,
+                    "ok": redis_ok,
+                    "detail": redis_detail,
+                },
             },
             "optionalCloudServices": {
                 "s3ObjectStorageConfigured": resolved_settings.photo_storage_backend == "s3",
+                "redisCoordinationConfigured": redis_required,
             },
         }
         return JSONResponse(
@@ -158,15 +182,41 @@ def create_app(
         )
 
     @app.get("/metrics", tags=["observability"])
-    def metrics_endpoint(request: Request) -> PlainTextResponse:
+    def metrics_endpoint(request: Request) -> Response:
+        expected_token = (
+            resolved_settings.metrics_bearer_token.get_secret_value()
+            if resolved_settings.metrics_bearer_token
+            else None
+        )
+        if expected_token:
+            auth_header = request.headers.get("authorization", "")
+            provided = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+            if not provided or not hmac.compare_digest(provided, expected_token):
+                return JSONResponse(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    content={
+                        "error": {
+                            "code": "UNAUTHORIZED",
+                            "message": "Metrics access denied.",
+                        }
+                    },
+                )
+
         pg_ok, mig_ok, _ = _probe_postgres_and_migrations(request.app)
         storage = request.app.state.photo_storage
         storage_ok, _ = storage.health_check()
+        redis_coord_inst = getattr(request.app.state, "redis_coordination", None)
+        redis_ok = redis_coord_inst.health_check()[0] if redis_coord_inst is not None else False
+        zip_active = request.app.state.zip_export_limiter.active_lease_count()
+
         body = request.app.state.metrics.render_prometheus(
             postgres_up=pg_ok,
             migrations_up_to_date=mig_ok,
             storage_backend=storage.backend_name,
             storage_up=storage_ok,
+            redis_enabled=resolved_settings.redis_enabled,
+            redis_up=redis_ok,
+            zip_lease_active=max(0, zip_active),
         )
         return PlainTextResponse(
             content=body,

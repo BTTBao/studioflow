@@ -163,7 +163,12 @@ class UpdateStudioBookingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     expected_version: int = Field(alias="expectedVersion", ge=1)
-    session_type: str | None = Field(default=None, alias="sessionType", min_length=2, max_length=120)
+    session_type: str | None = Field(
+        default=None,
+        alias="sessionType",
+        min_length=2,
+        max_length=120,
+    )
     starts_at: datetime | None = Field(default=None, alias="startsAt")
     ends_at: datetime | None = Field(default=None, alias="endsAt")
     studio_timezone: str | None = Field(default=None, alias="studioTimezone")
