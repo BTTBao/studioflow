@@ -8,7 +8,13 @@ from app.core.config import Settings
 from app.db.session import get_db
 from app.modules.catalog.schemas import PaginatedResponse
 from app.modules.rbac.constants import PermissionCode
-from app.modules.rental.models import RentalOrder, RentalOrderItem, RentalOrderStatus
+from app.modules.rental.models import (
+    RentalOrder,
+    RentalOrderItem,
+    RentalOrderQuote,
+    RentalOrderStatus,
+    RentalQuoteAcceptance,
+)
 from app.modules.rental.order_schemas import (
     AddDraftOrderItemRequest,
     ConfirmOrderRequest,
@@ -27,6 +33,17 @@ from app.modules.rental.order_service import (
     remove_draft_order_item,
     update_draft_order,
     update_draft_order_item,
+)
+from app.modules.rental.quote_schemas import (
+    AcceptOrderQuoteRequest,
+    GenerateOrderQuoteRequest,
+    OrderQuoteResponse,
+    QuoteAcceptanceResponse,
+)
+from app.modules.rental.quote_service import (
+    accept_order_quote,
+    generate_order_quote,
+    list_order_quotes,
 )
 from app.modules.tenancy.context import TenantContext
 from app.modules.tenancy.dependencies import require_tenant_permission
@@ -201,3 +218,67 @@ def post_confirm_order(
         expected_version=payload.expected_version,
     )
     return _to_order_response(order, items)
+
+
+def _to_quote_response(
+    quote: RentalOrderQuote,
+    acceptance: RentalQuoteAcceptance | None = None,
+) -> OrderQuoteResponse:
+    dto = OrderQuoteResponse.model_validate(quote)
+    if acceptance is not None:
+        dto.acceptance = QuoteAcceptanceResponse.model_validate(acceptance)
+    return dto
+
+
+@router.get(
+    "/{order_id}/quotes",
+    response_model=list[OrderQuoteResponse],
+    status_code=status.HTTP_200_OK,
+)
+def get_order_quotes(
+    order_id: UUID,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.RENTAL_ORDER_READ)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[OrderQuoteResponse]:
+    entries = list_order_quotes(db, ctx, order_id)
+    return [_to_quote_response(q, acc) for q, acc in entries]
+
+
+@router.post(
+    "/{order_id}/quotes",
+    response_model=OrderQuoteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_generate_order_quote(
+    order_id: UUID,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.RENTAL_ORDER_WRITE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    payload: GenerateOrderQuoteRequest | None = None,
+) -> OrderQuoteResponse:
+    quote = generate_order_quote(db, ctx, order_id, payload or GenerateOrderQuoteRequest())
+    return _to_quote_response(quote, None)
+
+
+@router.post(
+    "/{order_id}/quotes/{quote_id}/accept",
+    response_model=OrderQuoteResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_accept_order_quote(
+    order_id: UUID,
+    quote_id: UUID,
+    payload: AcceptOrderQuoteRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.RENTAL_ORDER_WRITE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> OrderQuoteResponse:
+    quote, acceptance = accept_order_quote(db, ctx, order_id, quote_id, payload)
+    return _to_quote_response(quote, acceptance)
