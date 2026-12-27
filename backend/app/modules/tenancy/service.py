@@ -164,13 +164,13 @@ def _get_tenant_display_name(db: Session, tenant_id: UUID) -> str:
     return DEFAULT_STUDIO_NAME
 
 
-def get_tenant_branding(db: Session, ctx: TenantContext) -> TenantBrandingResponse:
-    """Return branding for the authenticated tenant, falling back to safe defaults."""
-    record = db.get(TenantBranding, ctx.tenant_id)
+def get_tenant_branding_by_id(db: Session, tenant_id: UUID) -> TenantBrandingResponse:
+    """Return branding for a verified tenant ID, falling back to safe defaults."""
+    record = db.get(TenantBranding, tenant_id)
     if record is None:
-        studio_name = _get_tenant_display_name(db, ctx.tenant_id)
+        studio_name = _get_tenant_display_name(db, tenant_id)
         return TenantBrandingResponse(
-            tenant_id=ctx.tenant_id,
+            tenant_id=tenant_id,
             studio_name=studio_name,
             logo_url=None,
             primary_color=DEFAULT_PRIMARY_COLOR,
@@ -198,6 +198,11 @@ def get_tenant_branding(db: Session, ctx: TenantContext) -> TenantBrandingRespon
         updated_by_user_id=record.updated_by_user_id,
         updated_at=record.updated_at,
     )
+
+
+def get_tenant_branding(db: Session, ctx: TenantContext) -> TenantBrandingResponse:
+    """Return branding for the authenticated tenant, falling back to safe defaults."""
+    return get_tenant_branding_by_id(db, ctx.tenant_id)
 
 
 def update_tenant_branding(

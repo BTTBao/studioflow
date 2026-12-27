@@ -1,0 +1,572 @@
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import type {
+  CreatedAccessLinkDTO,
+  CustomerItem,
+  PhotoAlbumDTO,
+  StudioFlowClient,
+} from "../api/client";
+
+interface Props {
+  client: StudioFlowClient;
+  permissions: string[];
+}
+
+export function PhotoDeliveryPage({ client, permissions }: Props) {
+  const [albums, setAlbums] = useState<PhotoAlbumDTO[]>([]);
+  const [customers, setCustomers] = useState<CustomerItem[]>([]);
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string>("");
+  const [albumDetail, setAlbumDetail] = useState<PhotoAlbumDTO | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Create album form
+  const [customerId, setCustomerId] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [allowDownload, setAllowDownload] = useState(true);
+
+  // Upload photo state
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadVisible, setUploadVisible] = useState(true);
+  const [uploadAllowDownload, setUploadAllowDownload] = useState(true);
+
+  // Access link creation state
+  const [linkLabel, setLinkLabel] = useState("Customer Delivery Link");
+  const [linkHours, setLinkHours] = useState("72");
+  const [linkAllowDownload, setLinkAllowDownload] = useState(true);
+  const [latestCreatedLink, setLatestCreatedLink] = useState<CreatedAccessLinkDTO | null>(null);
+
+  const canWrite = permissions.includes("photo.album:write");
+  const canPublish = permissions.includes("photo.album:publish");
+  const canManageAccess = permissions.includes("photo.access:manage");
+
+  const loadListAndCustomers = useCallback(async () => {
+    try {
+      const [albumsRes, custRes] = await Promise.all([
+        client.listPhotoAlbums(100, 0),
+        client.listCustomers(100, 0),
+      ]);
+      setAlbums(albumsRes.items);
+      setCustomers(custRes.items);
+      if (custRes.items.length > 0 && !customerId) {
+        setCustomerId(custRes.items[0].id);
+      }
+      if (albumsRes.items.length > 0 && !selectedAlbumId) {
+        setSelectedAlbumId(albumsRes.items[0].id);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load photo albums.");
+    }
+  }, [client, customerId, selectedAlbumId]);
+
+  const loadAlbumDetail = useCallback(
+    async (albumId: string) => {
+      if (!albumId) {
+        setAlbumDetail(null);
+        return;
+      }
+      try {
+        const detail = await client.getPhotoAlbum(albumId);
+        setAlbumDetail(detail);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load album detail.");
+      }
+    },
+    [client],
+  );
+
+  useEffect(() => {
+    void loadListAndCustomers();
+  }, [loadListAndCustomers]);
+
+  useEffect(() => {
+    if (selectedAlbumId) {
+      void loadAlbumDetail(selectedAlbumId);
+    }
+  }, [selectedAlbumId, loadAlbumDetail]);
+
+  async function handleCreateAlbum(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setLatestCreatedLink(null);
+    if (!customerId) {
+      setError("Please select a customer.");
+      return;
+    }
+    try {
+      const created = await client.createPhotoAlbum({
+        customerId,
+        title: title.trim(),
+        description: description.trim() || null,
+        allowFullResDownload: allowDownload,
+      });
+      setTitle("");
+      setDescription("");
+      setSelectedAlbumId(created.id);
+      setAlbumDetail(created);
+      setNotice(`Created draft photo album "${created.title}".`);
+      await loadListAndCustomers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create photo album.");
+    }
+  }
+
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    setUploadFile(file);
+  }
+
+  async function handleUploadPhoto(e: FormEvent) {
+    e.preventDefault();
+    if (!albumDetail || !uploadFile) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const uploaded = await client.uploadPhotoAsset(albumDetail.id, uploadFile, {
+        isCustomerVisible: uploadVisible,
+        allowDownload: uploadAllowDownload,
+      });
+      setUploadFile(null);
+      setNotice(
+        `Uploaded "${uploaded.displayFilename}" (${uploaded.width}×${uploaded.height}, ` +
+          `${uploaded.isCustomerVisible ? "customer visible" : "private"}).`,
+      );
+      await loadAlbumDetail(albumDetail.id);
+      await loadListAndCustomers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Photo upload failed.");
+    }
+  }
+
+  async function handleDeleteAsset(assetId: string) {
+    if (!albumDetail) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await client.deletePhotoAsset(albumDetail.id, assetId);
+      setNotice("Removed unpublished photo asset.");
+      await loadAlbumDetail(albumDetail.id);
+      await loadListAndCustomers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove photo asset.");
+    }
+  }
+
+  async function handlePublishAlbum() {
+    if (!albumDetail) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await client.publishPhotoAlbum(albumDetail.id);
+      setAlbumDetail(updated);
+      setNotice(
+        `Album "${updated.title}" published. Generate a customer delivery link below to grant access.`,
+      );
+      await loadListAndCustomers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to publish album.");
+    }
+  }
+
+  async function handleArchiveAlbum() {
+    if (!albumDetail) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await client.archivePhotoAlbum(albumDetail.id);
+      setAlbumDetail(updated);
+      setNotice(`Album "${updated.title}" archived; customer access links are now inactive.`);
+      await loadListAndCustomers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to archive album.");
+    }
+  }
+
+  async function handleGenerateLink(e: FormEvent) {
+    e.preventDefault();
+    if (!albumDetail) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await client.createAlbumAccessLink(albumDetail.id, {
+        label: linkLabel.trim() || null,
+        expiresInHours: Number(linkHours) || 72,
+        allowDownload: linkAllowDownload,
+      });
+      setLatestCreatedLink(created);
+      setNotice("Customer delivery link generated (raw token shown once below).");
+      await loadAlbumDetail(albumDetail.id);
+      await loadListAndCustomers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate customer link.");
+    }
+  }
+
+  async function handleRevokeLink(grantId: string) {
+    if (!albumDetail) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await client.revokeAlbumAccessLink(albumDetail.id, grantId);
+      setNotice("Customer access link revoked immediately.");
+      await loadAlbumDetail(albumDetail.id);
+      await loadListAndCustomers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to revoke access link.");
+    }
+  }
+
+  return (
+    <div className="sf-stack" data-testid="photo-delivery-page">
+      <section className="sf-card">
+        <h2>Photo Delivery Albums</h2>
+        <p className="sf-muted">
+          Upload studio photos to private tenant-scoped storage, publish finished albums, and issue
+          revocable expiring links for the branded customer portal.
+        </p>
+        {error && (
+          <div className="sf-alert" role="alert" data-testid="photo-error">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div className="sf-notice" data-testid="photo-notice">
+            {notice}
+          </div>
+        )}
+
+        {canWrite && (
+          <form className="sf-inline-form" onSubmit={(e) => void handleCreateAlbum(e)}>
+            <select
+              aria-label="Album customer"
+              data-testid="album-customer-select"
+              value={customerId}
+              onChange={(e) => setCustomerId(e.target.value)}
+              required
+            >
+              <option value="">-- Select customer --</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.fullName} ({c.phone})
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Album title (e.g. Bridal Shoot 2027)"
+              aria-label="Album title"
+              data-testid="album-title-input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+            />
+            <input
+              type="text"
+              placeholder="Optional description"
+              aria-label="Album description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+            <label className="sf-row" style={{ gap: "0.35rem" }}>
+              <input
+                type="checkbox"
+                checked={allowDownload}
+                onChange={(e) => setAllowDownload(e.target.checked)}
+              />
+              Allow full-res downloads
+            </label>
+            <button type="submit" data-testid="create-album-btn">
+              Create Album
+            </button>
+          </form>
+        )}
+
+        {albums.length === 0 ? (
+          <p className="sf-muted">No photo delivery albums created yet.</p>
+        ) : (
+          <div className="sf-table-wrap">
+            <table className="sf-table">
+              <thead>
+                <tr>
+                  <th>Album</th>
+                  <th>Customer</th>
+                  <th>Status</th>
+                  <th>Photos</th>
+                  <th>Active Links</th>
+                  <th>Select</th>
+                </tr>
+              </thead>
+              <tbody>
+                {albums.map((alb) => (
+                  <tr key={alb.id} data-testid={`album-row-${alb.title}`}>
+                    <td>{alb.title}</td>
+                    <td>{alb.customerName}</td>
+                    <td>
+                      <span className="sf-badge">{alb.status}</span>
+                    </td>
+                    <td>{alb.assetCount}</td>
+                    <td>{alb.activeGrantCount}</td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedAlbumId(alb.id);
+                          setLatestCreatedLink(null);
+                        }}
+                      >
+                        Manage
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {albumDetail && (
+        <section className="sf-card" data-testid="album-detail-panel">
+          <div className="sf-card-header">
+            <div>
+              <h3>{albumDetail.title}</h3>
+              <p className="sf-muted">
+                Customer: {albumDetail.customerName} · Status:{" "}
+                <strong data-testid="album-status-badge">{albumDetail.status}</strong>
+              </p>
+            </div>
+            <div className="sf-row">
+              {canPublish && albumDetail.status === "draft" && (
+                <button
+                  type="button"
+                  data-testid="publish-album-btn"
+                  onClick={() => void handlePublishAlbum()}
+                >
+                  Publish Album
+                </button>
+              )}
+              {canPublish && albumDetail.status === "published" && (
+                <button
+                  type="button"
+                  data-testid="archive-album-btn"
+                  onClick={() => void handleArchiveAlbum()}
+                >
+                  Archive Album
+                </button>
+              )}
+            </div>
+          </div>
+
+          {canWrite && albumDetail.status !== "archived" && (
+            <form
+              className="sf-inline-form"
+              style={{ marginTop: "0.75rem" }}
+              onSubmit={(e) => void handleUploadPhoto(e)}
+            >
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                aria-label="Select photo file"
+                data-testid="photo-file-input"
+                onChange={handleFileChange}
+                required
+              />
+              <label className="sf-row" style={{ gap: "0.35rem" }}>
+                <input
+                  type="checkbox"
+                  data-testid="photo-visible-checkbox"
+                  checked={uploadVisible}
+                  onChange={(e) => setUploadVisible(e.target.checked)}
+                />
+                Customer visible
+              </label>
+              <label className="sf-row" style={{ gap: "0.35rem" }}>
+                <input
+                  type="checkbox"
+                  checked={uploadAllowDownload}
+                  onChange={(e) => setUploadAllowDownload(e.target.checked)}
+                />
+                Allow download
+              </label>
+              <button type="submit" data-testid="upload-photo-btn" disabled={!uploadFile}>
+                Upload Photo
+              </button>
+            </form>
+          )}
+
+          <h4>Photos ({albumDetail.assets.length})</h4>
+          {albumDetail.assets.length === 0 ? (
+            <p className="sf-muted">No photos uploaded yet.</p>
+          ) : (
+            <div className="sf-table-wrap">
+              <table className="sf-table">
+                <thead>
+                  <tr>
+                    <th>Filename</th>
+                    <th>Format</th>
+                    <th>Dimensions</th>
+                    <th>Visibility</th>
+                    <th>Download</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {albumDetail.assets.map((asset) => (
+                    <tr key={asset.id} data-testid={`asset-row-${asset.displayFilename}`}>
+                      <td>{asset.displayFilename}</td>
+                      <td>{asset.detectedMimeType}</td>
+                      <td>
+                        {asset.width}×{asset.height}
+                      </td>
+                      <td>
+                        <span className="sf-badge">
+                          {asset.isCustomerVisible ? "Customer Visible" : "Private / Internal"}
+                        </span>
+                      </td>
+                      <td>{asset.allowDownload ? "Allowed" : "View only"}</td>
+                      <td>
+                        {canWrite &&
+                          (albumDetail.status === "draft" || !asset.isCustomerVisible) && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteAsset(asset.id)}
+                            >
+                              Remove
+                            </button>
+                          )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <h4 style={{ marginTop: "1.25rem" }}>Customer Access Links</h4>
+          {canManageAccess && albumDetail.status === "published" && (
+            <form className="sf-inline-form" onSubmit={(e) => void handleGenerateLink(e)}>
+              <input
+                type="text"
+                placeholder="Link label"
+                aria-label="Access link label"
+                value={linkLabel}
+                onChange={(e) => setLinkLabel(e.target.value)}
+              />
+              <input
+                type="number"
+                min={1}
+                max={2160}
+                aria-label="Expires in hours"
+                value={linkHours}
+                onChange={(e) => setLinkHours(e.target.value)}
+                style={{ width: "110px" }}
+              />
+              <label className="sf-row" style={{ gap: "0.35rem" }}>
+                <input
+                  type="checkbox"
+                  checked={linkAllowDownload}
+                  onChange={(e) => setLinkAllowDownload(e.target.checked)}
+                />
+                Permit downloads
+              </label>
+              <button type="submit" data-testid="generate-link-btn">
+                Generate Customer Link
+              </button>
+            </form>
+          )}
+
+          {latestCreatedLink && (
+            <div className="sf-notice" data-testid="generated-portal-link-box">
+              <strong>Customer Portal URL (shown once — copy &amp; share securely):</strong>{" "}
+              <a
+                href={latestCreatedLink.portalPath}
+                target="_blank"
+                rel="noreferrer noopener"
+                data-testid="generated-portal-link"
+              >
+                {`${window.location.origin}${latestCreatedLink.portalPath}`}
+              </a>
+            </div>
+          )}
+
+          {albumDetail.accessGrants.length === 0 ? (
+            <p className="sf-muted">
+              No customer access links generated yet. Publishing an album does not automatically
+              grant customer access.
+            </p>
+          ) : (
+            <div className="sf-table-wrap">
+              <table className="sf-table">
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th>Status</th>
+                    <th>Downloads</th>
+                    <th>Expires</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {albumDetail.accessGrants.map((grant) => (
+                    <tr key={grant.id} data-testid={`grant-row-${grant.isActive ? "active" : "revoked"}`}>
+                      <td>{grant.label || "Delivery Link"}</td>
+                      <td>
+                        <span className="sf-badge">
+                          {grant.isActive ? "Active" : grant.revokedAt ? "Revoked" : "Expired"}
+                        </span>
+                      </td>
+                      <td>{grant.allowDownload ? "Allowed" : "View only"}</td>
+                      <td>{new Date(grant.expiresAt).toLocaleString()}</td>
+                      <td>
+                        {canManageAccess && grant.isActive && (
+                          <button
+                            type="button"
+                            data-testid="revoke-link-btn"
+                            onClick={() => void handleRevokeLink(grant.id)}
+                          >
+                            Revoke Link
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <h4 style={{ marginTop: "1.25rem" }}>Delivery &amp; Download History</h4>
+          {albumDetail.recentEvents.length === 0 ? (
+            <p className="sf-muted">No delivery events yet.</p>
+          ) : (
+            <div className="sf-table-wrap">
+              <table className="sf-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Event</th>
+                    <th>Actor</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {albumDetail.recentEvents.map((ev) => (
+                    <tr key={ev.id} data-testid={`delivery-event-${ev.eventType}`}>
+                      <td>{new Date(ev.occurredAt).toLocaleString()}</td>
+                      <td>
+                        <code>{ev.eventType}</code>
+                      </td>
+                      <td>{ev.actorType}</td>
+                      <td>{ev.details ?? "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

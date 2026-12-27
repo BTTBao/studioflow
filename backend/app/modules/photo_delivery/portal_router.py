@@ -1,0 +1,200 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, Response, status
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.errors import PortalAccessDeniedError
+from app.db.session import get_db
+from app.modules.photo_delivery.rate_limiter import SlidingWindowRateLimiter
+from app.modules.photo_delivery.schemas import (
+    PortalAlbumViewResponse,
+    PortalSessionExchangeRequest,
+    PortalSessionExchangeResponse,
+)
+from app.modules.photo_delivery.service import (
+    VerifiedPortalSession,
+    decode_portal_jwt,
+    exchange_access_token_for_portal_session,
+    get_portal_album_view,
+    hash_client_ip,
+    stream_portal_asset_bytes,
+)
+from app.modules.photo_delivery.storage import PhotoStorageAdapter
+
+router = APIRouter(prefix="/api/v1/portal", tags=["photo-portal"])
+
+_PORTAL_SECURITY_HEADERS: dict[str, str] = {
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "private, no-store, max-age=0",
+    "Pragma": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _apply_rate_limit(request: Request, bucket: str) -> None:
+    settings: Settings = request.app.state.settings
+    limiter: SlidingWindowRateLimiter = request.app.state.portal_rate_limiter
+    ip_hash = hash_client_ip(_client_ip(request)) or "anon"
+    limiter.check_and_consume(
+        f"{bucket}:{ip_hash}",
+        limit=settings.photo_portal_rate_limit_per_minute,
+    )
+
+
+def _extract_portal_session(request: Request) -> VerifiedPortalSession:
+    settings: Settings = request.app.state.settings
+    raw_jwt = request.cookies.get(settings.photo_portal_cookie_name)
+    if not raw_jwt:
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            raw_jwt = auth_header[7:].strip()
+    if not raw_jwt:
+        raise PortalAccessDeniedError()
+    return decode_portal_jwt(settings, raw_jwt)
+
+
+def _get_storage(request: Request) -> PhotoStorageAdapter:
+    return request.app.state.photo_storage
+
+
+@router.post(
+    "/photo-sessions/exchange",
+    response_model=PortalSessionExchangeResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_exchange_portal_session(
+    payload: PortalSessionExchangeRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PortalSessionExchangeResponse:
+    """Exchange a high-entropy album link token for a short-lived HttpOnly album-scoped session."""
+    _apply_rate_limit(request, "portal_exchange")
+    settings: Settings = request.app.state.settings
+
+    portal_jwt, album_id, ttl, allow_download = exchange_access_token_for_portal_session(
+        db,
+        raw_access_token=payload.access_token,
+        settings=settings,
+        client_ip=_client_ip(request),
+    )
+
+    for header_k, header_v in _PORTAL_SECURITY_HEADERS.items():
+        response.headers[header_k] = header_v
+
+    response.set_cookie(
+        key=settings.photo_portal_cookie_name,
+        value=portal_jwt,
+        max_age=ttl,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        path="/api/v1/portal",
+        domain=settings.auth_cookie_domain,
+    )
+    return PortalSessionExchangeResponse(
+        album_id=album_id,
+        expires_in=ttl,
+        allow_download=allow_download,
+    )
+
+
+@router.get(
+    "/albums/{album_id}",
+    response_model=PortalAlbumViewResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_portal_album(
+    album_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PortalAlbumViewResponse:
+    _apply_rate_limit(request, "portal_view")
+    session = _extract_portal_session(request)
+    for header_k, header_v in _PORTAL_SECURITY_HEADERS.items():
+        response.headers[header_k] = header_v
+    return get_portal_album_view(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        client_ip=_client_ip(request),
+    )
+
+
+@router.get("/albums/{album_id}/assets/{asset_id}/thumbnail")
+def get_portal_asset_thumbnail(
+    album_id: UUID,
+    asset_id: UUID,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    _apply_rate_limit(request, "portal_media")
+    session = _extract_portal_session(request)
+    data, mime, _ = stream_portal_asset_bytes(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        asset_id=asset_id,
+        variant="thumb",
+        storage=_get_storage(request),
+        client_ip=_client_ip(request),
+    )
+    return Response(content=data, media_type=mime, headers=_PORTAL_SECURITY_HEADERS)
+
+
+@router.get("/albums/{album_id}/assets/{asset_id}/preview")
+def get_portal_asset_preview(
+    album_id: UUID,
+    asset_id: UUID,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    _apply_rate_limit(request, "portal_media")
+    session = _extract_portal_session(request)
+    data, mime, _ = stream_portal_asset_bytes(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        asset_id=asset_id,
+        variant="preview",
+        storage=_get_storage(request),
+        client_ip=_client_ip(request),
+    )
+    return Response(content=data, media_type=mime, headers=_PORTAL_SECURITY_HEADERS)
+
+
+@router.get("/albums/{album_id}/assets/{asset_id}/download")
+def get_portal_asset_download(
+    album_id: UUID,
+    asset_id: UUID,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    _apply_rate_limit(request, "portal_download")
+    session = _extract_portal_session(request)
+    data, mime, safe_filename = stream_portal_asset_bytes(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        asset_id=asset_id,
+        variant="download",
+        storage=_get_storage(request),
+        client_ip=_client_ip(request),
+    )
+    headers = {
+        **_PORTAL_SECURITY_HEADERS,
+        "Content-Disposition": f'attachment; filename="{safe_filename}"',
+    }
+    return Response(content=data, media_type=mime, headers=headers)

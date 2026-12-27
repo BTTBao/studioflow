@@ -232,6 +232,30 @@ class SettlementBlockedError(AppError):
     message = "Order cannot be marked settled while financial or operational obligations remain."
 
 
+class InvalidImageUploadError(AppError):
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    code = "INVALID_IMAGE_FILE"
+    message = "Uploaded file is not a supported, valid JPEG/PNG/WebP image within size limits."
+
+
+class ImagePayloadTooLargeError(AppError):
+    status_code = status.HTTP_413_CONTENT_TOO_LARGE
+    code = "IMAGE_TOO_LARGE"
+    message = "Uploaded image exceeds the maximum permitted byte size."
+
+
+class PortalAccessDeniedError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "PORTAL_ACCESS_DENIED"
+    message = "Album access link or session is invalid, expired, revoked, or not permitted."
+
+
+class RateLimitExceededError(AppError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = "RATE_LIMIT_EXCEEDED"
+    message = "Too many requests. Please wait before retrying."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

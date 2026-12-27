@@ -62,6 +62,13 @@ export function FinanceSettlementPage({ client, permissions }: Props) {
   // Reversal reason state
   const [reversalReasonById, setReversalReasonById] = useState<Record<string, string>>({});
 
+  // Explicit liability allocation state
+  const [allocCategory, setAllocCategory] = useState<"reservation_deposit" | "rental_prepayment">(
+    "reservation_deposit",
+  );
+  const [allocAmount, setAllocAmount] = useState("");
+  const [allocReason, setAllocReason] = useState("");
+
   const canRecordReceipt = permissions.includes("finance.receipt:record");
   const canRequestRefund = permissions.includes("finance.refund:request");
   const canApproveRefund = permissions.includes("finance.refund:approve");
@@ -294,6 +301,37 @@ export function FinanceSettlementPage({ client, permissions }: Props) {
     }
   }
 
+  async function handleAllocateLiability(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedOrderId) return;
+    setError(null);
+    setNotice(null);
+    const parsedAmount = Number(allocAmount);
+    if (!Number.isInteger(parsedAmount) || parsedAmount <= 0) {
+      setError("Allocation amount must be a positive integer in VND.");
+      return;
+    }
+    try {
+      const entry = await client.allocateLiabilityToOrder(
+        selectedOrderId,
+        {
+          sourceCategory: allocCategory,
+          amountVnd: parsedAmount,
+          reason: allocReason.trim() || "Explicit allocation to order rental AR",
+        },
+        makeIdempotencyKey("ui-alloc"),
+      );
+      setNotice(
+        `Posted ${entry.operationType} (${formatVnd(entry.totalDebitVnd)}) against rental AR.`,
+      );
+      setAllocAmount("");
+      setAllocReason("");
+      await loadSummary(selectedOrderId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to post liability allocation.");
+    }
+  }
+
   async function handleFinalizeSettlement() {
     if (!selectedOrderId) return;
     setError(null);
@@ -414,7 +452,13 @@ export function FinanceSettlementPage({ client, permissions }: Props) {
                     </strong>
                   </li>
                   <li>Recorded Refunded: {formatVnd(summary.reservationDepositRefundedVnd)}</li>
-                  <li>Remaining Held: {formatVnd(summary.reservationDepositRefundableVnd)}</li>
+                  <li>
+                    Allocated to AR:{" "}
+                    <strong data-testid="sum-res-dep-allocated">
+                      {formatVnd(summary.reservationDepositAllocatedVnd)}
+                    </strong>
+                  </li>
+                  <li>Unapplied / Held: {formatVnd(summary.reservationDepositRefundableVnd)}</li>
                 </ul>
               </div>
 
@@ -429,7 +473,13 @@ export function FinanceSettlementPage({ client, permissions }: Props) {
                     </strong>
                   </li>
                   <li>Recorded Refunded: {formatVnd(summary.rentalPrepaymentRefundedVnd)}</li>
-                  <li>Remaining Applied/Held: {formatVnd(summary.rentalPrepaymentRefundableVnd)}</li>
+                  <li>
+                    Applied to AR:{" "}
+                    <strong data-testid="sum-prep-applied">
+                      {formatVnd(summary.rentalPrepaymentAppliedVnd)}
+                    </strong>
+                  </li>
+                  <li>Unapplied / Held: {formatVnd(summary.rentalPrepaymentRefundableVnd)}</li>
                 </ul>
               </div>
 
@@ -568,6 +618,65 @@ export function FinanceSettlementPage({ client, permissions }: Props) {
                 <div style={{ alignSelf: "end" }}>
                   <button type="submit" data-testid="record-receipt-btn">
                     Record Manual Receipt
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+
+          {canFinalizeSettlement && summary.financialSettlementStatus === "pending_settlement" && (
+            <section className="sf-card" data-testid="liability-allocation-section">
+              <h3>Explicit Deposit Allocation &amp; Prepayment Application</h3>
+              <p className="sf-muted">
+                Reservation deposits and rental prepayments never convert to revenue silently.
+                Explicitly allocate held liabilities against rental AR (security deposits cannot be
+                allocated).
+              </p>
+              <form className="sf-grid" onSubmit={(e) => void handleAllocateLiability(e)}>
+                <label>
+                  Source Liability
+                  <select
+                    aria-label="Allocation source liability"
+                    data-testid="alloc-source-select"
+                    value={allocCategory}
+                    onChange={(e) =>
+                      setAllocCategory(
+                        e.target.value as "reservation_deposit" | "rental_prepayment",
+                      )
+                    }
+                  >
+                    <option value="reservation_deposit">Reservation Deposit</option>
+                    <option value="rental_prepayment">Rental Prepayment</option>
+                  </select>
+                </label>
+                <label>
+                  Amount to Apply (VND)
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    aria-label="Allocation amount VND"
+                    data-testid="alloc-amount-input"
+                    value={allocAmount}
+                    onChange={(e) => setAllocAmount(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Accounting Reason
+                  <input
+                    type="text"
+                    required
+                    aria-label="Allocation reason"
+                    data-testid="alloc-reason-input"
+                    placeholder="e.g. Apply prepayment against recognized rental AR"
+                    value={allocReason}
+                    onChange={(e) => setAllocReason(e.target.value)}
+                  />
+                </label>
+                <div style={{ alignSelf: "end" }}>
+                  <button type="submit" data-testid="post-allocation-btn">
+                    Apply Liability to AR
                   </button>
                 </div>
               </form>

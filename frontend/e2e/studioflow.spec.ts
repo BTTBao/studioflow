@@ -478,7 +478,13 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await page.getByTestId("receipt-evidence-input").fill("VCB-MANUAL-PREP-01");
     await page.getByTestId("receipt-idem-input").fill("e2e-rcpt-prep-01");
     await page.getByTestId("record-receipt-btn").click();
-    await expect(page.getByTestId("sum-outstanding-rental")).toHaveText("0 VND");
+    await expect(page.getByTestId("sum-prep-received")).toHaveText(
+      `${remainingRental.toLocaleString("en-US")} VND`,
+    );
+    // Unapplied funds MUST NOT silently reduce outstanding rental AR before explicit allocation!
+    await expect(page.getByTestId("sum-outstanding-rental")).toHaveText(
+      `${rentalDue.toLocaleString("en-US")} VND`,
+    );
 
     // Record refundable security deposit (kept separate from rental revenue)
     await page.getByTestId("receipt-category-select").selectOption("security_deposit");
@@ -521,11 +527,29 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await page.getByTestId("record-refund-btn").click();
     await expect(page.getByTestId("refund-row-recorded_as_refunded")).toBeVisible();
     await expect(page.getByTestId("sum-sec-dep-refundable")).toHaveText("0 VND");
+
+    // Owner explicitly allocates reservation deposit & applies rental prepayment against AR
+    await page.getByTestId("alloc-source-select").selectOption("reservation_deposit");
+    await page.getByTestId("alloc-amount-input").fill(String(resDepDue));
+    await page.getByTestId("alloc-reason-input").fill("Apply reservation deposit to rental AR");
+    await page.getByTestId("post-allocation-btn").click();
+    await expect(page.getByTestId("sum-res-dep-allocated")).toHaveText(
+      `${resDepDue.toLocaleString("en-US")} VND`,
+    );
+
+    await page.getByTestId("alloc-source-select").selectOption("rental_prepayment");
+    await page.getByTestId("alloc-amount-input").fill(String(remainingRental));
+    await page.getByTestId("alloc-reason-input").fill("Apply rental prepayment to rental AR");
+    await page.getByTestId("post-allocation-btn").click();
+    await expect(page.getByTestId("sum-outstanding-rental")).toHaveText("0 VND");
     await expect(page.getByTestId("settlement-ready-msg")).toBeVisible();
 
     await page.getByTestId("finalize-settlement-btn").click();
     await expect(page.getByTestId("finance-settlement-status")).toContainText("settled");
-    await expect(page.getByTestId("finance-movement-row").first()).toContainText(
+    await expect(page.getByTestId("finance-movements-section")).toContainText(
+      "apply_rental_prepayment",
+    );
+    await expect(page.getByTestId("finance-movements-section")).toContainText(
       "manually_recorded_unverified",
     );
 
@@ -546,5 +570,175 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
       { headers: { Authorization: `Bearer ${betaToken}` } },
     );
     expect(crossTenantSummaryRes.status()).toBe(404);
+  });
+
+  test("14. Photo Delivery Lite & Branded Customer Portal: upload, RBAC publish guard, customer view/download, private photo block, cross-tenant block, and link revocation", async ({
+    page,
+    browser,
+  }) => {
+    // Minimal valid 1x1 synthetic PNG bytes (no real customer photos)
+    const SYNTHETIC_PNG = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+
+    // 1. Owner creates a draft album and uploads 1 customer-visible photo + 1 private photo
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Photo Delivery" }).click();
+    await expect(page.getByTestId("photo-delivery-page")).toBeVisible();
+
+    await page.getByTestId("album-title-input").fill("Bridal Delivery E2E 2027");
+    await page.getByTestId("create-album-btn").click();
+    await expect(page.getByTestId("album-detail-panel")).toContainText("Bridal Delivery E2E 2027");
+    await expect(page.getByTestId("album-status-badge")).toHaveText("draft");
+
+    // Upload public customer-visible photo
+    await page.getByTestId("photo-file-input").setInputFiles({
+      name: "bridal_public.png",
+      mimeType: "image/png",
+      buffer: SYNTHETIC_PNG,
+    });
+    await page.getByTestId("upload-photo-btn").click();
+    await expect(page.getByTestId("asset-row-bridal_public.png")).toBeVisible();
+
+    // Upload private / internal photo (unchecked customer visible)
+    await page.getByTestId("photo-visible-checkbox").uncheck();
+    await page.getByTestId("photo-file-input").setInputFiles({
+      name: "internal_private.png",
+      mimeType: "image/png",
+      buffer: SYNTHETIC_PNG,
+    });
+    await page.getByTestId("upload-photo-btn").click();
+    await expect(page.getByTestId("asset-row-internal_private.png")).toBeVisible();
+
+    // Fetch album & private asset IDs via Owner API for security assertions
+    const alphaLoginRes = await page.request.post(`${API_BASE}/api/v1/auth/login`, {
+      data: { email: "owner-a@e2e.studioflow.vn", password: E2E_PASSWORD },
+    });
+    const alphaToken = (await alphaLoginRes.json()).accessToken as string;
+    const albumsListRes = await page.request.get(`${API_BASE}/api/v1/photo-albums`, {
+      headers: { Authorization: `Bearer ${alphaToken}` },
+    });
+    const alphaAlbumId = (await albumsListRes.json()).items[0].id as string;
+    const albumDetailRes = await page.request.get(
+      `${API_BASE}/api/v1/photo-albums/${alphaAlbumId}`,
+      { headers: { Authorization: `Bearer ${alphaToken}` } },
+    );
+    const albumDetailJson = (await albumDetailRes.json()) as {
+      assets: Array<{ id: string; displayFilename: string }>;
+    };
+    const privateAssetId = albumDetailJson.assets.find(
+      (a) => a.displayFilename === "internal_private.png",
+    )?.id;
+    expect(privateAssetId).toBeTruthy();
+
+    // 2. Staff without publish permission CANNOT publish (UI hidden + backend 403)
+    await signOutViaUi(page);
+    await signInViaUi(page, "staff-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Photo Delivery" }).click();
+    await expect(page.getByTestId("album-detail-panel")).toBeVisible();
+    await expect(page.getByTestId("publish-album-btn")).toHaveCount(0);
+    await expect(page.getByTestId("generate-link-btn")).toHaveCount(0);
+
+    const staffLoginRes = await page.request.post(`${API_BASE}/api/v1/auth/login`, {
+      data: { email: "staff-a@e2e.studioflow.vn", password: E2E_PASSWORD },
+    });
+    const staffToken = (await staffLoginRes.json()).accessToken as string;
+    const staffPublishRes = await page.request.post(
+      `${API_BASE}/api/v1/photo-albums/${alphaAlbumId}/publish`,
+      { headers: { Authorization: `Bearer ${staffToken}` } },
+    );
+    expect(staffPublishRes.status()).toBe(403);
+
+    // 3. Owner publishes album and explicitly generates customer delivery link
+    await signOutViaUi(page);
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Photo Delivery" }).click();
+    await page.getByTestId("publish-album-btn").click();
+    await expect(page.getByTestId("album-status-badge")).toHaveText("published");
+
+    await page.getByTestId("generate-link-btn").click();
+    const portalLinkEl = page.getByTestId("generated-portal-link");
+    await expect(portalLinkEl).toBeVisible();
+    const fullPortalUrl = (await portalLinkEl.textContent())?.trim() ?? "";
+    expect(fullPortalUrl).toContain(`/portal/albums/${alphaAlbumId}#grant=`);
+
+    // Create a Studio Beta published album to verify cross-tenant portal isolation
+    const betaLoginRes = await page.request.post(`${API_BASE}/api/v1/auth/login`, {
+      data: { email: "owner-b@e2e.studioflow.vn", password: E2E_PASSWORD },
+    });
+    const betaToken = (await betaLoginRes.json()).accessToken as string;
+    const betaCustRes = await page.request.get(`${API_BASE}/api/v1/customers`, {
+      headers: { Authorization: `Bearer ${betaToken}` },
+    });
+    const betaCustId = (await betaCustRes.json()).items[0].id as string;
+    const betaAlbRes = await page.request.post(`${API_BASE}/api/v1/photo-albums`, {
+      headers: { Authorization: `Bearer ${betaToken}` },
+      data: { customerId: betaCustId, title: "Beta Exclusive Shoot" },
+    });
+    const betaAlbumId = (await betaAlbRes.json()).id as string;
+
+    // 4. Customer opens valid delivery link in an anonymous browser context (NO staff account!)
+    const customerCtx = await browser.newContext();
+    const customerPage = await customerCtx.newPage();
+    try {
+      await customerPage.goto(fullPortalUrl);
+      await expect(customerPage.getByTestId("portal-album-view")).toBeVisible();
+
+      // Raw grant token hash MUST be stripped from the address bar immediately
+      expect(customerPage.url()).not.toContain("#grant=");
+
+      // Branded studio header renders Studio Alpha's configured tenant branding
+      await expect(customerPage.getByTestId("portal-brand-name")).toHaveText(
+        "Alpha Couture Atelier",
+      );
+      await expect(customerPage.getByTestId("portal-album-title")).toHaveText(
+        "Bridal Delivery E2E 2027",
+      );
+
+      // Customer sees ONLY customer-visible photo (NOT private photo)
+      await expect(customerPage.getByTestId("portal-photo-bridal_public.png")).toBeVisible();
+      await expect(customerPage.getByTestId("portal-photo-internal_private.png")).toHaveCount(0);
+
+      // Direct request for private/unpublished photo MUST be denied (404)
+      const privatePhotoStatus = await customerPage.evaluate(
+        async ({ apiBase, albumId, assetId }) => {
+          const r = await fetch(
+            `${apiBase}/api/v1/portal/albums/${albumId}/assets/${assetId}/preview`,
+            { credentials: "include" },
+          );
+          return r.status;
+        },
+        { apiBase: API_BASE, albumId: alphaAlbumId, assetId: privateAssetId! },
+      );
+      expect(privatePhotoStatus).toBe(404);
+
+      // Full-size preview lightbox & permitted full-res download
+      await customerPage.getByTestId("portal-preview-btn-bridal_public.png").click();
+      await expect(customerPage.getByTestId("portal-lightbox")).toBeVisible();
+      await customerPage.getByTestId("portal-lightbox-close").click();
+
+      await customerPage.getByTestId("portal-download-btn-bridal_public.png").click();
+      await expect(customerPage.getByTestId("portal-download-status")).toContainText(
+        "Downloaded bridal_public.png",
+      );
+
+      // Cross-tenant album ID tampering with valid Alpha portal session MUST be denied!
+      await customerPage.goto(
+        `${new URL(fullPortalUrl).origin}/portal/albums/${betaAlbumId}`,
+      );
+      await expect(customerPage.getByTestId("portal-error-state")).toBeVisible();
+
+      // 5. Owner revokes the customer link -> subsequent portal access & original link fail!
+      await page.getByTestId("revoke-link-btn").click();
+      await expect(page.getByTestId("grant-row-revoked")).toBeVisible();
+      await expect(page.getByTestId("delivery-event-asset_downloaded")).toBeVisible();
+      await expect(page.getByTestId("delivery-event-access_revoked")).toBeVisible();
+
+      await customerPage.goto(fullPortalUrl);
+      await expect(customerPage.getByTestId("portal-error-state")).toBeVisible();
+    } finally {
+      await customerCtx.close();
+    }
   });
 });

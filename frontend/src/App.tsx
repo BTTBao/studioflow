@@ -4,8 +4,10 @@ import { AvailabilityCalendarPage } from "./pages/AvailabilityCalendarPage";
 import { BrandingSettingsPage } from "./pages/BrandingSettingsPage";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
 import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
+import { CustomerPortalPage } from "./pages/CustomerPortalPage";
 import { DraftOrdersPage } from "./pages/DraftOrdersPage";
 import { FinanceSettlementPage } from "./pages/FinanceSettlementPage";
+import { PhotoDeliveryPage } from "./pages/PhotoDeliveryPage";
 import { RentalPolicyPage } from "./pages/RentalPolicyPage";
 import { SessionsPage } from "./pages/SessionsPage";
 import { StaffManagementPage } from "./pages/StaffManagementPage";
@@ -17,6 +19,7 @@ type ActiveTab =
   | "custody"
   | "calendar"
   | "finance"
+  | "photos"
   | "staff"
   | "policy"
   | "branding"
@@ -146,6 +149,7 @@ function StudioFlowShell() {
   const canReadStaff = tenantCtx?.permissions.includes("tenant.member:read") ?? false;
   const canManagePolicy = tenantCtx?.permissions.includes("rental.policy:manage") ?? false;
   const canReadFinance = tenantCtx?.permissions.includes("finance.ledger:read") ?? false;
+  const canReadPhotos = tenantCtx?.permissions.includes("photo.album:read") ?? false;
 
   return (
     <div className="sf-shell">
@@ -202,6 +206,15 @@ function StudioFlowShell() {
                 onClick={() => setActiveTab("finance")}
               >
                 Finance &amp; Settlement
+              </button>
+            )}
+            {canReadPhotos && (
+              <button
+                type="button"
+                className={activeTab === "photos" ? "active" : ""}
+                onClick={() => setActiveTab("photos")}
+              >
+                Photo Delivery
               </button>
             )}
             {canReadStaff && (
@@ -298,6 +311,8 @@ function StudioFlowShell() {
           <AvailabilityCalendarPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "finance" ? (
           <FinanceSettlementPage client={client} permissions={tenantCtx.permissions} />
+        ) : activeTab === "photos" ? (
+          <PhotoDeliveryPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "staff" ? (
           <StaffManagementPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "policy" ? (
@@ -315,10 +330,14 @@ function StudioFlowShell() {
   );
 }
 
+const PORTAL_ALBUM_PATH_RE = /^\/portal\/albums\/([0-9a-fA-F-]+)\/?$/;
+
 export function App() {
+  const portalMatch = PORTAL_ALBUM_PATH_RE.exec(window.location.pathname);
+
   return (
     <TenantBrandingProvider>
-      <StudioFlowShell />
+      {portalMatch ? <CustomerPortalPage albumId={portalMatch[1]} /> : <StudioFlowShell />}
     </TenantBrandingProvider>
   );
 }
