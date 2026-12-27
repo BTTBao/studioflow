@@ -82,7 +82,9 @@ def _seed_deterministic_data(settings: Settings) -> None:
         with engine.begin() as conn:
             conn.execute(
                 text(
-                    "TRUNCATE TABLE tenant_membership_audit_logs, tenant_membership_invites, "
+                    "TRUNCATE TABLE financial_idempotency_records, financial_reversals, "
+                    "financial_journal_lines, financial_journal_entries, financial_accounts, "
+                    "tenant_membership_audit_logs, tenant_membership_invites, "
                     "tenant_brandings, tenant_memberships, refresh_sessions, "
                     "users, rental_incident_affected_reservations, rental_incidents, "
                     "asset_operational_blocks, asset_custody_events, asset_reservations, "

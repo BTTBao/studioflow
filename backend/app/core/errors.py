@@ -179,6 +179,59 @@ class IdempotencyConflictError(AppError):
     message = "Idempotency key was already used with a different request payload."
 
 
+class IdempotencyInProgressError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "IDEMPOTENCY_IN_PROGRESS"
+    message = "An identical idempotent request is currently being processed. Retry shortly."
+
+
+class LedgerUnbalancedError(AppError):
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    code = "LEDGER_UNBALANCED"
+    message = "Journal entry debits and credits must balance exactly in integer VND."
+
+
+class LedgerImmutabilityError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "LEDGER_IMMUTABLE"
+    message = "Posted financial ledger entries are append-only and cannot be modified or deleted."
+
+
+class LedgerReversalError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "LEDGER_REVERSAL_REJECTED"
+    message = "This financial journal entry cannot be reversed."
+
+
+class FinanceSandboxBlockedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "FINANCE_WORKFLOW_DISABLED"
+    message = (
+        "Manual financial settlement workflows are disabled in this environment. "
+        "Enable FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED only in isolated development/test."
+    )
+
+
+class FinancialObligationExceededError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "FINANCIAL_OBLIGATION_EXCEEDED"
+    message = "Requested financial amount exceeds the permitted obligation or refundable limit."
+
+
+class SelfApprovalNotAllowedError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "SELF_APPROVAL_NOT_ALLOWED"
+    message = (
+        "Refund approval requires a distinct authorized approver different from the requester."
+    )
+
+
+class SettlementBlockedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "SETTLEMENT_BLOCKED"
+    message = "Order cannot be marked settled while financial or operational obligations remain."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

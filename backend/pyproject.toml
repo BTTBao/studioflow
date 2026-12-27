@@ -130,3 +130,17 @@ source_modules = [
 forbidden_modules = [
     "app.modules.rental",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Lower modules do not depend on Finance"
+type = "forbidden"
+source_modules = [
+    "app.modules.identity",
+    "app.modules.rbac",
+    "app.modules.tenancy",
+    "app.modules.catalog",
+    "app.modules.rental",
+]
+forbidden_modules = [
+    "app.modules.finance",
+]

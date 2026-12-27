@@ -30,6 +30,15 @@ class PermissionCode(StrEnum):
     RENTAL_INCIDENT_WRITE = "rental.incident:write"
     RENTAL_INCIDENT_RESOLVE = "rental.incident:resolve"
     RENTAL_POLICY_MANAGE = "rental.policy:manage"
+    FINANCE_LEDGER_READ = "finance.ledger:read"
+    FINANCE_RECEIPT_RECORD = "finance.receipt:record"
+    FINANCE_REFUND_REQUEST = "finance.refund:request"
+    FINANCE_REFUND_APPROVE = "finance.refund:approve"
+    FINANCE_REFUND_RECORD = "finance.refund:record"
+    FINANCE_CHARGE_PROPOSE = "finance.charge:propose"
+    FINANCE_CHARGE_DECIDE = "finance.charge:decide"
+    FINANCE_REVERSAL_POST = "finance.reversal:post"
+    FINANCE_SETTLEMENT_FINALIZE = "finance.settlement:finalize"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -73,6 +82,33 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.RENTAL_POLICY_MANAGE: (
         "Create, edit, and publish tenant-specific rental policy versions."
     ),
+    PermissionCode.FINANCE_LEDGER_READ: (
+        "View tenant-scoped financial ledger accounts, entries, and order summaries."
+    ),
+    PermissionCode.FINANCE_RECEIPT_RECORD: (
+        "Record manual cash or bank-transfer receipts in controlled non-production workflows."
+    ),
+    PermissionCode.FINANCE_REFUND_REQUEST: (
+        "Submit refund requests linked to refundable deposit or prepayment obligations."
+    ),
+    PermissionCode.FINANCE_REFUND_APPROVE: (
+        "Approve or reject submitted refund requests."
+    ),
+    PermissionCode.FINANCE_REFUND_RECORD: (
+        "Record disbursement evidence for an approved refund request."
+    ),
+    PermissionCode.FINANCE_CHARGE_PROPOSE: (
+        "Propose manual damage or late-return charges linked to operational incidents."
+    ),
+    PermissionCode.FINANCE_CHARGE_DECIDE: (
+        "Approve or reject proposed damage or late-return charges."
+    ),
+    PermissionCode.FINANCE_REVERSAL_POST: (
+        "Post append-only balancing reversal entries for erroneous ledger postings."
+    ),
+    PermissionCode.FINANCE_SETTLEMENT_FINALIZE: (
+        "Finalize order financial settlement status from pending_settlement to settled."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -99,6 +135,15 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_INCIDENT_WRITE,
             PermissionCode.RENTAL_INCIDENT_RESOLVE,
             PermissionCode.RENTAL_POLICY_MANAGE,
+            PermissionCode.FINANCE_LEDGER_READ,
+            PermissionCode.FINANCE_RECEIPT_RECORD,
+            PermissionCode.FINANCE_REFUND_REQUEST,
+            PermissionCode.FINANCE_REFUND_APPROVE,
+            PermissionCode.FINANCE_REFUND_RECORD,
+            PermissionCode.FINANCE_CHARGE_PROPOSE,
+            PermissionCode.FINANCE_CHARGE_DECIDE,
+            PermissionCode.FINANCE_REVERSAL_POST,
+            PermissionCode.FINANCE_SETTLEMENT_FINALIZE,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -121,6 +166,14 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_INCIDENT_READ,
             PermissionCode.RENTAL_INCIDENT_WRITE,
             PermissionCode.RENTAL_INCIDENT_RESOLVE,
+            PermissionCode.FINANCE_LEDGER_READ,
+            PermissionCode.FINANCE_RECEIPT_RECORD,
+            PermissionCode.FINANCE_REFUND_REQUEST,
+            PermissionCode.FINANCE_REFUND_APPROVE,
+            PermissionCode.FINANCE_REFUND_RECORD,
+            PermissionCode.FINANCE_CHARGE_PROPOSE,
+            PermissionCode.FINANCE_CHARGE_DECIDE,
+            PermissionCode.FINANCE_SETTLEMENT_FINALIZE,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -137,6 +190,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_CUSTODY_MANAGE,
             PermissionCode.RENTAL_INCIDENT_READ,
             PermissionCode.RENTAL_INCIDENT_WRITE,
+            PermissionCode.FINANCE_REFUND_REQUEST,
+            PermissionCode.FINANCE_CHARGE_PROPOSE,
         }
     ),
     RoleCode.CASHIER: frozenset(
@@ -148,6 +203,10 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.RENTAL_ORDER_READ,
             PermissionCode.RENTAL_RESERVATION_READ,
             PermissionCode.RENTAL_INCIDENT_READ,
+            PermissionCode.FINANCE_LEDGER_READ,
+            PermissionCode.FINANCE_RECEIPT_RECORD,
+            PermissionCode.FINANCE_REFUND_REQUEST,
+            PermissionCode.FINANCE_REFUND_RECORD,
         }
     ),
 }
