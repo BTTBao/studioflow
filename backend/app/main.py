@@ -6,11 +6,23 @@ from fastapi import FastAPI
 from app.core.config import Settings
 from app.core.errors import register_exception_handlers
 from app.db.session import create_db_engine, create_session_factory
+from app.modules.identity.router import router as identity_router
+from app.modules.rbac.router import router as rbac_router
 from app.modules.rental.router import router as rental_router
+from app.modules.rental.spike_router import spike_router
+from app.modules.tenancy.router import router as tenancy_router
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Application factory for the StudioFlow Phase 0 backend spike."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    include_phase0_spike_router: bool = False,
+) -> FastAPI:
+    """Application factory for the StudioFlow backend.
+
+    The Phase 0 unauthenticated spike router is disabled by default and MUST only
+    be enabled inside isolated concurrency tests.
+    """
     resolved_settings = settings or Settings()
     engine = create_db_engine(resolved_settings)
     session_factory = create_session_factory(engine)
@@ -24,7 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=resolved_settings.app_name,
-        version="0.1.0-phase0",
+        version="0.2.0-phase1",
         debug=False,
         lifespan=lifespan,
     )
@@ -33,7 +45,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = session_factory
 
     register_exception_handlers(app)
+    app.include_router(identity_router)
+    app.include_router(rbac_router)
+    app.include_router(tenancy_router)
     app.include_router(rental_router)
+    if include_phase0_spike_router:
+        app.include_router(spike_router)
 
     @app.get("/health", tags=["health"])
     def healthcheck() -> dict[str, str]:

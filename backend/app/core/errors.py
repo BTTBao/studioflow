@@ -20,16 +20,58 @@ class AppError(Exception):
         super().__init__(self.message)
 
 
+class AuthenticationError(AppError):
+    status_code = status.HTTP_401_UNAUTHORIZED
+    code = "AUTHENTICATION_FAILED"
+    message = "Authentication credentials are missing or invalid."
+
+
+class InvalidCredentialsError(AppError):
+    status_code = status.HTTP_401_UNAUTHORIZED
+    code = "INVALID_CREDENTIALS"
+    message = "Invalid email or password."
+
+
+class TokenRevokedError(AppError):
+    status_code = status.HTTP_401_UNAUTHORIZED
+    code = "TOKEN_REVOKED"
+    message = "Token has been revoked."
+
+
+class AccountDisabledError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "ACCOUNT_DISABLED"
+    message = "User account is disabled."
+
+
+class AuthorizationError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "FORBIDDEN"
+    message = "You do not have permission to perform this action."
+
+
 class AssetNotFoundError(AppError):
     status_code = status.HTTP_404_NOT_FOUND
     code = "ASSET_NOT_FOUND"
     message = "Rental asset was not found for the specified tenant."
 
 
+class ReservationNotFoundError(AppError):
+    status_code = status.HTTP_404_NOT_FOUND
+    code = "RESERVATION_NOT_FOUND"
+    message = "Rental reservation was not found for the specified tenant."
+
+
 class ReservationConflictError(AppError):
     status_code = status.HTTP_409_CONFLICT
     code = "RESERVATION_CONFLICT"
     message = "The requested time slot overlaps an existing active reservation."
+
+
+class AssetCodeConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ASSET_CODE_CONFLICT"
+    message = "A rental asset with this code already exists for this tenant."
 
 
 class InvalidReservationRangeError(AppError):
@@ -70,8 +112,12 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
+        headers: dict[str, str] | None = None
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            headers = {"WWW-Authenticate": "Bearer"}
         return JSONResponse(
             status_code=exc.status_code,
+            headers=headers,
             content={
                 "error": {
                     "code": exc.code,

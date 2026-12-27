@@ -1,0 +1,79 @@
+from enum import StrEnum
+
+
+class RoleCode(StrEnum):
+    OWNER = "owner"
+    MANAGER = "manager"
+    STAFF = "staff"
+    CASHIER = "cashier"
+
+
+class PermissionCode(StrEnum):
+    TENANT_MEMBER_READ = "tenant.member:read"
+    TENANT_MEMBER_MANAGE = "tenant.member:manage"
+    RBAC_ROLE_READ = "rbac.role:read"
+    RENTAL_ASSET_READ = "rental.asset:read"
+    RENTAL_ASSET_WRITE = "rental.asset:write"
+    RENTAL_RESERVATION_READ = "rental.reservation:read"
+    RENTAL_RESERVATION_WRITE = "rental.reservation:write"
+    RENTAL_RESERVATION_RELEASE = "rental.reservation:release"
+
+
+ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
+    RoleCode.OWNER: ("Owner", "Full studio administrative and operational access."),
+    RoleCode.MANAGER: ("Manager", "Operational management of assets, reservations, and staff."),
+    RoleCode.STAFF: ("Staff", "Front-desk reservation creation and catalog viewing."),
+    RoleCode.CASHIER: ("Cashier", "Counter read-only visibility into rental catalog and bookings."),
+}
+
+PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
+    PermissionCode.TENANT_MEMBER_READ: "View tenant memberships and assigned roles.",
+    PermissionCode.TENANT_MEMBER_MANAGE: "Create, update, or disable tenant memberships.",
+    PermissionCode.RBAC_ROLE_READ: "View roles and capability permission mappings.",
+    PermissionCode.RENTAL_ASSET_READ: "View tenant-scoped rental assets.",
+    PermissionCode.RENTAL_ASSET_WRITE: "Create or update tenant-scoped rental assets.",
+    PermissionCode.RENTAL_RESERVATION_READ: "View tenant-scoped asset reservations.",
+    PermissionCode.RENTAL_RESERVATION_WRITE: "Create tenant-scoped asset reservations.",
+    PermissionCode.RENTAL_RESERVATION_RELEASE: "Release active tenant-scoped reservations.",
+}
+
+ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
+    RoleCode.OWNER: frozenset(
+        {
+            PermissionCode.TENANT_MEMBER_READ,
+            PermissionCode.TENANT_MEMBER_MANAGE,
+            PermissionCode.RBAC_ROLE_READ,
+            PermissionCode.RENTAL_ASSET_READ,
+            PermissionCode.RENTAL_ASSET_WRITE,
+            PermissionCode.RENTAL_RESERVATION_READ,
+            PermissionCode.RENTAL_RESERVATION_WRITE,
+            PermissionCode.RENTAL_RESERVATION_RELEASE,
+        }
+    ),
+    RoleCode.MANAGER: frozenset(
+        {
+            PermissionCode.TENANT_MEMBER_READ,
+            PermissionCode.RBAC_ROLE_READ,
+            PermissionCode.RENTAL_ASSET_READ,
+            PermissionCode.RENTAL_ASSET_WRITE,
+            PermissionCode.RENTAL_RESERVATION_READ,
+            PermissionCode.RENTAL_RESERVATION_WRITE,
+            PermissionCode.RENTAL_RESERVATION_RELEASE,
+        }
+    ),
+    RoleCode.STAFF: frozenset(
+        {
+            PermissionCode.RBAC_ROLE_READ,
+            PermissionCode.RENTAL_ASSET_READ,
+            PermissionCode.RENTAL_RESERVATION_READ,
+            PermissionCode.RENTAL_RESERVATION_WRITE,
+        }
+    ),
+    RoleCode.CASHIER: frozenset(
+        {
+            PermissionCode.RBAC_ROLE_READ,
+            PermissionCode.RENTAL_ASSET_READ,
+            PermissionCode.RENTAL_RESERVATION_READ,
+        }
+    ),
+}

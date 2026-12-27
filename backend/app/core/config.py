@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,7 +14,10 @@ def normalize_postgres_url(url: str) -> str:
 
 
 class Settings(BaseSettings):
-    """Runtime settings for the StudioFlow Phase 0 spike."""
+    """Runtime settings for StudioFlow backend.
+
+    All security secrets must be supplied via environment variables or a secret manager.
+    """
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -22,7 +25,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "StudioFlow Phase 0 — Rental Concurrency Spike"
+    app_name: str = "StudioFlow API"
     database_url: str = Field(
         default="postgresql+psycopg://studioflow:studioflow_dev@localhost:5432/studioflow_spike",
         alias="DATABASE_URL",
@@ -32,6 +35,33 @@ class Settings(BaseSettings):
     db_pool_timeout: int = Field(default=30, ge=1, alias="DB_POOL_TIMEOUT")
     db_echo: bool = Field(default=False, alias="DB_ECHO")
 
+    # Authentication & JWT settings (secrets must come from env / secret manager)
+    jwt_secret_key: SecretStr | None = Field(default=None, alias="JWT_SECRET_KEY")
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_issuer: str = Field(default="studioflow.api", alias="JWT_ISSUER")
+    jwt_audience: str = Field(default="studioflow.clients", alias="JWT_AUDIENCE")
+    access_token_ttl_seconds: int = Field(
+        default=900,
+        ge=30,
+        le=3600,
+        alias="ACCESS_TOKEN_TTL_SECONDS",
+    )
+    refresh_token_ttl_seconds: int = Field(
+        default=1209600,
+        ge=60,
+        le=2592000,
+        alias="REFRESH_TOKEN_TTL_SECONDS",
+    )
+
     @property
     def sqlalchemy_database_url(self) -> str:
         return normalize_postgres_url(self.database_url)
+
+    def require_jwt_secret(self) -> str:
+        """Return configured JWT signing secret or fail closed if unset/weak."""
+        if self.jwt_secret_key is None:
+            raise RuntimeError("JWT_SECRET_KEY environment variable is not configured.")
+        secret = self.jwt_secret_key.get_secret_value()
+        if len(secret.encode("utf-8")) < 32:
+            raise RuntimeError("JWT_SECRET_KEY must be at least 32 bytes long.")
+        return secret

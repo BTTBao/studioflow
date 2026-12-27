@@ -62,13 +62,13 @@ def _count_reservations(
 
 
 def test_01_normal_booking(
-    http_client: httpx.Client,
+    spike_http_client: httpx.Client,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-01: Valid request creates exactly one active reservation (HTTP 201)."""
     tenant_id, asset_id = _seed_tenant_and_asset(db_session_factory)
 
-    response = http_client.post(
+    response = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -97,7 +97,7 @@ def test_01_normal_booking(
 
 
 def test_02_concurrent_booking_20_requests(
-    live_server_url: str,
+    spike_server_url: str,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-02: 20 concurrent bookings yield exactly 1 HTTP 201 and 19 HTTP 409."""
@@ -113,7 +113,7 @@ def test_02_concurrent_booking_20_requests(
     }
 
     def send_booking(_index: int) -> tuple[int, str]:
-        with httpx.Client(base_url=live_server_url, timeout=30.0) as client:
+        with httpx.Client(base_url=spike_server_url, timeout=30.0) as client:
             barrier.wait(timeout=15.0)
             resp = client.post("/api/v1/spike/reservations", json=payload)
             return resp.status_code, resp.text
@@ -145,13 +145,13 @@ def test_02_concurrent_booking_20_requests(
 
 
 def test_03_adjacent_time_ranges(
-    http_client: httpx.Client,
+    spike_http_client: httpx.Client,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-03: Reservation B starting exactly when Reservation A ends both succeed."""
     tenant_id, asset_id = _seed_tenant_and_asset(db_session_factory)
 
-    resp_a = http_client.post(
+    resp_a = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -160,7 +160,7 @@ def test_03_adjacent_time_ranges(
             "endsAt": "2027-01-07T09:00:00+07:00",
         },
     )
-    resp_b = http_client.post(
+    resp_b = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -184,7 +184,7 @@ def test_03_adjacent_time_ranges(
 
 
 def test_04_different_assets_same_slot(
-    http_client: httpx.Client,
+    spike_http_client: httpx.Client,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-04: Two different assets under the same tenant can be booked for the same slot."""
@@ -198,7 +198,7 @@ def test_04_different_assets_same_slot(
         db.commit()
         tenant_id, asset_a_id, asset_b_id = tenant.id, asset_a.id, asset_b.id
 
-    resp_a = http_client.post(
+    resp_a = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -207,7 +207,7 @@ def test_04_different_assets_same_slot(
             "endsAt": "2027-02-03T10:00:00+07:00",
         },
     )
-    resp_b = http_client.post(
+    resp_b = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -223,7 +223,7 @@ def test_04_different_assets_same_slot(
 
 
 def test_05_different_tenants_same_slot(
-    http_client: httpx.Client,
+    spike_http_client: httpx.Client,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-05: Assets belonging to different tenants do not conflict on the same slot."""
@@ -238,7 +238,7 @@ def test_05_different_tenants_same_slot(
         asset_code="GOWN-001",
     )
 
-    resp_a = http_client.post(
+    resp_a = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_a),
@@ -247,7 +247,7 @@ def test_05_different_tenants_same_slot(
             "endsAt": "2027-03-12T09:00:00+07:00",
         },
     )
-    resp_b = http_client.post(
+    resp_b = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_b),
@@ -263,7 +263,7 @@ def test_05_different_tenants_same_slot(
 
 
 def test_06_released_reservation_allows_rebooking(
-    http_client: httpx.Client,
+    spike_http_client: httpx.Client,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-06: Releasing a reservation frees the time slot for a new active booking."""
@@ -275,7 +275,7 @@ def test_06_released_reservation_allows_rebooking(
         "endsAt": "2027-04-03T09:00:00+07:00",
     }
 
-    first = http_client.post("/api/v1/spike/reservations", json=payload)
+    first = spike_http_client.post("/api/v1/spike/reservations", json=payload)
     assert first.status_code == 201
     first_id = UUID(first.json()["id"])
 
@@ -285,7 +285,7 @@ def test_06_released_reservation_allows_rebooking(
         row.status = ReservationStatus.RELEASED.value
         db.commit()
 
-    second = http_client.post("/api/v1/spike/reservations", json=payload)
+    second = spike_http_client.post("/api/v1/spike/reservations", json=payload)
     assert second.status_code == 201
     assert second.json()["id"] != str(first_id)
 
@@ -310,13 +310,13 @@ def test_06_released_reservation_allows_rebooking(
 
 
 def test_07_invalid_range_rejected(
-    http_client: httpx.Client,
+    spike_http_client: httpx.Client,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-07: endsAt <= startsAt is rejected with HTTP 422 and guarded by DB CHECK constraint."""
     tenant_id, asset_id = _seed_tenant_and_asset(db_session_factory)
 
-    equal_resp = http_client.post(
+    equal_resp = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -325,7 +325,7 @@ def test_07_invalid_range_rejected(
             "endsAt": "2027-05-01T09:00:00+07:00",
         },
     )
-    reversed_resp = http_client.post(
+    reversed_resp = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -359,7 +359,7 @@ def test_07_invalid_range_rejected(
 
 
 def test_08_cross_tenant_access_rejected(
-    http_client: httpx.Client,
+    spike_http_client: httpx.Client,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-08: Tenant A cannot reserve Tenant B's asset (HTTP 404 + composite FK guard)."""
@@ -374,7 +374,7 @@ def test_08_cross_tenant_access_rejected(
         asset_code="B-001",
     )
 
-    response = http_client.post(
+    response = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_a),
@@ -408,14 +408,14 @@ def test_08_cross_tenant_access_rejected(
 
 
 def test_09_transaction_recovery_after_conflict(
-    http_client: httpx.Client,
+    spike_http_client: httpx.Client,
     db_session_factory: sessionmaker[Session],
 ) -> None:
     """TEST-09: After exclusion violation, rollback cleans up cleanly for subsequent requests."""
     tenant_id, asset_id = _seed_tenant_and_asset(db_session_factory)
 
     # 1. HTTP-level recovery across sequential requests
-    first = http_client.post(
+    first = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -424,7 +424,7 @@ def test_09_transaction_recovery_after_conflict(
             "endsAt": "2027-07-03T09:00:00+07:00",
         },
     )
-    conflict = http_client.post(
+    conflict = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),
@@ -433,7 +433,7 @@ def test_09_transaction_recovery_after_conflict(
             "endsAt": "2027-07-04T09:00:00+07:00",
         },
     )
-    recovered_http = http_client.post(
+    recovered_http = spike_http_client.post(
         "/api/v1/spike/reservations",
         json={
             "tenantId": str(tenant_id),

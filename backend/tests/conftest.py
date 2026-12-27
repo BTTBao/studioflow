@@ -9,6 +9,7 @@ import pytest
 import uvicorn
 from alembic import command
 from alembic.config import Config
+from pydantic import SecretStr
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.postgres import PostgresContainer
@@ -20,6 +21,7 @@ from app.main import create_app
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ALEMBIC_INI_PATH = BACKEND_DIR / "alembic.ini"
 ALEMBIC_SCRIPTS_DIR = BACKEND_DIR / "alembic"
+TEST_JWT_SECRET = "studioflow-phase1-test-jwt-secret-key-at-least-32-bytes"
 
 
 def build_alembic_config(database_url: str) -> Config:
@@ -44,44 +46,16 @@ def _find_free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-@pytest.fixture(scope="session")
-def postgres_container() -> Iterator[PostgresContainer]:
-    with PostgresContainer("postgres:16-alpine") as container:
-        yield container
-
-
-@pytest.fixture(scope="session")
-def migrated_database_url(postgres_container: PostgresContainer) -> str:
-    db_url = normalize_postgres_url(postgres_container.get_connection_url())
-    run_alembic_upgrade(db_url)
-    return db_url
-
-
-@pytest.fixture(scope="session")
-def db_engine(migrated_database_url: str) -> Iterator[Engine]:
-    settings = Settings(
-        DATABASE_URL=migrated_database_url,
-        DB_POOL_SIZE=25,
-        DB_MAX_OVERFLOW=10,
-        DB_POOL_TIMEOUT=30,
-    )
-    engine = create_db_engine(settings)
-    try:
-        yield engine
-    finally:
-        engine.dispose()
-
-
-@pytest.fixture(scope="session")
-def live_server_url(migrated_database_url: str) -> Iterator[str]:
+def _run_uvicorn_server(
+    settings: Settings,
+    *,
+    include_phase0_spike_router: bool,
+) -> Iterator[str]:
     port = _find_free_port()
-    settings = Settings(
-        DATABASE_URL=migrated_database_url,
-        DB_POOL_SIZE=25,
-        DB_MAX_OVERFLOW=10,
-        DB_POOL_TIMEOUT=30,
+    app = create_app(
+        settings=settings,
+        include_phase0_spike_router=include_phase0_spike_router,
     )
-    app = create_app(settings=settings)
     config = uvicorn.Config(
         app=app,
         host="127.0.0.1",
@@ -119,11 +93,63 @@ def live_server_url(migrated_database_url: str) -> Iterator[str]:
         thread.join(timeout=10.0)
 
 
+@pytest.fixture(scope="session")
+def postgres_container() -> Iterator[PostgresContainer]:
+    with PostgresContainer("postgres:16-alpine") as container:
+        yield container
+
+
+@pytest.fixture(scope="session")
+def migrated_database_url(postgres_container: PostgresContainer) -> str:
+    db_url = normalize_postgres_url(postgres_container.get_connection_url())
+    run_alembic_upgrade(db_url)
+    return db_url
+
+
+@pytest.fixture(scope="session")
+def test_settings(migrated_database_url: str) -> Settings:
+    return Settings(
+        DATABASE_URL=migrated_database_url,
+        DB_POOL_SIZE=25,
+        DB_MAX_OVERFLOW=10,
+        DB_POOL_TIMEOUT=30,
+        JWT_SECRET_KEY=SecretStr(TEST_JWT_SECRET),
+        JWT_ISSUER="studioflow.test",
+        JWT_AUDIENCE="studioflow.test.clients",
+        ACCESS_TOKEN_TTL_SECONDS=300,
+        REFRESH_TOKEN_TTL_SECONDS=3600,
+    )
+
+
+@pytest.fixture(scope="session")
+def db_engine(test_settings: Settings) -> Iterator[Engine]:
+    engine = create_db_engine(test_settings)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def live_server_url(test_settings: Settings) -> Iterator[str]:
+    """Production app server (Phase 0 spike router is NOT mounted)."""
+    yield from _run_uvicorn_server(test_settings, include_phase0_spike_router=False)
+
+
+@pytest.fixture(scope="session")
+def spike_server_url(test_settings: Settings) -> Iterator[str]:
+    """Test-only app server mounting the Phase 0 concurrency spike router."""
+    yield from _run_uvicorn_server(test_settings, include_phase0_spike_router=True)
+
+
 @pytest.fixture
 def clean_db(db_engine: Engine) -> Iterator[None]:
     with db_engine.begin() as conn:
         conn.execute(
-            text("TRUNCATE TABLE asset_reservations, rental_assets, tenants RESTART IDENTITY;")
+            text(
+                "TRUNCATE TABLE tenant_memberships, refresh_sessions, users, "
+                "asset_reservations, rental_assets, tenants RESTART IDENTITY;"
+            )
         )
     yield
 
@@ -142,4 +168,13 @@ def http_client(
     clean_db: None,
 ) -> Iterator[httpx.Client]:
     with httpx.Client(base_url=live_server_url, timeout=15.0) as client:
+        yield client
+
+
+@pytest.fixture
+def spike_http_client(
+    spike_server_url: str,
+    clean_db: None,
+) -> Iterator[httpx.Client]:
+    with httpx.Client(base_url=spike_server_url, timeout=15.0) as client:
         yield client

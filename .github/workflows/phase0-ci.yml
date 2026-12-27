@@ -1,16 +1,16 @@
-name: Phase 0 CI
+name: StudioFlow Backend CI
 
 on:
   push:
-    paths:
-      - "backend/**"
-      - "docker-compose.yml"
-      - ".github/workflows/phase0-ci.yml"
+    branches:
+      - main
+      - develop
+      - "integration/**"
   pull_request:
-    paths:
-      - "backend/**"
-      - "docker-compose.yml"
-      - ".github/workflows/phase0-ci.yml"
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
 
 jobs:
   backend-verify:
@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        working-directory: .
+        run: docker compose config --quiet
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -40,4 +44,4 @@ jobs:
         run: uv run lint-imports
 
       - name: Run pytest (unit + PostgreSQL Testcontainers integration)
-        run: uv run pytest
+        run: uv run pytest -v
