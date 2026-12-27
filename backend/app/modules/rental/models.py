@@ -185,6 +185,13 @@ class QuoteAcceptanceMethod(StrEnum):
     STAFF_WITNESSED_VERBAL = "staff_witnessed_verbal"
 
 
+class FinancialSettlementStatus(StrEnum):
+    """Operational return is tracked separately from financial settlement."""
+
+    PENDING_SETTLEMENT = "pending_settlement"
+    SETTLED = "settled"
+
+
 class Tenant(Base):
     __tablename__ = "tenants"
 
@@ -330,11 +337,21 @@ class RentalOrder(Base):
             name="fk_rental_orders_tenant_policy_version",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "confirmed_quote_id"],
+            ["rental_order_quotes.tenant_id", "rental_order_quotes.id"],
+            name="fk_rental_orders_tenant_confirmed_quote",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint("ends_at > starts_at", name="valid_range"),
         CheckConstraint(
             "status IN ('draft', 'confirmed', 'checked_out', "
             "'partially_returned', 'returned', 'cancelled')",
             name="status",
+        ),
+        CheckConstraint(
+            "financial_settlement_status IN ('pending_settlement', 'settled')",
+            name="financial_settlement_status",
         ),
         CheckConstraint("version >= 1", name="positive_version"),
         Index("ix_rental_orders_tenant_status", "tenant_id", "status"),
@@ -359,6 +376,13 @@ class RentalOrder(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     policy_version_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     policy_snapshot_json: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    confirmed_quote_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    financial_settlement_status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=FinancialSettlementStatus.PENDING_SETTLEMENT.value,
+        server_default=text("'pending_settlement'"),
+    )
     version: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
@@ -1043,4 +1067,41 @@ class RentalQuoteAcceptance(Base):
         nullable=False,
         default=False,
         server_default=text("false"),
+    )
+
+
+class RentalCommandIdempotency(Base):
+    """Stores idempotent command results scoped per tenant and command name."""
+
+    __tablename__ = "rental_command_idempotency"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "command_name",
+            "idempotency_key",
+            name="uq_rental_command_idempotency_key",
+        ),
+        Index("ix_rental_command_idempotency_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    command_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_body_json: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
     )

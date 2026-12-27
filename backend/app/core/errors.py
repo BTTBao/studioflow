@@ -173,6 +173,12 @@ class QuoteMismatchError(AppError):
     message = "Acceptance details do not match the current active quote."
 
 
+class IdempotencyConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "IDEMPOTENCY_KEY_CONFLICT"
+    message = "Idempotency key was already used with a different request payload."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

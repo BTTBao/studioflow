@@ -1,13 +1,17 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.db.session import get_db
 from app.modules.catalog.schemas import PaginatedResponse
 from app.modules.rbac.constants import PermissionCode
+from app.modules.rental.confirmation_service import (
+    confirm_order_sandbox_atomic,
+    get_confirmation_eligibility,
+)
 from app.modules.rental.models import (
     RentalOrder,
     RentalOrderItem,
@@ -17,6 +21,7 @@ from app.modules.rental.models import (
 )
 from app.modules.rental.order_schemas import (
     AddDraftOrderItemRequest,
+    ConfirmationEligibilityResponse,
     ConfirmOrderRequest,
     CreateDraftOrderRequest,
     RentalOrderItemResponse,
@@ -218,6 +223,51 @@ def post_confirm_order(
         expected_version=payload.expected_version,
     )
     return _to_order_response(order, items)
+
+
+@router.get(
+    "/{order_id}/confirmation-eligibility",
+    response_model=ConfirmationEligibilityResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_order_confirmation_eligibility(
+    order_id: UUID,
+    request: Request,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.RENTAL_ORDER_READ)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> ConfirmationEligibilityResponse:
+    settings: Settings = request.app.state.settings
+    return get_confirmation_eligibility(db, ctx, settings, order_id)
+
+
+@router.post(
+    "/{order_id}/confirm-sandbox",
+    response_model=RentalOrderResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_confirm_order_sandbox(
+    order_id: UUID,
+    payload: ConfirmOrderRequest,
+    request: Request,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.RENTAL_ORDER_CONFIRM)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    idempotency_key_header: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> RentalOrderResponse:
+    settings: Settings = request.app.state.settings
+    return confirm_order_sandbox_atomic(
+        db,
+        ctx,
+        settings,
+        order_id,
+        expected_version=payload.expected_version,
+        idempotency_key=idempotency_key_header or payload.idempotency_key,
+    )
 
 
 def _to_quote_response(
