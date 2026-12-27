@@ -9,6 +9,7 @@ import { DraftOrdersPage } from "./pages/DraftOrdersPage";
 import { FinanceSettlementPage } from "./pages/FinanceSettlementPage";
 import { PhotoDeliveryPage } from "./pages/PhotoDeliveryPage";
 import { RentalPolicyPage } from "./pages/RentalPolicyPage";
+import { ServicePackagesPage } from "./pages/ServicePackagesPage";
 import { SessionsPage } from "./pages/SessionsPage";
 import { StaffManagementPage } from "./pages/StaffManagementPage";
 import { StudioSchedulingPage } from "./pages/StudioSchedulingPage";
@@ -20,6 +21,7 @@ type ActiveTab =
   | "custody"
   | "calendar"
   | "studio"
+  | "packages"
   | "finance"
   | "photos"
   | "staff"
@@ -153,6 +155,7 @@ function StudioFlowShell() {
   const canReadFinance = tenantCtx?.permissions.includes("finance.ledger:read") ?? false;
   const canReadPhotos = tenantCtx?.permissions.includes("photo.album:read") ?? false;
   const canReadStudio = tenantCtx?.permissions.includes("studio.booking:read") ?? false;
+  const canReadPackages = tenantCtx?.permissions.includes("studio.package:read") ?? false;
 
   return (
     <div className="sf-shell">
@@ -209,6 +212,15 @@ function StudioFlowShell() {
                 onClick={() => setActiveTab("studio")}
               >
                 Studio Scheduling
+              </button>
+            )}
+            {canReadPackages && (
+              <button
+                type="button"
+                className={activeTab === "packages" ? "active" : ""}
+                onClick={() => setActiveTab("packages")}
+              >
+                Service Packages
               </button>
             )}
             {canReadFinance && (
@@ -323,6 +335,8 @@ function StudioFlowShell() {
           <AvailabilityCalendarPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "studio" ? (
           <StudioSchedulingPage client={client} permissions={tenantCtx.permissions} />
+        ) : activeTab === "packages" ? (
+          <ServicePackagesPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "finance" ? (
           <FinanceSettlementPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "photos" ? (
