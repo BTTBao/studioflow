@@ -215,8 +215,30 @@ def _seed_deterministic_data(settings: Settings) -> None:
                 asset_code="BETA-SECRET-99",
                 size_label="S",
             )
+            asset_sbx_1 = RentalAsset(
+                id=uuid4(),
+                tenant_id=tenant_a.id,
+                variant_id=var_a.id,
+                asset_code="E2E-SBX-GOWN-1",
+                size_label="M",
+            )
+            asset_sbx_2 = RentalAsset(
+                id=uuid4(),
+                tenant_id=tenant_a.id,
+                variant_id=var_a.id,
+                asset_code="E2E-SBX-GOWN-2",
+                size_label="S",
+            )
             db.add_all(
-                [asset_booked, asset_custody, asset_cleaning, asset_maint, asset_beta_secret]
+                [
+                    asset_booked,
+                    asset_custody,
+                    asset_cleaning,
+                    asset_maint,
+                    asset_beta_secret,
+                    asset_sbx_1,
+                    asset_sbx_2,
+                ]
             )
             db.flush()
 
@@ -322,6 +344,7 @@ def main() -> None:
 
         settings = Settings(
             DATABASE_URL=db_url,
+            APP_ENV="test",
             JWT_SECRET_KEY=SecretStr(E2E_JWT_SECRET),
             JWT_ISSUER="studioflow.e2e",
             JWT_AUDIENCE="studioflow.e2e.clients",
@@ -332,6 +355,7 @@ def main() -> None:
                 "http://localhost:5173",
             ],
             RENTAL_CONFIRMATION_POLICY_APPROVED=False,
+            RENTAL_SANDBOX_CONFIRMATION_ENABLED=True,
         )
         _seed_deterministic_data(settings)
 
