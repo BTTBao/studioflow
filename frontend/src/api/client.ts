@@ -1109,6 +1109,22 @@ export class StudioFlowClient {
     });
   }
 
+  allocateLiabilityToOrder(
+    orderId: string,
+    payload: {
+      sourceCategory: "reservation_deposit" | "rental_prepayment";
+      amountVnd: number;
+      reason: string;
+    },
+    idempotencyKey: string,
+  ): Promise<FinancialJournalEntryDTO> {
+    return this.request(`/api/v1/finance/orders/${orderId}/allocations`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  }
+
   finalizeOrderSettlement(orderId: string): Promise<OrderFinancialSummaryDTO> {
     return this.request(`/api/v1/finance/orders/${orderId}/settle`, {
       method: "POST",
@@ -1229,6 +1245,9 @@ export interface OrderFinancialSummaryDTO {
   rentalPrepaymentRefundedVnd: number;
   securityDepositRefundedVnd: number;
   totalRecordedRefundedVnd: number;
+  reservationDepositAllocatedVnd: number;
+  rentalPrepaymentAppliedVnd: number;
+  totalAllocatedToArVnd: number;
   reservationDepositRefundableVnd: number;
   rentalPrepaymentRefundableVnd: number;
   securityDepositRefundableVnd: number;

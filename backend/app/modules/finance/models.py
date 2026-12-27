@@ -115,12 +115,14 @@ CANONICAL_ACCOUNTS: tuple[AccountSeedSpec, ...] = (
 
 
 class FinancialCategory(StrEnum):
-    """Eight strictly separated DressRent financial concepts."""
+    """Separated DressRent financial concepts including explicit liability allocations."""
 
     RENTAL_CHARGE = "rental_charge"
     RESERVATION_DEPOSIT = "reservation_deposit"
     RENTAL_PREPAYMENT = "rental_prepayment"
     SECURITY_DEPOSIT = "security_deposit"
+    DEPOSIT_ALLOCATION = "deposit_allocation"
+    PREPAYMENT_APPLICATION = "prepayment_application"
     DAMAGE_CHARGE = "damage_charge"
     LATE_CHARGE = "late_charge"
     REFUND = "refund"
@@ -132,6 +134,8 @@ class LedgerOperationType(StrEnum):
     RECORD_RESERVATION_DEPOSIT_RECEIPT = "record_reservation_deposit_receipt"
     RECORD_RENTAL_PREPAYMENT_RECEIPT = "record_rental_prepayment_receipt"
     RECORD_SECURITY_DEPOSIT_RECEIPT = "record_security_deposit_receipt"
+    ALLOCATE_RESERVATION_DEPOSIT = "allocate_reservation_deposit"
+    APPLY_RENTAL_PREPAYMENT = "apply_rental_prepayment"
     POST_APPROVED_DAMAGE_CHARGE = "post_approved_damage_charge"
     POST_APPROVED_LATE_CHARGE = "post_approved_late_charge"
     RECORD_REFUND = "record_refund"
@@ -159,6 +163,16 @@ class ManualReceiptCategory(StrEnum):
     RESERVATION_DEPOSIT = "reservation_deposit"
     RENTAL_PREPAYMENT = "rental_prepayment"
     SECURITY_DEPOSIT = "security_deposit"
+
+
+class AllocationSourceCategory(StrEnum):
+    """Only reservation deposits and rental prepayments may be explicitly allocated to AR.
+
+    Refundable security deposits are intentionally excluded and can NEVER be auto-allocated.
+    """
+
+    RESERVATION_DEPOSIT = "reservation_deposit"
+    RENTAL_PREPAYMENT = "rental_prepayment"
 
 
 class RefundRequestStatus(StrEnum):

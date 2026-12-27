@@ -23,6 +23,7 @@ from app.modules.finance.ledger_service import (
     reverse_journal_entry,
 )
 from app.modules.finance.settlement_schemas import (
+    AllocateLiabilityToOrderInput,
     CreateRefundRequestInput,
     DecideProposedChargeInput,
     DecideRefundRequestInput,
@@ -35,6 +36,7 @@ from app.modules.finance.settlement_schemas import (
     RefundRequestResponse,
 )
 from app.modules.finance.settlement_service import (
+    allocate_liability_to_order,
     approve_refund_request,
     create_refund_request,
     decide_proposed_charge,
@@ -340,6 +342,32 @@ def post_decide_proposed_charge(
         db,
         ctx,
         charge_id=charge_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+    )
+
+
+@router.post(
+    "/orders/{order_id}/allocations",
+    response_model=FinancialJournalEntryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_order_liability_allocation(
+    order_id: UUID,
+    payload: AllocateLiabilityToOrderInput,
+    request: Request,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.FINANCE_SETTLEMENT_FINALIZE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=4, max_length=128)],
+) -> FinancialJournalEntryResponse:
+    _require_finance_sandbox(request)
+    return allocate_liability_to_order(
+        db,
+        ctx,
+        order_id=order_id,
         payload=payload,
         idempotency_key=idempotency_key,
     )

@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from app.modules.finance.ledger_schemas import FinancialJournalEntryResponse
 from app.modules.finance.models import (
+    AllocationSourceCategory,
     ManualReceiptCategory,
     PaymentMethod,
     PaymentVerificationStatus,
@@ -155,6 +156,24 @@ class ProposedChargeResponse(BaseModel):
     journal_entry_id: UUID | None = Field(default=None, serialization_alias="journalEntryId")
 
 
+class AllocateLiabilityToOrderInput(BaseModel):
+    """Explicit allocation of a reservation deposit or rental prepayment against order AR."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    source_category: AllocationSourceCategory = Field(alias="sourceCategory")
+    amount_vnd: StrictInt = Field(alias="amountVnd", gt=0)
+    reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _clean_reason(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 3:
+            raise ValueError("Reason must contain at least 3 non-whitespace characters.")
+        return cleaned
+
+
 class OrderFinancialSummaryResponse(BaseModel):
     """Explicit separated financial summary (no single ambiguous balance field)."""
 
@@ -195,7 +214,16 @@ class OrderFinancialSummaryResponse(BaseModel):
     security_deposit_refunded_vnd: int = Field(serialization_alias="securityDepositRefundedVnd")
     total_recorded_refunded_vnd: int = Field(serialization_alias="totalRecordedRefundedVnd")
 
-    # Remaining refundable liabilities (strictly separated from rental revenue)
+    # Explicit liability allocations applied against AR (never silent deposit-to-revenue)
+    reservation_deposit_allocated_vnd: int = Field(
+        serialization_alias="reservationDepositAllocatedVnd"
+    )
+    rental_prepayment_applied_vnd: int = Field(
+        serialization_alias="rentalPrepaymentAppliedVnd"
+    )
+    total_allocated_to_ar_vnd: int = Field(serialization_alias="totalAllocatedToArVnd")
+
+    # Remaining refundable / unapplied liabilities (strictly separated from rental revenue)
     reservation_deposit_refundable_vnd: int = Field(
         serialization_alias="reservationDepositRefundableVnd"
     )
