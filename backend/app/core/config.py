@@ -215,6 +215,37 @@ class Settings(BaseSettings):
         le=10_000,
         alias="PHOTO_PORTAL_RATE_LIMIT_PER_MINUTE",
     )
+    # Bounded gallery ZIP export limits
+    photo_zip_max_files: int = Field(
+        default=50,
+        ge=1,
+        le=500,
+        alias="PHOTO_ZIP_MAX_FILES",
+    )
+    photo_zip_max_source_bytes: int = Field(
+        default=100 * 1024 * 1024,
+        ge=1024,
+        le=1024 * 1024 * 1024,
+        alias="PHOTO_ZIP_MAX_SOURCE_BYTES",
+    )
+    photo_zip_max_archive_bytes: int = Field(
+        default=100 * 1024 * 1024,
+        ge=1024,
+        le=1024 * 1024 * 1024,
+        alias="PHOTO_ZIP_MAX_ARCHIVE_BYTES",
+    )
+    photo_zip_max_duration_seconds: float = Field(
+        default=30.0,
+        ge=1.0,
+        le=300.0,
+        alias="PHOTO_ZIP_MAX_DURATION_SECONDS",
+    )
+    photo_zip_max_concurrent_jobs: int = Field(
+        default=4,
+        ge=1,
+        le=32,
+        alias="PHOTO_ZIP_MAX_CONCURRENT_JOBS",
+    )
 
     @property
     def is_sandbox_confirmation_allowed(self) -> bool:

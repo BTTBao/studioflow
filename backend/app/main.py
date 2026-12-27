@@ -14,6 +14,7 @@ from app.modules.photo_delivery.portal_router import router as photo_portal_rout
 from app.modules.photo_delivery.rate_limiter import SlidingWindowRateLimiter
 from app.modules.photo_delivery.router import router as photo_delivery_router
 from app.modules.photo_delivery.storage import create_photo_storage
+from app.modules.photo_delivery.zip_exporter import ZipExportLimiter
 from app.modules.rbac.router import router as rbac_router
 from app.modules.rental.availability_router import router as availability_router
 from app.modules.rental.custody_router import router as custody_router
@@ -56,6 +57,9 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.photo_storage = create_photo_storage(resolved_settings)
     app.state.portal_rate_limiter = SlidingWindowRateLimiter(window_seconds=60.0)
+    app.state.zip_export_limiter = ZipExportLimiter(
+        resolved_settings.photo_zip_max_concurrent_jobs
+    )
 
     app.add_middleware(
         CORSMiddleware,

@@ -1449,9 +1449,16 @@ export interface PortalPhotoAssetDTO {
   height: number;
   byteSize: number;
   canDownload: boolean;
+  isFavorite: boolean;
   thumbnailUrl: string;
   previewUrl: string;
   downloadUrl: string | null;
+}
+
+export interface PortalZipLimitsDTO {
+  maxFiles: number;
+  maxSourceBytes: number;
+  maxArchiveBytes: number;
 }
 
 export interface PortalAlbumViewDTO {
@@ -1461,6 +1468,8 @@ export interface PortalAlbumViewDTO {
   publishedAt: string | null;
   allowDownload: boolean;
   coverAssetId: string | null;
+  favoriteCount: number;
+  zipLimits: PortalZipLimitsDTO | null;
   branding: TenantBrandingDTO;
   assets: PortalPhotoAssetDTO[];
 }

@@ -38,7 +38,13 @@ class PhotoDeliveryEventType(StrEnum):
     ALBUM_VIEWED = "album_viewed"
     ASSET_PREVIEWED = "asset_previewed"
     ASSET_DOWNLOADED = "asset_downloaded"
+    ZIP_DOWNLOADED = "zip_downloaded"
+    ZIP_DENIED = "zip_denied"
     ACCESS_DENIED = "access_denied"
+
+
+class PhotoSelectionType(StrEnum):
+    FAVORITE = "favorite"
 
 
 class PhotoEventActorType(StrEnum):
@@ -296,6 +302,72 @@ class PhotoDeliveryEvent(Base):
     client_ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     details: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class PhotoAssetSelection(Base):
+    """Per-grant customer photo selection (isolated per access_token_id; never merged)."""
+
+    __tablename__ = "photo_asset_selections"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "album_id",
+            "access_token_id",
+            "asset_id",
+            "selection_type",
+            name="uq_photo_selections_grant_asset_type",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "album_id"],
+            ["photo_albums.tenant_id", "photo_albums.id"],
+            name="fk_photo_selections_tenant_album",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "asset_id"],
+            ["photo_assets.tenant_id", "photo_assets.id"],
+            name="fk_photo_selections_tenant_asset",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "access_token_id"],
+            ["photo_album_access_tokens.tenant_id", "photo_album_access_tokens.id"],
+            name="fk_photo_selections_tenant_grant",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "selection_type IN ('favorite')",
+            name="ck_photo_selections_type",
+        ),
+        Index(
+            "ix_photo_selections_tenant_grant",
+            "tenant_id",
+            "album_id",
+            "access_token_id",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    album_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    asset_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    access_token_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    selection_type: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=PhotoSelectionType.FAVORITE.value,
+        server_default=text("'favorite'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),

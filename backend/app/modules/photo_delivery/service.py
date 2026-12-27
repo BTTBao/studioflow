@@ -9,7 +9,8 @@ from uuid import UUID, uuid4
 
 import jwt
 from jwt import InvalidTokenError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -17,6 +18,7 @@ from app.core.errors import (
     InvalidStateTransitionError,
     PortalAccessDeniedError,
     ResourceNotFoundError,
+    ZipExportLimitExceededError,
 )
 from app.modules.catalog.models import Customer
 from app.modules.photo_delivery.image_processor import validate_and_process_photo
@@ -25,9 +27,11 @@ from app.modules.photo_delivery.models import (
     PhotoAlbumAccessToken,
     PhotoAlbumStatus,
     PhotoAsset,
+    PhotoAssetSelection,
     PhotoDeliveryEvent,
     PhotoDeliveryEventType,
     PhotoEventActorType,
+    PhotoSelectionType,
 )
 from app.modules.photo_delivery.schemas import (
     CreateAccessLinkRequest,
@@ -38,11 +42,21 @@ from app.modules.photo_delivery.schemas import (
     PhotoAssetResponse,
     PhotoDeliveryEventResponse,
     PortalAlbumViewResponse,
+    PortalFavoritesResponse,
     PortalPhotoAssetResponse,
+    PortalZipExportRequest,
+    PortalZipLimitsResponse,
     UpdatePhotoAlbumRequest,
     UpdatePhotoAssetRequest,
 )
 from app.modules.photo_delivery.storage import PhotoStorageAdapter, build_tenant_object_key
+from app.modules.photo_delivery.zip_exporter import (
+    ZipExportItem,
+    ZipExportLimiter,
+    ZipExportLimits,
+    build_bounded_zip_tempfile,
+    sanitize_zip_download_filename,
+)
 from app.modules.tenancy.context import TenantContext
 from app.modules.tenancy.service import get_tenant_branding_by_id
 
@@ -930,6 +944,7 @@ def get_portal_album_view(
     session: VerifiedPortalSession,
     requested_album_id: UUID,
     client_ip: str | None,
+    settings: Settings | None = None,
 ) -> PortalAlbumViewResponse:
     album, grant = _validate_live_portal_grant(
         db,
@@ -948,6 +963,18 @@ def get_portal_album_view(
             .order_by(PhotoAsset.sort_order.asc(), PhotoAsset.created_at.asc())
         ).all()
     )
+    visible_ids = {a.id for a in visible_assets}
+
+    fav_ids = set(
+        db.scalars(
+            select(PhotoAssetSelection.asset_id).where(
+                PhotoAssetSelection.tenant_id == album.tenant_id,
+                PhotoAssetSelection.album_id == album.id,
+                PhotoAssetSelection.access_token_id == grant.id,
+                PhotoAssetSelection.selection_type == PhotoSelectionType.FAVORITE.value,
+            )
+        ).all()
+    ) & visible_ids
 
     branding = get_tenant_branding_by_id(db, album.tenant_id)
     album_can_download = bool(album.allow_full_res_download and grant.allow_download)
@@ -976,6 +1003,7 @@ def get_portal_album_view(
                 height=a.height,
                 byte_size=a.byte_size,
                 can_download=can_dl,
+                is_favorite=a.id in fav_ids,
                 thumbnail_url=f"/api/v1/portal/albums/{album.id}/assets/{a.id}/thumbnail",
                 preview_url=f"/api/v1/portal/albums/{album.id}/assets/{a.id}/preview",
                 download_url=(
@@ -984,10 +1012,19 @@ def get_portal_album_view(
             )
         )
 
-    visible_ids = {a.id for a in visible_assets}
     cover_id = album.cover_asset_id if album.cover_asset_id in visible_ids else None
     if cover_id is None and portal_assets:
         cover_id = portal_assets[0].id
+
+    zip_limits = (
+        PortalZipLimitsResponse(
+            max_files=settings.photo_zip_max_files,
+            max_source_bytes=settings.photo_zip_max_source_bytes,
+            max_archive_bytes=settings.photo_zip_max_archive_bytes,
+        )
+        if settings is not None
+        else None
+    )
 
     return PortalAlbumViewResponse(
         album_id=album.id,
@@ -996,6 +1033,8 @@ def get_portal_album_view(
         published_at=album.published_at,
         allow_download=album_can_download,
         cover_asset_id=cover_id,
+        favorite_count=len(fav_ids),
+        zip_limits=zip_limits,
         branding=branding,
         assets=portal_assets,
     )
@@ -1136,3 +1175,278 @@ def create_portal_download_descriptor(
         "expires_in_seconds": None,
         "immediate_revocation_guaranteed": True,
     }
+
+
+def _list_grant_favorite_ids(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    album_id: UUID,
+    access_token_id: UUID,
+) -> list[UUID]:
+    return list(
+        db.scalars(
+            select(PhotoAssetSelection.asset_id)
+            .join(
+                PhotoAsset,
+                (PhotoAsset.tenant_id == PhotoAssetSelection.tenant_id)
+                & (PhotoAsset.album_id == PhotoAssetSelection.album_id)
+                & (PhotoAsset.id == PhotoAssetSelection.asset_id),
+            )
+            .where(
+                PhotoAssetSelection.tenant_id == tenant_id,
+                PhotoAssetSelection.album_id == album_id,
+                PhotoAssetSelection.access_token_id == access_token_id,
+                PhotoAssetSelection.selection_type == PhotoSelectionType.FAVORITE.value,
+                PhotoAsset.is_customer_visible.is_(True),
+            )
+            .order_by(PhotoAsset.sort_order.asc(), PhotoAsset.created_at.asc())
+        ).all()
+    )
+
+
+def list_portal_favorites(
+    db: Session,
+    *,
+    session: VerifiedPortalSession,
+    requested_album_id: UUID,
+    client_ip: str | None,
+) -> PortalFavoritesResponse:
+    album, grant = _validate_live_portal_grant(
+        db,
+        session=session,
+        requested_album_id=requested_album_id,
+        client_ip=client_ip,
+    )
+    ids = _list_grant_favorite_ids(
+        db,
+        tenant_id=album.tenant_id,
+        album_id=album.id,
+        access_token_id=grant.id,
+    )
+    return PortalFavoritesResponse(
+        album_id=album.id,
+        favorite_count=len(ids),
+        asset_ids=ids,
+    )
+
+
+def add_portal_favorite(
+    db: Session,
+    *,
+    session: VerifiedPortalSession,
+    requested_album_id: UUID,
+    asset_id: UUID,
+    client_ip: str | None,
+) -> PortalFavoritesResponse:
+    album, grant = _validate_live_portal_grant(
+        db,
+        session=session,
+        requested_album_id=requested_album_id,
+        client_ip=client_ip,
+    )
+    asset = db.scalar(
+        select(PhotoAsset).where(
+            PhotoAsset.tenant_id == album.tenant_id,
+            PhotoAsset.album_id == album.id,
+            PhotoAsset.id == asset_id,
+            PhotoAsset.is_customer_visible.is_(True),
+        )
+    )
+    if asset is None:
+        raise ResourceNotFoundError("Photo asset is not visible in this album.")
+
+    now = datetime.now(UTC)
+    stmt = (
+        pg_insert(PhotoAssetSelection)
+        .values(
+            id=uuid4(),
+            tenant_id=album.tenant_id,
+            album_id=album.id,
+            asset_id=asset.id,
+            access_token_id=grant.id,
+            selection_type=PhotoSelectionType.FAVORITE.value,
+            created_at=now,
+            updated_at=now,
+        )
+        .on_conflict_do_nothing(
+            index_elements=[
+                "tenant_id",
+                "album_id",
+                "access_token_id",
+                "asset_id",
+                "selection_type",
+            ]
+        )
+    )
+    db.execute(stmt)
+    db.commit()
+    ids = _list_grant_favorite_ids(
+        db,
+        tenant_id=album.tenant_id,
+        album_id=album.id,
+        access_token_id=grant.id,
+    )
+    return PortalFavoritesResponse(
+        album_id=album.id,
+        favorite_count=len(ids),
+        asset_ids=ids,
+    )
+
+
+def remove_portal_favorite(
+    db: Session,
+    *,
+    session: VerifiedPortalSession,
+    requested_album_id: UUID,
+    asset_id: UUID,
+    client_ip: str | None,
+) -> PortalFavoritesResponse:
+    album, grant = _validate_live_portal_grant(
+        db,
+        session=session,
+        requested_album_id=requested_album_id,
+        client_ip=client_ip,
+    )
+    db.execute(
+        delete(PhotoAssetSelection).where(
+            PhotoAssetSelection.tenant_id == album.tenant_id,
+            PhotoAssetSelection.album_id == album.id,
+            PhotoAssetSelection.access_token_id == grant.id,
+            PhotoAssetSelection.asset_id == asset_id,
+            PhotoAssetSelection.selection_type == PhotoSelectionType.FAVORITE.value,
+        )
+    )
+    db.commit()
+    ids = _list_grant_favorite_ids(
+        db,
+        tenant_id=album.tenant_id,
+        album_id=album.id,
+        access_token_id=grant.id,
+    )
+    return PortalFavoritesResponse(
+        album_id=album.id,
+        favorite_count=len(ids),
+        asset_ids=ids,
+    )
+
+
+def prepare_portal_zip_export(
+    db: Session,
+    *,
+    session: VerifiedPortalSession,
+    requested_album_id: UUID,
+    payload: PortalZipExportRequest,
+    storage: PhotoStorageAdapter,
+    limiter: ZipExportLimiter,
+    settings: Settings,
+    client_ip: str | None,
+) -> tuple[object, str, int]:
+    """Authorize and build a bounded temporary ZIP archive for selected/favorite/all photos."""
+    album, grant = _validate_live_portal_grant(
+        db,
+        session=session,
+        requested_album_id=requested_album_id,
+        client_ip=client_ip,
+    )
+    if not (album.allow_full_res_download and grant.allow_download):
+        raise PortalAccessDeniedError("Full-resolution ZIP downloads are disabled for this link.")
+
+    eligible_assets = list(
+        db.scalars(
+            select(PhotoAsset)
+            .where(
+                PhotoAsset.tenant_id == album.tenant_id,
+                PhotoAsset.album_id == album.id,
+                PhotoAsset.is_customer_visible.is_(True),
+                PhotoAsset.allow_download.is_(True),
+            )
+            .order_by(PhotoAsset.sort_order.asc(), PhotoAsset.created_at.asc())
+        ).all()
+    )
+    eligible_by_id = {a.id: a for a in eligible_assets}
+
+    selected_assets: list[PhotoAsset]
+    if payload.mode == "selected":
+        if not payload.asset_ids:
+            raise ZipExportLimitExceededError("Select at least one photo to export as ZIP.")
+        dedup_ids: list[UUID] = []
+        seen: set[UUID] = set()
+        for aid in payload.asset_ids:
+            if aid not in seen:
+                seen.add(aid)
+                dedup_ids.append(aid)
+        # Reject any hidden, non-downloadable, cross-album, or cross-tenant asset ID!
+        for aid in dedup_ids:
+            if aid not in eligible_by_id:
+                raise ResourceNotFoundError(
+                    "One or more requested photos are not eligible for download in this album."
+                )
+        selected_assets = [eligible_by_id[aid] for aid in dedup_ids]
+    elif payload.mode == "favorites":
+        fav_ids = _list_grant_favorite_ids(
+            db,
+            tenant_id=album.tenant_id,
+            album_id=album.id,
+            access_token_id=grant.id,
+        )
+        selected_assets = [eligible_by_id[aid] for aid in fav_ids if aid in eligible_by_id]
+        if not selected_assets:
+            raise ZipExportLimitExceededError(
+                "No downloadable favorite photos are currently selected."
+            )
+    else:
+        selected_assets = eligible_assets
+        if not selected_assets:
+            raise ZipExportLimitExceededError("This album has no downloadable photos.")
+
+    items = [
+        ZipExportItem(
+            display_filename=a.display_filename,
+            storage_key=a.original_storage_key,
+            expected_byte_size=a.byte_size,
+        )
+        for a in selected_assets
+    ]
+    limits = ZipExportLimits(
+        max_files=settings.photo_zip_max_files,
+        max_source_bytes=settings.photo_zip_max_source_bytes,
+        max_archive_bytes=settings.photo_zip_max_archive_bytes,
+        max_duration_seconds=settings.photo_zip_max_duration_seconds,
+    )
+
+    try:
+        zip_path, zip_size = build_bounded_zip_tempfile(
+            items=items,
+            storage=storage,
+            limits=limits,
+            limiter=limiter,
+        )
+    except ZipExportLimitExceededError:
+        _record_event(
+            db,
+            tenant_id=album.tenant_id,
+            album_id=album.id,
+            access_token_id=grant.id,
+            event_type=PhotoDeliveryEventType.ZIP_DENIED,
+            actor_type=PhotoEventActorType.CUSTOMER,
+            client_ip=client_ip,
+            details=f"mode={payload.mode};count={len(items)}",
+        )
+        db.commit()
+        raise
+
+    _record_event(
+        db,
+        tenant_id=album.tenant_id,
+        album_id=album.id,
+        access_token_id=grant.id,
+        event_type=PhotoDeliveryEventType.ZIP_DOWNLOADED,
+        actor_type=PhotoEventActorType.CUSTOMER,
+        client_ip=client_ip,
+        details=f"mode={payload.mode};files={len(items)};bytes={zip_size}",
+    )
+    db.commit()
+
+    download_filename = sanitize_zip_download_filename(album.title)
+    return zip_path, download_filename, zip_size
