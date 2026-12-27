@@ -478,7 +478,13 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await page.getByTestId("receipt-evidence-input").fill("VCB-MANUAL-PREP-01");
     await page.getByTestId("receipt-idem-input").fill("e2e-rcpt-prep-01");
     await page.getByTestId("record-receipt-btn").click();
-    await expect(page.getByTestId("sum-outstanding-rental")).toHaveText("0 VND");
+    await expect(page.getByTestId("sum-prep-received")).toHaveText(
+      `${remainingRental.toLocaleString("en-US")} VND`,
+    );
+    // Unapplied funds MUST NOT silently reduce outstanding rental AR before explicit allocation!
+    await expect(page.getByTestId("sum-outstanding-rental")).toHaveText(
+      `${rentalDue.toLocaleString("en-US")} VND`,
+    );
 
     // Record refundable security deposit (kept separate from rental revenue)
     await page.getByTestId("receipt-category-select").selectOption("security_deposit");
@@ -521,6 +527,21 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await page.getByTestId("record-refund-btn").click();
     await expect(page.getByTestId("refund-row-recorded_as_refunded")).toBeVisible();
     await expect(page.getByTestId("sum-sec-dep-refundable")).toHaveText("0 VND");
+
+    // Owner explicitly allocates reservation deposit & applies rental prepayment against AR
+    await page.getByTestId("alloc-source-select").selectOption("reservation_deposit");
+    await page.getByTestId("alloc-amount-input").fill(String(resDepDue));
+    await page.getByTestId("alloc-reason-input").fill("Apply reservation deposit to rental AR");
+    await page.getByTestId("post-allocation-btn").click();
+    await expect(page.getByTestId("sum-res-dep-allocated")).toHaveText(
+      `${resDepDue.toLocaleString("en-US")} VND`,
+    );
+
+    await page.getByTestId("alloc-source-select").selectOption("rental_prepayment");
+    await page.getByTestId("alloc-amount-input").fill(String(remainingRental));
+    await page.getByTestId("alloc-reason-input").fill("Apply rental prepayment to rental AR");
+    await page.getByTestId("post-allocation-btn").click();
+    await expect(page.getByTestId("sum-outstanding-rental")).toHaveText("0 VND");
     await expect(page.getByTestId("settlement-ready-msg")).toBeVisible();
 
     await page.getByTestId("finalize-settlement-btn").click();

@@ -16,14 +16,17 @@ from app.core.errors import (
     SelfApprovalNotAllowedError,
     SettlementBlockedError,
 )
+from app.modules.finance.ledger_schemas import FinancialJournalEntryResponse
 from app.modules.finance.ledger_service import (
     BalancedLineSpec,
+    _build_entry_response,
     compute_request_fingerprint,
     execute_idempotent_operation,
     list_journal_entries,
     post_journal_entry_in_tx,
 )
 from app.modules.finance.models import (
+    AllocationSourceCategory,
     FinancialAccount,
     FinancialAccountCode,
     FinancialCategory,
@@ -43,6 +46,7 @@ from app.modules.finance.models import (
     RefundRequestStatus,
 )
 from app.modules.finance.settlement_schemas import (
+    AllocateLiabilityToOrderInput,
     CreateRefundRequestInput,
     DecideProposedChargeInput,
     DecideRefundRequestInput,
@@ -97,6 +101,7 @@ _CATEGORY_TO_FINANCIAL_CATEGORY: dict[ManualReceiptCategory, FinancialCategory] 
 @dataclass(frozen=True, slots=True)
 class _ComputedOrderTotals:
     rental_charge_due_vnd: int
+    posted_rental_charge_vnd: int
     reservation_deposit_due_vnd: int
     rental_prepayment_due_vnd: int
     security_deposit_due_vnd: int
@@ -108,6 +113,8 @@ class _ComputedOrderTotals:
     reservation_deposit_refunded_vnd: int
     rental_prepayment_refunded_vnd: int
     security_deposit_refunded_vnd: int
+    reservation_deposit_allocated_vnd: int
+    rental_prepayment_applied_vnd: int
     pending_refund_requests_count: int
     pending_proposed_charges_count: int
     open_incidents_count: int
@@ -130,12 +137,26 @@ class _ComputedOrderTotals:
         )
 
     @property
+    def total_allocated_to_ar_vnd(self) -> int:
+        return self.reservation_deposit_allocated_vnd + self.rental_prepayment_applied_vnd
+
+    @property
     def reservation_deposit_refundable_vnd(self) -> int:
-        return max(0, self.reservation_deposit_received_vnd - self.reservation_deposit_refunded_vnd)
+        return max(
+            0,
+            self.reservation_deposit_received_vnd
+            - self.reservation_deposit_refunded_vnd
+            - self.reservation_deposit_allocated_vnd,
+        )
 
     @property
     def rental_prepayment_refundable_vnd(self) -> int:
-        return max(0, self.rental_prepayment_received_vnd - self.rental_prepayment_refunded_vnd)
+        return max(
+            0,
+            self.rental_prepayment_received_vnd
+            - self.rental_prepayment_refunded_vnd
+            - self.rental_prepayment_applied_vnd,
+        )
 
     @property
     def security_deposit_refundable_vnd(self) -> int:
@@ -150,16 +171,29 @@ class _ComputedOrderTotals:
         )
 
     @property
-    def outstanding_rental_obligation_vnd(self) -> int:
-        total_charges = (
+    def total_rental_and_charge_obligations_vnd(self) -> int:
+        return (
             self.rental_charge_due_vnd
             + self.approved_damage_charges_vnd
             + self.approved_late_charges_vnd
         )
-        net_rental_funds = (
-            self.reservation_deposit_refundable_vnd + self.rental_prepayment_refundable_vnd
+
+    @property
+    def outstanding_rental_obligation_vnd(self) -> int:
+        """Unsettled rental/charge AR (ONLY explicit allocations reduce AR; never silent)."""
+        return max(
+            0,
+            self.total_rental_and_charge_obligations_vnd - self.total_allocated_to_ar_vnd,
         )
-        return max(0, total_charges - net_rental_funds)
+
+    @property
+    def uncollected_rental_receipt_cap_vnd(self) -> int:
+        """Remaining rental & charge amount that may be collected via manual receipts."""
+        net_collected = (
+            max(0, self.reservation_deposit_received_vnd - self.reservation_deposit_refunded_vnd)
+            + max(0, self.rental_prepayment_received_vnd - self.rental_prepayment_refunded_vnd)
+        )
+        return max(0, self.total_rental_and_charge_obligations_vnd - net_collected)
 
     def refundable_for_category(self, category: ManualReceiptCategory) -> int:
         if category == ManualReceiptCategory.RESERVATION_DEPOSIT:
@@ -234,6 +268,8 @@ def _compute_order_totals(
     res_dep_ref = 0
     prep_ref = 0
     sec_dep_ref = 0
+    res_dep_alloc = 0
+    prep_applied = 0
 
     for e in active_entries:
         if e.operation_type == LedgerOperationType.POST_RENTAL_CHARGE.value:
@@ -248,6 +284,10 @@ def _compute_order_totals(
             prep_rec += e.total_debit_vnd
         elif e.operation_type == LedgerOperationType.RECORD_SECURITY_DEPOSIT_RECEIPT.value:
             sec_dep_rec += e.total_debit_vnd
+        elif e.operation_type == LedgerOperationType.ALLOCATE_RESERVATION_DEPOSIT.value:
+            res_dep_alloc += e.total_debit_vnd
+        elif e.operation_type == LedgerOperationType.APPLY_RENTAL_PREPAYMENT.value:
+            prep_applied += e.total_debit_vnd
 
     # Map active refund entries by which liability account was debited
     refund_entry_ids = [
@@ -319,6 +359,7 @@ def _compute_order_totals(
 
     return _ComputedOrderTotals(
         rental_charge_due_vnd=rental_charge_due,
+        posted_rental_charge_vnd=posted_rental_charge,
         reservation_deposit_due_vnd=res_dep_due,
         rental_prepayment_due_vnd=prep_due,
         security_deposit_due_vnd=sec_dep_due,
@@ -330,6 +371,8 @@ def _compute_order_totals(
         reservation_deposit_refunded_vnd=res_dep_ref,
         rental_prepayment_refunded_vnd=prep_ref,
         security_deposit_refunded_vnd=sec_dep_ref,
+        reservation_deposit_allocated_vnd=res_dep_alloc,
+        rental_prepayment_applied_vnd=prep_applied,
         pending_refund_requests_count=pending_refunds,
         pending_proposed_charges_count=pending_charges,
         open_incidents_count=open_incidents,
@@ -367,24 +410,23 @@ def _compute_settlement_blockers(
     ):
         blockers.append(
             f"Outstanding rental/charge obligation of "
-            f"{totals.outstanding_rental_obligation_vnd:,} VND remains unpaid."
+            f"{totals.outstanding_rental_obligation_vnd:,} VND remains unallocated/unpaid."
+        )
+    if totals.reservation_deposit_refundable_vnd > 0:
+        blockers.append(
+            f"Unresolved reservation deposit of {totals.reservation_deposit_refundable_vnd:,} VND "
+            "must be explicitly allocated to rental AR or refunded (never silently converted)."
+        )
+    if totals.rental_prepayment_refundable_vnd > 0:
+        blockers.append(
+            f"Unapplied rental prepayment of {totals.rental_prepayment_refundable_vnd:,} VND "
+            "must be explicitly applied against rental AR or refunded."
         )
     if totals.security_deposit_refundable_vnd > 0:
         blockers.append(
             f"Refundable security deposit of {totals.security_deposit_refundable_vnd:,} VND "
             "has not yet been recorded as refunded."
         )
-    if order.status == RentalOrderStatus.CANCELLED.value:
-        if totals.reservation_deposit_refundable_vnd > 0:
-            blockers.append(
-                f"Cancelled order still holds {totals.reservation_deposit_refundable_vnd:,} VND "
-                "in reservation deposit (manual review/refund required; never auto-forfeited)."
-            )
-        if totals.rental_prepayment_refundable_vnd > 0:
-            blockers.append(
-                f"Cancelled order still holds {totals.rental_prepayment_refundable_vnd:,} VND "
-                "in rental prepayment (manual refund required)."
-            )
     return blockers
 
 
@@ -510,6 +552,9 @@ def get_order_financial_summary(
         rental_prepayment_refunded_vnd=totals.rental_prepayment_refunded_vnd,
         security_deposit_refunded_vnd=totals.security_deposit_refunded_vnd,
         total_recorded_refunded_vnd=totals.total_recorded_refunded_vnd,
+        reservation_deposit_allocated_vnd=totals.reservation_deposit_allocated_vnd,
+        rental_prepayment_applied_vnd=totals.rental_prepayment_applied_vnd,
+        total_allocated_to_ar_vnd=totals.total_allocated_to_ar_vnd,
         reservation_deposit_refundable_vnd=totals.reservation_deposit_refundable_vnd,
         rental_prepayment_refundable_vnd=totals.rental_prepayment_refundable_vnd,
         security_deposit_refundable_vnd=totals.security_deposit_refundable_vnd,
@@ -567,10 +612,12 @@ def record_manual_receipt(
                     raise FinancialObligationExceededError(
                         "Order quote does not require a reservation deposit."
                     )
-                if (
-                    totals.reservation_deposit_refundable_vnd + payload.amount_vnd
-                    > totals.reservation_deposit_due_vnd
-                ):
+                net_res_dep = max(
+                    0,
+                    totals.reservation_deposit_received_vnd
+                    - totals.reservation_deposit_refunded_vnd,
+                )
+                if net_res_dep + payload.amount_vnd > totals.reservation_deposit_due_vnd:
                     raise FinancialObligationExceededError(
                         "Receipt would exceed the quoted reservation deposit obligation."
                     )
@@ -588,10 +635,10 @@ def record_manual_receipt(
                     )
             elif (
                 payload.category == ManualReceiptCategory.RENTAL_PREPAYMENT
-                and payload.amount_vnd > totals.outstanding_rental_obligation_vnd
+                and payload.amount_vnd > totals.uncollected_rental_receipt_cap_vnd
             ):
                 raise FinancialObligationExceededError(
-                    "Receipt would exceed the outstanding rental and approved charge obligation."
+                    "Receipt would exceed the uncollected rental and approved charge obligation."
                 )
 
         clearing_acc = _clearing_account_for_method(payload.payment_method)
@@ -1084,6 +1131,150 @@ def decide_proposed_charge(
         execute_fn=_run,
     )
     return ProposedChargeResponse.model_validate(body)
+
+
+def allocate_liability_to_order(
+    db: Session,
+    ctx: TenantContext,
+    *,
+    order_id: UUID,
+    payload: AllocateLiabilityToOrderInput,
+    idempotency_key: str,
+) -> FinancialJournalEntryResponse:
+    """Explicitly allocate a reservation deposit or apply a rental prepayment against order AR.
+
+    Never auto-converts deposits to revenue silently and never permits security deposit deduction.
+    """
+    fingerprint = compute_request_fingerprint(
+        {
+            "order_id": str(order_id),
+            "source_category": payload.source_category.value,
+            "amount_vnd": payload.amount_vnd,
+            "reason": payload.reason,
+        }
+    )
+
+    def _run() -> tuple[UUID | None, dict[str, Any]]:
+        order = _lock_order(db, ctx.tenant_id, order_id)
+        if order.status not in _RECEIPT_ALLOWED_ORDER_STATUSES:
+            raise InvalidStateTransitionError(
+                f"Cannot allocate liability while order status is '{order.status}'."
+            )
+        if order.financial_settlement_status == FinancialSettlementStatus.SETTLED.value:
+            raise InvalidStateTransitionError(
+                "Order is already financially settled; cannot post new allocations."
+            )
+
+        totals = _compute_order_totals(db, ctx.tenant_id, order)
+
+        # Ensure the quoted rental charge AR obligation is explicitly posted on the ledger
+        # before applying liabilities against AR_RENTAL_RECEIVABLE.
+        if totals.posted_rental_charge_vnd == 0 and totals.rental_charge_due_vnd > 0:
+            post_journal_entry_in_tx(
+                db,
+                ctx,
+                order_id=order.id,
+                operation_type=LedgerOperationType.POST_RENTAL_CHARGE,
+                business_reference=f"{order.order_code}:RENTAL_CHARGE",
+                verification_status=PaymentVerificationStatus.INTERNAL_OBLIGATION,
+                description=f"Recognized rental charge obligation for {order.order_code}",
+                lines=[
+                    BalancedLineSpec(
+                        account_code=FinancialAccountCode.AR_RENTAL_RECEIVABLE,
+                        direction=LedgerDirection.DEBIT,
+                        amount_vnd=totals.rental_charge_due_vnd,
+                        financial_category=FinancialCategory.RENTAL_CHARGE,
+                        memo="Quoted rental charge receivable",
+                    ),
+                    BalancedLineSpec(
+                        account_code=FinancialAccountCode.REVENUE_RENTAL,
+                        direction=LedgerDirection.CREDIT,
+                        amount_vnd=totals.rental_charge_due_vnd,
+                        financial_category=FinancialCategory.RENTAL_CHARGE,
+                        memo="Rental service charge obligation",
+                    ),
+                ],
+                lock_order=False,
+            )
+
+        receipt_cat = (
+            ManualReceiptCategory.RESERVATION_DEPOSIT
+            if payload.source_category == AllocationSourceCategory.RESERVATION_DEPOSIT
+            else ManualReceiptCategory.RENTAL_PREPAYMENT
+        )
+        unallocated = totals.refundable_for_category(receipt_cat)
+        committed_refunds = _committed_pending_refund_amount(
+            db, ctx.tenant_id, order.id, receipt_cat
+        )
+        available = unallocated - committed_refunds
+        if payload.amount_vnd > available:
+            raise FinancialObligationExceededError(
+                f"Allocation ({payload.amount_vnd:,} VND) exceeds unallocated, unreserved "
+                f"{receipt_cat.value} liability ({max(0, available):,} VND)."
+            )
+
+        if payload.amount_vnd > totals.outstanding_rental_obligation_vnd:
+            raise FinancialObligationExceededError(
+                f"Allocation ({payload.amount_vnd:,} VND) exceeds remaining outstanding "
+                f"rental/charge AR ({totals.outstanding_rental_obligation_vnd:,} VND)."
+            )
+
+        is_res_dep = payload.source_category == AllocationSourceCategory.RESERVATION_DEPOSIT
+        liability_acc = (
+            FinancialAccountCode.LIABILITY_RESERVATION_DEPOSIT
+            if is_res_dep
+            else FinancialAccountCode.LIABILITY_RENTAL_PREPAYMENT
+        )
+        op_type = (
+            LedgerOperationType.ALLOCATE_RESERVATION_DEPOSIT
+            if is_res_dep
+            else LedgerOperationType.APPLY_RENTAL_PREPAYMENT
+        )
+        fin_cat = (
+            FinancialCategory.DEPOSIT_ALLOCATION
+            if is_res_dep
+            else FinancialCategory.PREPAYMENT_APPLICATION
+        )
+
+        entry = post_journal_entry_in_tx(
+            db,
+            ctx,
+            order_id=order.id,
+            operation_type=op_type,
+            business_reference=f"{order.order_code}:{op_type.value}",
+            verification_status=PaymentVerificationStatus.INTERNAL_OBLIGATION,
+            description=f"{op_type.value} for {order.order_code}: {payload.reason}",
+            lines=[
+                BalancedLineSpec(
+                    account_code=liability_acc,
+                    direction=LedgerDirection.DEBIT,
+                    amount_vnd=payload.amount_vnd,
+                    financial_category=fin_cat,
+                    memo=payload.reason,
+                ),
+                BalancedLineSpec(
+                    account_code=FinancialAccountCode.AR_RENTAL_RECEIVABLE,
+                    direction=LedgerDirection.CREDIT,
+                    amount_vnd=payload.amount_vnd,
+                    financial_category=fin_cat,
+                    memo=payload.reason,
+                ),
+            ],
+            lock_order=False,
+        )
+        resp = _build_entry_response(db, ctx.tenant_id, entry)
+        return entry.id, resp.model_dump(mode="json", by_alias=False)
+
+    _, body = execute_idempotent_operation(
+        db,
+        ctx,
+        operation=f"settlement.alloc.{order_id}",
+        idempotency_key=idempotency_key,
+        request_fingerprint=fingerprint,
+        success_status_code=201,
+        execute_fn=_run,
+    )
+    return FinancialJournalEntryResponse.model_validate(body)
 
 
 def finalize_order_settlement(

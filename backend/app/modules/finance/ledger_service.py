@@ -44,7 +44,7 @@ from app.modules.finance.models import (
     LedgerOperationType,
     PaymentVerificationStatus,
 )
-from app.modules.rental.models import RentalOrder
+from app.modules.rental.models import FinancialSettlementStatus, RentalOrder
 from app.modules.tenancy.context import TenantContext
 
 IDEMPOTENCY_PROCESSING_LEASE = timedelta(minutes=5)
@@ -153,6 +153,8 @@ def _generate_entry_number(operation_type: LedgerOperationType) -> str:
         LedgerOperationType.RECORD_RESERVATION_DEPOSIT_RECEIPT: "JE-RDEP",
         LedgerOperationType.RECORD_RENTAL_PREPAYMENT_RECEIPT: "JE-PREP",
         LedgerOperationType.RECORD_SECURITY_DEPOSIT_RECEIPT: "JE-SDEP",
+        LedgerOperationType.ALLOCATE_RESERVATION_DEPOSIT: "JE-ALLOC",
+        LedgerOperationType.APPLY_RENTAL_PREPAYMENT: "JE-APPLY",
         LedgerOperationType.POST_APPROVED_DAMAGE_CHARGE: "JE-DMG",
         LedgerOperationType.POST_APPROVED_LATE_CHARGE: "JE-LATE",
         LedgerOperationType.RECORD_REFUND: "JE-REF",
@@ -600,8 +602,9 @@ def reverse_journal_entry(
                 "Financial journal entry was not found for the current tenant."
             )
 
+        locked_order: RentalOrder | None = None
         if original.order_id is not None:
-            _lock_tenant_order(db, ctx.tenant_id, original.order_id)
+            locked_order = _lock_tenant_order(db, ctx.tenant_id, original.order_id)
 
         if original.operation_type == LedgerOperationType.POST_REVERSAL.value:
             raise LedgerReversalError("Cannot reverse a reversal journal entry.")
@@ -693,6 +696,19 @@ def reverse_journal_entry(
                     f"Journal entry {original.entry_number} has already been reversed."
                 ) from exc
             raise
+
+        # If a historical entry on an already-settled order is reversed, atomically reopen
+        # settlement status so the order never falsely reports 'settled' after reversal.
+        if (
+            locked_order is not None
+            and locked_order.financial_settlement_status
+            == FinancialSettlementStatus.SETTLED.value
+        ):
+            locked_order.financial_settlement_status = (
+                FinancialSettlementStatus.PENDING_SETTLEMENT.value
+            )
+            locked_order.updated_at = now
+            db.flush()
 
         entry_resp = _build_entry_response(db, ctx.tenant_id, reversal_entry)
         resp = FinancialReversalResponse(

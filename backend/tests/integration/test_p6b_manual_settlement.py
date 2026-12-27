@@ -369,13 +369,16 @@ def test_full_manual_settlement_workflow_and_rbac_and_sod(
         assert r_dec.json()["status"] == "approved"
         assert r_dec.json()["journalEntryId"] is not None
 
-        # Verify security deposit stays intact at 1,000,000 while 200,000 damage charge is due
+        # Verify security deposit stays intact at 1,000,000 and unallocated funds do NOT
+        # silently reduce outstanding AR before explicit allocation!
         s1 = client.get(f"/api/v1/finance/orders/{order_a}/summary", headers=owner_a).json()
         assert s1["securityDepositRefundableVnd"] == 1_000_000
         assert s1["approvedDamageChargesVnd"] == 200_000
-        assert s1["outstandingRentalObligationVnd"] == 200_000
+        assert s1["outstandingRentalObligationVnd"] == 2_200_000
+        assert s1["reservationDepositAllocatedVnd"] == 0
+        assert s1["rentalPrepaymentAppliedVnd"] == 0
         assert s1["canSettle"] is False
-        assert len(s1["settlementBlockers"]) >= 2
+        assert len(s1["settlementBlockers"]) >= 3
 
         # Attempting to settle while blockers exist -> 409 SETTLEMENT_BLOCKED
         r_settle_blocked = client.post(
@@ -477,6 +480,29 @@ def test_full_manual_settlement_workflow_and_rbac_and_sod(
             json={"resolutionReason": "Tailoring completed and approved damage fee recorded."},
         )
         assert r_res_inc.status_code == 200
+
+        # Explicitly allocate reservation deposit (500k) and apply rental prepayment (1.7M) to AR
+        r_alloc_dep = client.post(
+            f"/api/v1/finance/orders/{order_a}/allocations",
+            headers={**owner_a, "Idempotency-Key": "alloc-dep-01"},
+            json={
+                "sourceCategory": "reservation_deposit",
+                "amountVnd": 500_000,
+                "reason": "Apply reservation deposit against recognized rental AR",
+            },
+        )
+        assert r_alloc_dep.status_code == 201, r_alloc_dep.text
+
+        r_apply_prep = client.post(
+            f"/api/v1/finance/orders/{order_a}/allocations",
+            headers={**owner_a, "Idempotency-Key": "apply-prep-01"},
+            json={
+                "sourceCategory": "rental_prepayment",
+                "amountVnd": 1_700_000,
+                "reason": "Apply rental prepayment against rental and approved damage AR",
+            },
+        )
+        assert r_apply_prep.status_code == 201, r_apply_prep.text
 
         # Cashier cannot finalize settlement (403)
         assert (
