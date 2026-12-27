@@ -11,6 +11,7 @@ import { PhotoDeliveryPage } from "./pages/PhotoDeliveryPage";
 import { RentalPolicyPage } from "./pages/RentalPolicyPage";
 import { SessionsPage } from "./pages/SessionsPage";
 import { StaffManagementPage } from "./pages/StaffManagementPage";
+import { StudioSchedulingPage } from "./pages/StudioSchedulingPage";
 import { TenantBrandingProvider, useTenantBranding } from "./theme/BrandingProvider";
 
 type ActiveTab =
@@ -18,6 +19,7 @@ type ActiveTab =
   | "orders"
   | "custody"
   | "calendar"
+  | "studio"
   | "finance"
   | "photos"
   | "staff"
@@ -150,6 +152,7 @@ function StudioFlowShell() {
   const canManagePolicy = tenantCtx?.permissions.includes("rental.policy:manage") ?? false;
   const canReadFinance = tenantCtx?.permissions.includes("finance.ledger:read") ?? false;
   const canReadPhotos = tenantCtx?.permissions.includes("photo.album:read") ?? false;
+  const canReadStudio = tenantCtx?.permissions.includes("studio.booking:read") ?? false;
 
   return (
     <div className="sf-shell">
@@ -199,6 +202,15 @@ function StudioFlowShell() {
             >
               Availability Calendar
             </button>
+            {canReadStudio && (
+              <button
+                type="button"
+                className={activeTab === "studio" ? "active" : ""}
+                onClick={() => setActiveTab("studio")}
+              >
+                Studio Scheduling
+              </button>
+            )}
             {canReadFinance && (
               <button
                 type="button"
@@ -309,6 +321,8 @@ function StudioFlowShell() {
           <CustodyIncidentsPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "calendar" ? (
           <AvailabilityCalendarPage client={client} permissions={tenantCtx.permissions} />
+        ) : activeTab === "studio" ? (
+          <StudioSchedulingPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "finance" ? (
           <FinanceSettlementPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "photos" ? (

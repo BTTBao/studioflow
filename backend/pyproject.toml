@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-settings>=2.6.0,<3.0.0",
     "pyjwt>=2.10.0,<3.0.0",
     "python-multipart>=0.0.18,<1.0.0",
+    "redis>=5.2.0,<6.0.0",
     "sqlalchemy>=2.0.36,<2.2.0",
     "uvicorn[standard]>=0.32.0,<1.0.0",
 ]
@@ -162,4 +163,20 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.photo_delivery",
+]
+
+[[tool.importlinter.contracts]]
+name = "Other modules do not depend on Studio Scheduling"
+type = "forbidden"
+source_modules = [
+    "app.modules.identity",
+    "app.modules.rbac",
+    "app.modules.tenancy",
+    "app.modules.catalog",
+    "app.modules.rental",
+    "app.modules.finance",
+    "app.modules.photo_delivery",
+]
+forbidden_modules = [
+    "app.modules.scheduling",
 ]

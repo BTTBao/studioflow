@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
@@ -52,6 +54,20 @@ def build_tenant_object_key(
     return validate_storage_key(key)
 
 
+@dataclass(frozen=True, slots=True)
+class StoredObjectInfo:
+    key: str
+    size_bytes: int
+    last_modified: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class StaleMultipartUploadInfo:
+    key: str
+    upload_id: str
+    initiated_at: datetime
+
+
 class PhotoStorageAdapter(Protocol):
     """Storage abstraction supporting local private dev/test storage and S3/R2-compatible stores."""
 
@@ -67,6 +83,12 @@ class PhotoStorageAdapter(Protocol):
     def delete(self, key: str) -> None: ...
 
     def exists(self, key: str) -> bool: ...
+
+    def list_objects(self, prefix: str) -> list[StoredObjectInfo]: ...
+
+    def list_multipart_uploads(self, prefix: str) -> list[StaleMultipartUploadInfo]: ...
+
+    def abort_multipart_upload(self, key: str, upload_id: str) -> None: ...
 
     def generate_presigned_get_url(
         self,
@@ -139,6 +161,38 @@ class LocalPrivatePhotoStorage:
     def exists(self, key: str) -> bool:
         target = self._resolve_safe_path(key)
         return target.is_file()
+
+    def list_objects(self, prefix: str) -> list[StoredObjectInfo]:
+        cleaned = prefix.strip("/")
+        if ".." in cleaned or "\\" in cleaned or "\x00" in cleaned:
+            raise InvalidImageUploadError("Invalid object storage prefix.")
+        root = (self._base_dir / cleaned).resolve()
+        if not root.is_relative_to(self._base_dir):
+            raise InvalidImageUploadError("Storage prefix escapes private storage root.")
+        if not root.exists():
+            return []
+
+        results: list[StoredObjectInfo] = []
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            rel_key = path.relative_to(self._base_dir).as_posix()
+            stat = path.stat()
+            results.append(
+                StoredObjectInfo(
+                    key=rel_key,
+                    size_bytes=stat.st_size,
+                    last_modified=datetime.fromtimestamp(stat.st_mtime, tz=UTC),
+                )
+            )
+        return results
+
+    def list_multipart_uploads(self, prefix: str) -> list[StaleMultipartUploadInfo]:
+        _ = prefix
+        return []
+
+    def abort_multipart_upload(self, key: str, upload_id: str) -> None:
+        _ = (key, upload_id)
 
     def generate_presigned_get_url(
         self,
@@ -362,6 +416,83 @@ class S3CompatiblePhotoStorage:
             raise mapped from exc
         except BotoCoreError as exc:
             raise StorageBackendError("Object storage transport error during head.") from exc
+
+    def list_objects(self, prefix: str) -> list[StoredObjectInfo]:
+        cleaned = prefix.lstrip("/")
+        if ".." in cleaned or "\\" in cleaned or "\x00" in cleaned:
+            raise InvalidImageUploadError("Invalid object storage prefix.")
+        results: list[StoredObjectInfo] = []
+        continuation_token: str | None = None
+        try:
+            while True:
+                kwargs: dict[str, Any] = {"Bucket": self._bucket, "Prefix": cleaned}
+                if continuation_token:
+                    kwargs["ContinuationToken"] = continuation_token
+                resp = self._client.list_objects_v2(**kwargs)
+                for obj in resp.get("Contents", []):
+                    key = str(obj["Key"])
+                    last_mod = obj["LastModified"]
+                    if last_mod.tzinfo is None:
+                        last_mod = last_mod.replace(tzinfo=UTC)
+                    results.append(
+                        StoredObjectInfo(
+                            key=key,
+                            size_bytes=int(obj.get("Size", 0)),
+                            last_modified=last_mod.astimezone(UTC),
+                        )
+                    )
+                if not resp.get("IsTruncated"):
+                    break
+                continuation_token = resp.get("NextContinuationToken")
+            return results
+        except ClientError as exc:
+            raise self._map_client_error(exc, operation="list_objects_v2") from exc
+        except BotoCoreError as exc:
+            raise StorageBackendError("Object storage transport error during list.") from exc
+
+    def list_multipart_uploads(self, prefix: str) -> list[StaleMultipartUploadInfo]:
+        cleaned = prefix.lstrip("/")
+        if ".." in cleaned or "\\" in cleaned or "\x00" in cleaned:
+            raise InvalidImageUploadError("Invalid object storage prefix.")
+        results: list[StaleMultipartUploadInfo] = []
+        try:
+            resp = self._client.list_multipart_uploads(Bucket=self._bucket, Prefix=cleaned)
+            for item in resp.get("Uploads", []):
+                initiated = item["Initiated"]
+                if initiated.tzinfo is None:
+                    initiated = initiated.replace(tzinfo=UTC)
+                results.append(
+                    StaleMultipartUploadInfo(
+                        key=str(item["Key"]),
+                        upload_id=str(item["UploadId"]),
+                        initiated_at=initiated.astimezone(UTC),
+                    )
+                )
+            return results
+        except ClientError as exc:
+            raise self._map_client_error(exc, operation="list_multipart_uploads") from exc
+        except BotoCoreError as exc:
+            raise StorageBackendError(
+                "Object storage transport error listing multipart uploads."
+            ) from exc
+
+    def abort_multipart_upload(self, key: str, upload_id: str) -> None:
+        validated = validate_storage_key(key)
+        try:
+            self._client.abort_multipart_upload(
+                Bucket=self._bucket,
+                Key=validated,
+                UploadId=upload_id,
+            )
+        except ClientError as exc:
+            mapped = self._map_client_error(exc, operation="abort_multipart_upload")
+            if isinstance(mapped, ResourceNotFoundError):
+                return
+            raise mapped from exc
+        except BotoCoreError as exc:
+            raise StorageBackendError(
+                "Object storage transport error aborting multipart upload."
+            ) from exc
 
     def generate_presigned_get_url(
         self,

@@ -276,6 +276,24 @@ class ZipExportConcurrencyError(AppError):
     message = "Too many concurrent ZIP exports are in progress. Please retry shortly."
 
 
+class StudioResourceConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "STUDIO_RESOURCE_CONFLICT"
+    message = "One or more assigned studio resources already have an overlapping confirmed booking."
+
+
+class StudioResourceUnavailableError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "STUDIO_RESOURCE_UNAVAILABLE"
+    message = "One or more assigned studio resources are unavailable or inactive for this window."
+
+
+class CoordinationBackendError(AppError):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "COORDINATION_UNAVAILABLE"
+    message = "Distributed coordination service is temporarily unavailable. Retry shortly."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

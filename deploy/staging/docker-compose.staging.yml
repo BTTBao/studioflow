@@ -1,0 +1,76 @@
+# ==============================================================================
+# StudioFlow — Staging Deployment Template (NO REAL SECRETS COMMITTED)
+# All secrets MUST be injected via a secret manager or CI/CD environment.
+# Financial confirmation and manual settlement sandboxes remain DISABLED.
+# ==============================================================================
+services:
+  api:
+    image: ${STUDIOFLOW_API_IMAGE:-studioflow-api:staging}
+    restart: unless-stopped
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "${UVICORN_WORKERS:-2}"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - "${TRUSTED_PROXY_IPS:-172.16.0.0/12}"
+    environment:
+      APP_ENV: staging
+      DATABASE_URL: ${STAGING_DATABASE_URL:-postgresql+psycopg://studioflow:REPLACE_ME@postgres:5432/studioflow_staging}
+      JWT_SECRET_KEY: ${STAGING_JWT_SECRET_KEY:-REPLACE_WITH_32_BYTE_SECRET_MANAGER_VALUE}
+      AUTH_COOKIE_SECURE: "true"
+      AUTH_COOKIE_SAMESITE: lax
+      CORS_ORIGINS: ${STAGING_CORS_ORIGINS:-["https://staging.studioflow.vn"]}
+      TRUSTED_BRANDING_LOGO_ORIGINS: ${STAGING_LOGO_ORIGINS:-["https://cdn.studioflow.vn"]}
+      # Financial & confirmation safety gates MUST remain closed
+      RENTAL_CONFIRMATION_POLICY_APPROVED: "false"
+      RENTAL_SANDBOX_CONFIRMATION_ENABLED: "false"
+      FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED: "false"
+      # Distributed Redis coordination (multi-worker safe)
+      REDIS_ENABLED: "true"
+      REDIS_URL: ${STAGING_REDIS_URL:-rediss://default:REPLACE_ME@redis:6379/0}
+      REDIS_TLS_ENABLED: ${STAGING_REDIS_TLS_ENABLED:-true}
+      REDIS_KEY_PREFIX: studioflow_staging
+      PHOTO_ZIP_MAX_CONCURRENT_JOBS: "4"
+      PHOTO_ZIP_LEASE_TTL_SECONDS: "60"
+      # Private S3 / Cloudflare R2 object storage
+      PHOTO_STORAGE_BACKEND: s3
+      PHOTO_S3_ENDPOINT_URL: ${STAGING_S3_ENDPOINT_URL:-https://ACCOUNT_ID.r2.cloudflarestorage.com}
+      PHOTO_S3_BUCKET: ${STAGING_S3_BUCKET:-studioflow-staging-photos-private}
+      PHOTO_S3_REGION: ${STAGING_S3_REGION:-auto}
+      PHOTO_S3_ACCESS_KEY_ID: ${STAGING_S3_ACCESS_KEY_ID:-REPLACE_VIA_SECRET_MANAGER}
+      PHOTO_S3_SECRET_ACCESS_KEY: ${STAGING_S3_SECRET_ACCESS_KEY:-REPLACE_VIA_SECRET_MANAGER}
+      PHOTO_PORTAL_DOWNLOAD_MODE: proxy
+      PHOTO_RECONCILE_GRACE_PERIOD_SECONDS: "86400"
+      # Restricted metrics scraping
+      METRICS_BEARER_TOKEN: ${STAGING_METRICS_BEARER_TOKEN:-REPLACE_VIA_SECRET_MANAGER}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/livez', timeout=2)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - studioflow_internal
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "443:443"
+    volumes:
+      - ./nginx.staging.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${STAGING_TLS_CERT_DIR:-./certs}:/etc/nginx/certs:ro
+    networks:
+      - studioflow_internal
+
+networks:
+  studioflow_internal:
+    driver: bridge
