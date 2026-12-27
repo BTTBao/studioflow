@@ -3,9 +3,11 @@ import type {
   PhotoAlbumDTO,
   PhotoProductionJobDTO,
   PhotoProductionStatus,
+  PhotoProductionTaskDTO,
   ServiceBookingDTO,
   StudioFlowClient,
 } from "../api/client";
+import { formatTenantDisplayDateTime } from "../utils/dates";
 
 interface PhotoProductionBoardPageProps {
   client: StudioFlowClient;
@@ -30,6 +32,15 @@ export function PhotoProductionBoardPage({
   const [jobNotes, setJobNotes] = useState("");
   const [albumSelectionByJob, setAlbumSelectionByJob] = useState<Record<string, string>>({});
   const [editedInputByJob, setEditedInputByJob] = useState<Record<string, number>>({});
+
+  // B3: Production task & reopen state
+  const [taskTitleByJob, setTaskTitleByJob] = useState<Record<string, string>>({});
+  const [taskTypeByJob, setTaskTypeByJob] = useState<
+    Record<string, "culling" | "retouching" | "color_grading" | "qa_review" | "album_prep" | "other">
+  >({});
+  const [reopenJobTarget, setReopenJobTarget] = useState<PhotoProductionJobDTO | null>(null);
+  const [reopenReason, setReopenReason] = useState("Customer requested retouching revision");
+  const [expandedAuditJobId, setExpandedAuditJobId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -145,6 +156,58 @@ export function PhotoProductionBoardPage({
     }
   }
 
+  async function handleAddTask(job: PhotoProductionJobDTO) {
+    const title = (taskTitleByJob[job.id] ?? "").trim();
+    if (!title) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await client.addProductionTask(job.id, {
+        title,
+        taskType: taskTypeByJob[job.id] ?? "retouching",
+      });
+      setTaskTitleByJob((prev) => ({ ...prev, [job.id]: "" }));
+      await loadData();
+      setNotice(`Added production task "${title}" to ${job.serviceBookingCode}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add production task.");
+    }
+  }
+
+  async function handleToggleTaskStatus(job: PhotoProductionJobDTO, task: PhotoProductionTaskDTO) {
+    const nextStatus: PhotoProductionTaskDTO["status"] =
+      task.status === "done" ? "todo" : "done";
+    setError(null);
+    setNotice(null);
+    try {
+      await client.updateProductionTask(job.id, task.id, nextStatus);
+      await loadData();
+      setNotice(`Task "${task.title}" marked ${nextStatus}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update production task.");
+    }
+  }
+
+  async function handleSubmitReopen(e: FormEvent) {
+    e.preventDefault();
+    if (!reopenJobTarget) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const reopened = await client.reopenProductionJob(
+        reopenJobTarget.id,
+        reopenJobTarget.version,
+        reopenReason.trim() || "Revision requested",
+      );
+      setJobs((prev) => prev.map((j) => (j.id === reopened.id ? reopened : j)));
+      setReopenJobTarget(null);
+      await loadData();
+      setNotice(`Reopened production job ${reopened.serviceBookingCode} to in_progress.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reopen production job.");
+    }
+  }
+
   const nextStatusMap: Partial<Record<PhotoProductionStatus, PhotoProductionStatus>> = {
     not_started: "in_progress",
     in_progress: "ready_for_review",
@@ -217,12 +280,13 @@ export function PhotoProductionBoardPage({
           </select>
         </label>
 
+        <div className="sf-table-wrap">
         <table className="sf-table" data-testid="photo-production-table">
           <thead>
             <tr>
               <th>Booking &amp; Customer</th>
               <th>Status</th>
-              <th>Editing Progress</th>
+              <th>Editing Progress &amp; Tasks</th>
               <th>Linked Album &amp; Favorites</th>
               <th>Delivery Readiness</th>
               <th>Actions</th>
@@ -232,6 +296,11 @@ export function PhotoProductionBoardPage({
             {jobs.map((job) => {
               const customerAlbums = albums.filter((a) => a.customerId === job.customerId);
               const nextStatus = nextStatusMap[job.status];
+              const remainingTasks = job.tasks.filter((t) => t.status !== "done").length;
+              const canReopenStatus =
+                job.status === "ready_for_review" ||
+                job.status === "ready_for_delivery" ||
+                job.status === "delivered";
               return (
                 <tr key={job.id} data-testid={`prod-row-${job.serviceBookingCode}`}>
                   <td>
@@ -241,6 +310,31 @@ export function PhotoProductionBoardPage({
                       Op: <strong data-testid={`prod-op-status-${job.serviceBookingCode}`}>{job.operationalCompletionStatus}</strong> | Fin:{" "}
                       <span data-testid={`prod-fin-status-${job.serviceBookingCode}`}>{job.financialSettlementStatus}</span>
                     </div>
+                    <button
+                      type="button"
+                      style={{ marginTop: "0.35rem", fontSize: "0.8rem" }}
+                      data-testid={`prod-audit-toggle-${job.serviceBookingCode}`}
+                      onClick={() =>
+                        setExpandedAuditJobId((prev) => (prev === job.id ? null : job.id))
+                      }
+                    >
+                      History ({job.events.length})
+                    </button>
+                    {expandedAuditJobId === job.id && (
+                      <ul
+                        style={{ marginTop: "0.4rem", paddingLeft: "1rem", fontSize: "0.8rem" }}
+                        data-testid={`prod-audit-list-${job.serviceBookingCode}`}
+                      >
+                        {job.events.slice(0, 8).map((ev) => (
+                          <li key={ev.id}>
+                            <strong>{ev.eventType}</strong>
+                            {ev.toStatus ? ` → ${ev.toStatus}` : ""} (
+                            {formatTenantDisplayDateTime(ev.occurredAt)})
+                            {ev.notes ? `: ${ev.notes}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </td>
                   <td>
                     <span className="sf-badge" data-testid={`prod-status-${job.serviceBookingCode}`}>
@@ -280,6 +374,78 @@ export function PhotoProductionBoardPage({
                         </button>
                       </div>
                     )}
+                    <div style={{ marginTop: "0.5rem" }} data-testid={`prod-tasks-box-${job.serviceBookingCode}`}>
+                      <strong style={{ fontSize: "0.85rem" }}>
+                        Tasks ({job.tasks.length - remainingTasks}/{job.tasks.length} done, {remainingTasks} remaining)
+                      </strong>
+                      {job.tasks.length > 0 && (
+                        <ul style={{ margin: "0.25rem 0", paddingLeft: "1rem" }}>
+                          {job.tasks.map((task) => (
+                            <li key={task.id} data-testid={`prod-task-item-${task.id}`}>
+                              <label style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                                <input
+                                  type="checkbox"
+                                  data-testid={`prod-task-toggle-${task.id}`}
+                                  checked={task.status === "done"}
+                                  disabled={!canManage}
+                                  onChange={() => void handleToggleTaskStatus(job, task)}
+                                />
+                                <span
+                                  style={{
+                                    textDecoration: task.status === "done" ? "line-through" : "none",
+                                  }}
+                                >
+                                  [{task.taskType}] {task.title}
+                                </span>
+                              </label>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {canManage && job.status !== "delivered" && (
+                        <div className="sf-row" style={{ gap: "0.35rem", marginTop: "0.35rem", flexWrap: "wrap" }}>
+                          <input
+                            type="text"
+                            placeholder="Add task (e.g. Skin retouch)"
+                            data-testid={`prod-add-task-input-${job.serviceBookingCode}`}
+                            value={taskTitleByJob[job.id] ?? ""}
+                            onChange={(e) =>
+                              setTaskTitleByJob((prev) => ({ ...prev, [job.id]: e.target.value }))
+                            }
+                          />
+                          <select
+                            data-testid={`prod-add-task-type-${job.serviceBookingCode}`}
+                            value={taskTypeByJob[job.id] ?? "retouching"}
+                            onChange={(e) =>
+                              setTaskTypeByJob((prev) => ({
+                                ...prev,
+                                [job.id]: e.target.value as
+                                  | "culling"
+                                  | "retouching"
+                                  | "color_grading"
+                                  | "qa_review"
+                                  | "album_prep"
+                                  | "other",
+                              }))
+                            }
+                          >
+                            <option value="culling">Culling</option>
+                            <option value="retouching">Retouching</option>
+                            <option value="color_grading">Color Grading</option>
+                            <option value="qa_review">QA Review</option>
+                            <option value="album_prep">Album Prep</option>
+                            <option value="other">Other</option>
+                          </select>
+                          <button
+                            type="button"
+                            data-testid={`prod-add-task-btn-${job.serviceBookingCode}`}
+                            onClick={() => void handleAddTask(job)}
+                          >
+                            + Task
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </td>
                   <td>
                     {job.albumTitle ? (
@@ -356,6 +522,18 @@ export function PhotoProductionBoardPage({
                         Finalize Delivery
                       </button>
                     )}
+                    {canManage && canReopenStatus && (
+                      <button
+                        type="button"
+                        data-testid={`prod-reopen-${job.serviceBookingCode}`}
+                        onClick={() => {
+                          setReopenJobTarget(job);
+                          setReopenReason("Customer requested retouching revision");
+                        }}
+                      >
+                        Reopen
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
@@ -367,7 +545,34 @@ export function PhotoProductionBoardPage({
             )}
           </tbody>
         </table>
+        </div>
       </div>
+
+      {reopenJobTarget && (
+        <div className="sf-card" data-testid="prod-reopen-panel">
+          <h3>Reopen Production Job — {reopenJobTarget.serviceBookingCode}</h3>
+          <p className="sf-muted">
+            Moves job back to <code>in_progress</code> for revisions while preserving full audit
+            history.
+          </p>
+          <form className="sf-inline-form" onSubmit={(e) => void handleSubmitReopen(e)}>
+            <input
+              type="text"
+              data-testid="prod-reopen-reason-input"
+              value={reopenReason}
+              onChange={(e) => setReopenReason(e.target.value)}
+              placeholder="Revision reason"
+              required
+            />
+            <button type="submit" data-testid="prod-reopen-confirm-btn">
+              Confirm Reopen
+            </button>
+            <button type="button" onClick={() => setReopenJobTarget(null)}>
+              Cancel
+            </button>
+          </form>
+        </div>
+      )}
     </section>
   );
 }

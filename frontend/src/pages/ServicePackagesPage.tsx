@@ -20,6 +20,19 @@ export function ServicePackagesPage({ client, permissions }: ServicePackagesPage
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // B5: Edit Draft Package Version state
+  const [editDraftTarget, setEditDraftTarget] = useState<{
+    pkg: ServicePackageDTO;
+    versionId: string;
+    versionNumber: number;
+  } | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editCustomerDesc, setEditCustomerDesc] = useState("");
+  const [editDurationMin, setEditDurationMin] = useState(120);
+  const [editEditedCount, setEditEditedCount] = useState(2);
+  const [editDeliveredCount, setEditDeliveredCount] = useState(2);
+  const [editRefPriceVnd, setEditRefPriceVnd] = useState(4500000);
+
   // Create form state
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -169,6 +182,45 @@ export function ServicePackagesPage({ client, permissions }: ServicePackagesPage
       setPreview(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load package preview.");
+    }
+  }
+
+  function startEditPackageDraft(pkg: ServicePackageDTO) {
+    const draftVer = pkg.versions.find((v) => v.status === "draft");
+    if (!draftVer) return;
+    setEditDraftTarget({ pkg, versionId: draftVer.id, versionNumber: draftVer.versionNumber });
+    setEditName(draftVer.nameSnapshot);
+    setEditCustomerDesc(pkg.customerDescription ?? "");
+    setEditDurationMin(draftVer.plannedDurationMinutes);
+    setEditEditedCount(draftVer.includedEditedPhotosCount);
+    setEditDeliveredCount(draftVer.includedDeliveredPhotosCount);
+    setEditRefPriceVnd(draftVer.referencePriceVnd);
+  }
+
+  async function handleSavePackageDraft(e: FormEvent) {
+    e.preventDefault();
+    if (!editDraftTarget) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await client.updateServicePackageDraft(
+        editDraftTarget.pkg.id,
+        editDraftTarget.versionId,
+        {
+          expectedVersion: editDraftTarget.pkg.version,
+          name: editName.trim(),
+          customerDescription: editCustomerDesc.trim() || null,
+          plannedDurationMinutes: editDurationMin,
+          includedEditedPhotosCount: editEditedCount,
+          includedDeliveredPhotosCount: editDeliveredCount,
+          referencePriceVnd: editRefPriceVnd,
+        },
+      );
+      setEditDraftTarget(null);
+      await loadPackages();
+      setNotice(`Updated draft package ${updated.code} v${editDraftTarget.versionNumber}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update draft package.");
     }
   }
 
@@ -366,6 +418,7 @@ export function ServicePackagesPage({ client, permissions }: ServicePackagesPage
 
       <div className="sf-card">
         <h3>Studio Service Packages &amp; Version History</h3>
+        <div className="sf-table-wrap">
         <table className="sf-table" data-testid="service-packages-table">
           <thead>
             <tr>
@@ -413,13 +466,22 @@ export function ServicePackagesPage({ client, permissions }: ServicePackagesPage
                       Preview
                     </button>
                     {canManage && draftVer && pkg.status !== "archived" && (
-                      <button
-                        type="button"
-                        data-testid={`publish-pkg-${pkg.code}`}
-                        onClick={() => void handlePublish(pkg, draftVer.id)}
-                      >
-                        Publish v{draftVer.versionNumber}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          data-testid={`edit-draft-pkg-${pkg.code}`}
+                          onClick={() => startEditPackageDraft(pkg)}
+                        >
+                          Edit Draft
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`publish-pkg-${pkg.code}`}
+                          onClick={() => void handlePublish(pkg, draftVer.id)}
+                        >
+                          Publish v{draftVer.versionNumber}
+                        </button>
+                      </>
                     )}
                     {canManage && !draftVer && pkg.status === "active" && (
                       <button
@@ -450,7 +512,86 @@ export function ServicePackagesPage({ client, permissions }: ServicePackagesPage
             )}
           </tbody>
         </table>
+        </div>
       </div>
+
+      {editDraftTarget && (
+        <div className="sf-card" data-testid="edit-pkg-draft-panel">
+          <h3>
+            Edit Draft Package: {editDraftTarget.pkg.code} (v{editDraftTarget.versionNumber})
+          </h3>
+          <form className="sf-form" onSubmit={(e) => void handleSavePackageDraft(e)}>
+            <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+              <label>
+                Package Name
+                <input
+                  data-testid="edit-pkg-name-input"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Duration (minutes)
+                <input
+                  type="number"
+                  min={15}
+                  max={2880}
+                  value={editDurationMin}
+                  onChange={(e) => setEditDurationMin(Number(e.target.value))}
+                  required
+                />
+              </label>
+              <label>
+                Edited Target
+                <input
+                  type="number"
+                  min={0}
+                  value={editEditedCount}
+                  onChange={(e) => setEditEditedCount(Number(e.target.value))}
+                  required
+                />
+              </label>
+              <label>
+                Delivered Target
+                <input
+                  type="number"
+                  min={0}
+                  value={editDeliveredCount}
+                  onChange={(e) => setEditDeliveredCount(Number(e.target.value))}
+                  required
+                />
+              </label>
+              <label>
+                Reference Price (VND)
+                <input
+                  type="number"
+                  min={0}
+                  data-testid="edit-pkg-price-input"
+                  value={editRefPriceVnd}
+                  onChange={(e) => setEditRefPriceVnd(Number(e.target.value))}
+                  required
+                />
+              </label>
+            </div>
+            <label>
+              Customer Description
+              <input
+                value={editCustomerDesc}
+                onChange={(e) => setEditCustomerDesc(e.target.value)}
+              />
+            </label>
+            <div className="sf-row" style={{ gap: "0.5rem" }}>
+              <button type="submit" data-testid="save-pkg-draft-btn">
+                Save Draft Changes
+              </button>
+              <button type="button" onClick={() => setEditDraftTarget(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {preview && (
         <div className="sf-card" data-testid="pkg-preview-panel">

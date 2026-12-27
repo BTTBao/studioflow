@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { studioFlowClient, type TenantContextInfo } from "./api/client";
+import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { AvailabilityCalendarPage } from "./pages/AvailabilityCalendarPage";
 import { BrandingSettingsPage } from "./pages/BrandingSettingsPage";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
@@ -422,13 +423,21 @@ function StudioFlowShell() {
 }
 
 const PORTAL_ALBUM_PATH_RE = /^\/portal\/albums\/([0-9a-fA-F-]+)\/?$/;
+const ACCEPT_INVITE_PATH_RE = /^\/accept-invite\/?$/;
 
 export function App() {
   const portalMatch = PORTAL_ALBUM_PATH_RE.exec(window.location.pathname);
+  const isAcceptInvite = ACCEPT_INVITE_PATH_RE.test(window.location.pathname);
 
   return (
     <TenantBrandingProvider>
-      {portalMatch ? <CustomerPortalPage albumId={portalMatch[1]} /> : <StudioFlowShell />}
+      {portalMatch ? (
+        <CustomerPortalPage albumId={portalMatch[1]} />
+      ) : isAcceptInvite ? (
+        <AcceptInvitePage />
+      ) : (
+        <StudioFlowShell />
+      )}
     </TenantBrandingProvider>
   );
 }

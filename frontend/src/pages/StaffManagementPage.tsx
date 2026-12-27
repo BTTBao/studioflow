@@ -32,6 +32,10 @@ export function StaffManagementPage({ client, permissions }: StaffManagementPage
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState<TenantMemberDTO["role"]>("staff");
+  const [latestInviteLink, setLatestInviteLink] = useState<{
+    email: string;
+    url: string;
+  } | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!canRead) return;
@@ -95,6 +99,8 @@ export function StaffManagementPage({ client, permissions }: StaffManagementPage
         fullName: inviteName.trim(),
         role: inviteRole,
       });
+      const inviteUrl = `${window.location.origin}/accept-invite#token=${encodeURIComponent(created.inviteToken)}`;
+      setLatestInviteLink({ email: created.email, url: inviteUrl });
       setInviteEmail("");
       setInviteName("");
       setNotice(
@@ -291,6 +297,7 @@ export function StaffManagementPage({ client, permissions }: StaffManagementPage
             <input
               type="email"
               placeholder="Invite email"
+              data-testid="invite-email-input"
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               required
@@ -298,11 +305,13 @@ export function StaffManagementPage({ client, permissions }: StaffManagementPage
             <input
               type="text"
               placeholder="Full name"
+              data-testid="invite-fullname-input"
               value={inviteName}
               onChange={(e) => setInviteName(e.target.value)}
               required
             />
             <select
+              data-testid="invite-role-select"
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as TenantMemberDTO["role"])}
             >
@@ -312,8 +321,35 @@ export function StaffManagementPage({ client, permissions }: StaffManagementPage
                 </option>
               ))}
             </select>
-            <button type="submit">Create Invite</button>
+            <button type="submit" data-testid="create-invite-btn">
+              Create Invite
+            </button>
           </form>
+          {latestInviteLink && (
+            <div className="sf-notice" data-testid="generated-invite-link-box">
+              <div>
+                <strong>One-Time Staff Invite Link for {latestInviteLink.email}</strong> (shown
+                once — copy and send privately):
+              </div>
+              <div className="sf-row" style={{ gap: "0.5rem", marginTop: "0.4rem", flexWrap: "wrap" }}>
+                <code data-testid="generated-invite-link" style={{ wordBreak: "break-all" }}>
+                  {latestInviteLink.url}
+                </code>
+                <button
+                  type="button"
+                  data-testid="copy-invite-link-btn"
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.writeText(latestInviteLink.url)
+                      .then(() => setNotice("Invite link copied to clipboard."))
+                      .catch(() => setNotice("Copy failed — select and copy the link manually."));
+                  }}
+                >
+                  Copy Invite Link
+                </button>
+              </div>
+            </div>
+          )}
           <ul className="sf-list">
             {invites.map((inv) => (
               <li key={inv.id}>
