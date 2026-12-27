@@ -490,7 +490,7 @@ def test_p9c_automated_staging_readiness_smoke_suite(
                 headers=headers,
                 json={"expectedVersion": 1},
             )
-            assert confirm_blocked.status_code == 403
+            assert confirm_blocked.status_code == 409
             assert confirm_blocked.json()["error"]["code"] == "CONFIRMATION_POLICY_NOT_APPROVED"
 
         staging_app.state.engine.dispose()
