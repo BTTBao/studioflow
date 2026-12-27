@@ -74,6 +74,75 @@ class AssetCodeConflictError(AppError):
     message = "A rental asset with this code already exists for this tenant."
 
 
+class AssetInUseError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ASSET_IN_USE"
+    message = "Asset is referenced by rental history and cannot be deleted; retire it instead."
+
+
+class ResourceNotFoundError(AppError):
+    status_code = status.HTTP_404_NOT_FOUND
+    code = "RESOURCE_NOT_FOUND"
+    message = "Requested resource was not found for the specified tenant."
+
+
+class ResourceConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "RESOURCE_CONFLICT"
+    message = "A resource with the same unique identifier already exists for this tenant."
+
+
+class OptimisticConcurrencyError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "STALE_VERSION"
+    message = "The resource was modified by another request. Refresh and retry."
+
+
+class OrderNotEditableError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ORDER_NOT_EDITABLE"
+    message = "Only draft rental orders can be edited."
+
+
+class InvalidStateTransitionError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "INVALID_STATE_TRANSITION"
+    message = "Requested state transition is not permitted."
+
+
+class PolicyNotApprovedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "CONFIRMATION_POLICY_NOT_APPROVED"
+    message = (
+        "Rental order confirmation is blocked until the deposit and confirmation "
+        "business policy is formally approved."
+    )
+
+
+class AssetInCustodyError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ASSET_IN_CUSTODY"
+    message = "Physical asset is currently not in studio custody and cannot be handed over."
+
+
+class AssetUnavailableError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ASSET_UNAVAILABLE"
+    message = "Physical asset has an active operational block or open blocking incident."
+
+
+class IncidentAlreadyResolvedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "INCIDENT_ALREADY_RESOLVED"
+    message = "This operational incident has already been resolved."
+
+
+class CleaningBlockConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "CLEANING_BLOCK_CONFLICT"
+    message = "Overlapping active cleaning block already exists for this asset."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

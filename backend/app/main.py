@@ -2,12 +2,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import Settings
 from app.core.errors import register_exception_handlers
 from app.db.session import create_db_engine, create_session_factory
+from app.modules.catalog.router import router as catalog_router
 from app.modules.identity.router import router as identity_router
 from app.modules.rbac.router import router as rbac_router
+from app.modules.rental.custody_router import router as custody_router
+from app.modules.rental.order_router import router as rental_order_router
 from app.modules.rental.router import router as rental_router
 from app.modules.rental.spike_router import spike_router
 from app.modules.tenancy.router import router as tenancy_router
@@ -44,11 +48,22 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = session_factory
 
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Tenant-Id"],
+    )
+
     register_exception_handlers(app)
     app.include_router(identity_router)
     app.include_router(rbac_router)
     app.include_router(tenancy_router)
+    app.include_router(catalog_router)
     app.include_router(rental_router)
+    app.include_router(rental_order_router)
+    app.include_router(custody_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 

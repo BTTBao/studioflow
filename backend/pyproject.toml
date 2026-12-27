@@ -111,10 +111,21 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Tenancy module does not depend on Rental"
+name = "Tenancy module does not depend on Catalog or Rental"
 type = "forbidden"
 source_modules = [
     "app.modules.tenancy",
+]
+forbidden_modules = [
+    "app.modules.catalog",
+    "app.modules.rental",
+]
+
+[[tool.importlinter.contracts]]
+name = "Catalog module does not depend on Rental"
+type = "forbidden"
+source_modules = [
+    "app.modules.catalog",
 ]
 forbidden_modules = [
     "app.modules.rental",
