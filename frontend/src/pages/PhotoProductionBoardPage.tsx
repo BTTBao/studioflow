@@ -38,7 +38,7 @@ export function PhotoProductionBoardPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [selectedBookingId, setSelectedBookingId] = useState("");
+  const [selectedBookingId, setSelectedBookingId] = useState(prefillBookingId ?? "");
   const [jobNotes, setJobNotes] = useState("");
   const [albumSelectionByJob, setAlbumSelectionByJob] = useState<Record<string, string>>({});
   const [editedInputByJob, setEditedInputByJob] = useState<Record<string, number>>({});
@@ -85,11 +85,11 @@ export function PhotoProductionBoardPage({
   }, [loadData]);
 
   useEffect(() => {
-    if (prefillBookingId) {
+    if (prefillBookingId && bookings.some((b) => b.id === prefillBookingId)) {
       setSelectedBookingId(prefillBookingId);
       onPrefillConsumed?.();
     }
-  }, [prefillBookingId, onPrefillConsumed]);
+  }, [bookings, prefillBookingId, onPrefillConsumed]);
 
   async function handleCreateJob(e: FormEvent) {
     e.preventDefault();

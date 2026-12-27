@@ -33,8 +33,10 @@ export function PhotoDeliveryPage({
   const [notice, setNotice] = useState<string | null>(null);
 
   // Create album form
-  const [customerId, setCustomerId] = useState("");
-  const [title, setTitle] = useState("");
+  const [customerId, setCustomerId] = useState(prefillAlbumContext?.customerId ?? "");
+  const [title, setTitle] = useState(
+    prefillAlbumContext && !prefillAlbumContext.albumId ? prefillAlbumContext.suggestedTitle : "",
+  );
   const [description, setDescription] = useState("");
   const [allowDownload, setAllowDownload] = useState(true);
 
@@ -102,17 +104,21 @@ export function PhotoDeliveryPage({
     void loadListAndCustomers();
   }, [loadListAndCustomers]);
 
-  // Apply contextual prefill when jumping from PhotoProductionBoardPage
+  // Apply contextual prefill once customers/albums have loaded
   useEffect(() => {
     if (!prefillAlbumContext) return;
-    setCustomerId(prefillAlbumContext.customerId);
+    if (customers.some((c) => c.id === prefillAlbumContext.customerId)) {
+      setCustomerId(prefillAlbumContext.customerId);
+    }
     if (prefillAlbumContext.albumId) {
       setSelectedAlbumId(prefillAlbumContext.albumId);
     } else if (prefillAlbumContext.suggestedTitle) {
       setTitle(prefillAlbumContext.suggestedTitle);
     }
-    onPrefillConsumed?.();
-  }, [prefillAlbumContext, onPrefillConsumed]);
+    if (customers.length > 0) {
+      onPrefillConsumed?.();
+    }
+  }, [customers, prefillAlbumContext, onPrefillConsumed]);
 
   useEffect(() => {
     if (selectedAlbumId) {

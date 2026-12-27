@@ -69,7 +69,7 @@ export function ServiceBookingsPage({
   // Create form (dynamic tenant-local dates: tomorrow 09:00–11:00 +07:00)
   const [bookingCode, setBookingCode] = useState("");
   const [packageVersionId, setPackageVersionId] = useState("");
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(prefillCustomerId ?? "");
   const [linkedRentalOrderId, setLinkedRentalOrderId] = useState("");
   const [startsAt, setStartsAt] = useState(() => formatTenantDateTimeLocal(1, 9, 0));
   const [endsAt, setEndsAt] = useState(() => formatTenantDateTimeLocal(1, 11, 0));
@@ -127,13 +127,13 @@ export function ServiceBookingsPage({
     void loadData();
   }, [loadData]);
 
-  // Apply customer prefill when jumping from CustomersPage ("Đặt lịch chụp →")
+  // Apply customer prefill once customer list includes the target customer
   useEffect(() => {
-    if (prefillCustomerId) {
+    if (prefillCustomerId && customers.some((c) => c.id === prefillCustomerId)) {
       setCustomerId(prefillCustomerId);
       onPrefillConsumed?.();
     }
-  }, [prefillCustomerId, onPrefillConsumed]);
+  }, [customers, prefillCustomerId, onPrefillConsumed]);
 
   const selectedPackageDuration = useMemo(() => {
     const pkg = packages.find((p) => p.activeVersionId === packageVersionId);

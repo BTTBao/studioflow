@@ -9,6 +9,7 @@ type ActiveViewId =
   | "notifications"
   | "service_bookings"
   | "studio"
+  | "customers"
   | "packages"
   | "production"
   | "photos"
@@ -36,6 +37,14 @@ async function signOutViaUi(page: Page) {
   await expect(page.getByTestId("login-heading")).toBeVisible();
 }
 
+async function openAdvancedView(page: Page, view: ActiveViewId) {
+  const advBtn = page.getByTestId(`adv-nav-${view}`);
+  if ((await advBtn.count()) === 0 || !(await advBtn.isVisible())) {
+    await page.getByTestId("toggle-advanced-modules-btn").click();
+  }
+  await advBtn.click();
+}
+
 async function navigateToView(page: Page, view: ActiveViewId) {
   if (view === "notifications") {
     await page.getByTestId("topbar-notifications-btn").click();
@@ -55,33 +64,37 @@ async function navigateToView(page: Page, view: ActiveViewId) {
     const cashierHub = page.getByTestId("nav-hub-cashier");
     if ((await cashierHub.count()) > 0 && (await cashierHub.isVisible())) {
       await cashierHub.click();
-    } else {
-      await page.getByTestId("nav-hub-dressrent").click();
+      const subtab = page.getByTestId(`subtab-${view}`);
+      if ((await subtab.count()) > 0 && (await subtab.isVisible())) {
+        await subtab.click();
+      }
+      return;
     }
-    const subtab = page.getByTestId(`subtab-${view}`);
-    if ((await subtab.count()) > 0 && (await subtab.isVisible())) {
-      await subtab.click();
-    }
+    await openAdvancedView(page, view);
+    return;
+  }
+  if (view === "catalog" || view === "calendar" || view === "custody" || view === "policy") {
+    await openAdvancedView(page, view);
     return;
   }
 
   const hubMap: Record<
-    Exclude<ActiveViewId, "notifications" | "sessions" | "finance" | "orders">,
+    Exclude<
+      ActiveViewId,
+      "notifications" | "sessions" | "finance" | "orders" | "catalog" | "calendar" | "custody" | "policy"
+    >,
     string
   > = {
     analytics: "today",
     my_work: "today",
     service_bookings: "bookings",
     studio: "bookings",
-    packages: "bookings",
+    customers: "customers",
     production: "photos",
     photos: "photos",
-    calendar: "dressrent",
-    custody: "dressrent",
-    catalog: "dressrent",
+    packages: "admin",
     staff: "admin",
     branding: "admin",
-    policy: "admin",
   };
 
   await page.getByTestId(`nav-hub-${hubMap[view]}`).click();
@@ -587,12 +600,12 @@ test.describe("StudioFlow DressRent E2E Suite (P3–P12)", () => {
     await expect(page.getByTestId("refund-row-requested")).toBeVisible();
     await expect(page.getByTestId("approve-refund-btn")).toHaveCount(0);
 
-    // 2. Staff RBAC check: Finance & Settlement tab is hidden for Staff
+    // 2. Staff RBAC check: Finance & Settlement is hidden for Staff (primary and advanced)
     await signOutViaUi(page);
     await signInViaUi(page, "staff-a@e2e.studioflow.vn");
     await expect(page.getByTestId("nav-hub-cashier")).toHaveCount(0);
-    await page.getByTestId("nav-hub-dressrent").click();
-    await expect(page.getByTestId("subtab-finance")).toHaveCount(0);
+    await page.getByTestId("toggle-advanced-modules-btn").click();
+    await expect(page.getByTestId("adv-nav-finance")).toHaveCount(0);
 
     // 3. Owner (distinct approver) approves refund, records disbursement, and finalizes settlement
     await signOutViaUi(page);
@@ -1335,5 +1348,145 @@ test.describe("StudioFlow DressRent E2E Suite (P3–P12)", () => {
     await expect(page.getByTestId("desktop-sidebar")).toHaveClass(/collapsed/);
     await page.getByTestId("sidebar-collapse-btn").click();
     await expect(page.getByTestId("desktop-sidebar")).not.toHaveClass(/collapsed/);
+  });
+
+  test("16. MVP v0.1 Core Studio Journey: 5-Hub IA, Customer -> Booking -> Session -> Production -> Album Delivery", async ({
+    page,
+    browser,
+  }) => {
+    const SYNTHETIC_PNG = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+
+    // 1. Owner signs in -> <= 5 primary hubs and Advanced modules collapsed by default
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await expect(page.getByTestId("operations-dashboard-page")).toBeVisible();
+    expect(await page.locator('[data-testid^="nav-hub-"]').count()).toBe(5);
+    await expect(page.getByTestId("advanced-modules-list")).toHaveCount(0);
+
+    // 2. Step 1: Create customer in dedicated Khách hàng page & jump directly to Lịch chụp
+    await navigateToView(page, "customers");
+    await expect(page.getByTestId("customers-page")).toBeVisible();
+    await page.getByTestId("customer-name-input").fill("Phạm Ngọc Mai");
+    await page.getByTestId("customer-phone-input").fill("0912345678");
+    await page.getByTestId("customer-create-btn").click();
+    await expect(page.getByTestId("customer-row-0912345678")).toBeVisible();
+    await page.getByTestId("customer-book-btn-0912345678").click();
+
+    // 3. Steps 2–4: ServiceBookingsPage opens with customer pre-selected -> create & confirm booking
+    await expect(page.getByTestId("service-bookings-page")).toBeVisible();
+    await page.getByTestId("svcbk-code-input").fill("BK-MVP-01");
+    await page.getByTestId("svcbk-starts-input").fill("2027-10-15T09:00");
+    await page.getByTestId("svcbk-ends-input").fill("2027-10-15T11:00");
+    await page.getByTestId("svcbk-res-RM-E2E-1").check();
+    await page.getByTestId("svcbk-res-PH-E2E-1").check();
+    await page.getByTestId("create-svcbk-btn").click();
+    await expect(page.getByTestId("svcbk-status-BK-MVP-01")).toHaveAttribute(
+      "data-status",
+      "DRAFT",
+    );
+    await page.getByTestId("confirm-svcbk-BK-MVP-01").click();
+    await expect(page.getByTestId("svcbk-status-BK-MVP-01")).toHaveAttribute(
+      "data-status",
+      "CONFIRMED",
+    );
+
+    // 4. Step 5: Staff signs in -> sees <= 4 primary hubs + BK-MVP-01 directly on My Work Today
+    await signOutViaUi(page);
+    await signInViaUi(page, "staff-a@e2e.studioflow.vn");
+    await expect(page.getByTestId("my-work-home-page")).toBeVisible();
+    await expect(page.getByTestId("my-work-shoots-card")).toContainText("BK-MVP-01");
+
+    // 5. Step 6: Owner completes photo session -> 1-click "Bắt đầu hậu kỳ →"
+    await signOutViaUi(page);
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await navigateToView(page, "service_bookings");
+    await page.getByTestId("complete-session-BK-MVP-01").click();
+    await expect(page.getByTestId("start-production-BK-MVP-01")).toBeVisible();
+    await page.getByTestId("start-production-BK-MVP-01").click();
+
+    // 6. Step 7: Production opens with BK-MVP-01 pre-selected -> create job, track task, 1-click create album
+    await expect(page.getByTestId("photo-production-page")).toBeVisible();
+    await expect(page.getByTestId("prod-booking-select")).toContainText("BK-MVP-01");
+    await page.getByTestId("create-prod-job-btn").click();
+    await expect(page.getByTestId("prod-status-BK-MVP-01")).toHaveAttribute(
+      "data-status",
+      "NOT_STARTED",
+    );
+    await page.getByTestId("prod-add-task-input-BK-MVP-01").fill("Chọn lọc & chỉnh màu");
+    await page.getByTestId("prod-add-task-btn-BK-MVP-01").click();
+    const mvpCb = page
+      .getByTestId("prod-tasks-box-BK-MVP-01")
+      .locator('input[type="checkbox"]')
+      .first();
+    await mvpCb.click();
+    await expect(mvpCb).toBeChecked();
+
+    await page.getByTestId("prod-create-album-BK-MVP-01").click();
+
+    // 7. Steps 8–9: PhotoDeliveryPage opens with customer & title pre-filled -> upload, publish, share, return
+    await expect(page.getByTestId("photo-delivery-page")).toBeVisible();
+    await expect(page.getByTestId("album-title-input")).toHaveValue(/BK-MVP-01/);
+    await page.getByTestId("create-album-btn").click();
+    await page.getByTestId("photo-file-input").setInputFiles([
+      { name: "mvp_photo_1.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+      { name: "mvp_photo_2.png", mimeType: "image/png", buffer: SYNTHETIC_PNG },
+    ]);
+    await page.getByTestId("upload-photo-btn").click();
+    await expect(page.getByTestId("asset-row-mvp_photo_1.png")).toBeVisible();
+    await expect(page.getByTestId("asset-row-mvp_photo_2.png")).toBeVisible();
+    await page.getByTestId("publish-album-btn").click();
+    await page.getByTestId("generate-link-btn").click();
+    const portalUrl =
+      (await page.getByTestId("generated-portal-link").textContent())?.trim() ?? "";
+    expect(portalUrl).toContain("/portal/albums/");
+
+    await page.getByTestId("back-to-production-btn").click();
+    await expect(page.getByTestId("photo-production-page")).toBeVisible();
+    await page
+      .getByTestId("prod-album-select-BK-MVP-01")
+      .selectOption({ index: 1 });
+    await page.getByTestId("prod-link-album-BK-MVP-01").click();
+    await page.getByTestId("prod-edited-input-BK-MVP-01").fill("2");
+    await page.getByTestId("prod-save-edited-BK-MVP-01").click();
+    await page.getByTestId("prod-advance-BK-MVP-01").click();
+    await page.getByTestId("prod-advance-BK-MVP-01").click();
+    await page.getByTestId("prod-advance-BK-MVP-01").click();
+    await expect(page.getByTestId("prod-status-BK-MVP-01")).toHaveAttribute(
+      "data-status",
+      "READY_FOR_DELIVERY",
+    );
+
+    // 8. Step 10: Customer opens portal, favorites & downloads
+    const custCtx = await browser.newContext();
+    const custPage = await custCtx.newPage();
+    try {
+      await custPage.goto(portalUrl);
+      await expect(custPage.getByTestId("portal-album-view")).toBeVisible();
+      expect(custPage.url()).not.toContain("#grant=");
+      await custPage.getByTestId("portal-fav-btn-mvp_photo_1.png").click();
+      await expect(custPage.getByTestId("portal-favorite-count")).toHaveAttribute(
+        "data-count",
+        "1",
+      );
+      await custPage.getByTestId("portal-download-btn-mvp_photo_1.png").click();
+      await expect(custPage.getByTestId("portal-download-status")).toContainText(
+        "Downloaded mvp_photo_1.png",
+      );
+    } finally {
+      await custCtx.close();
+    }
+
+    // 9. Step 11: Studio marks delivery complete
+    await page.getByTestId("prod-deliver-BK-MVP-01").click();
+    await expect(page.getByTestId("prod-status-BK-MVP-01")).toHaveAttribute(
+      "data-status",
+      "DELIVERED",
+    );
+    await expect(page.getByTestId("prod-op-status-BK-MVP-01")).toHaveAttribute(
+      "data-status",
+      "completed",
+    );
   });
 });
