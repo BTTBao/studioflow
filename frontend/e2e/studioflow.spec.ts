@@ -989,7 +989,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     page,
   }) => {
     // 1. Owner signs in and opens Notification Center
-    await loginAs(page, "owner-a@e2e.studioflow.vn");
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
     await page.getByRole("button", { name: "Notifications" }).click();
     await expect(page.getByTestId("notifications-page")).toBeVisible();
 
@@ -1031,8 +1031,8 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await expect(page.getByTestId("analytics-attention-panel")).toBeVisible();
 
     // 3. Sign out and verify Staff RBAC: Operations Dashboard hidden, Preferences hidden
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await loginAs(page, "staff-a@e2e.studioflow.vn");
+    await signOutViaUi(page);
+    await signInViaUi(page, "staff-a@e2e.studioflow.vn");
     await expect(page.getByRole("button", { name: "Operations Dashboard" })).toHaveCount(0);
     await page.getByRole("button", { name: "Notifications" }).click();
     await expect(page.getByTestId("notifications-page")).toBeVisible();
