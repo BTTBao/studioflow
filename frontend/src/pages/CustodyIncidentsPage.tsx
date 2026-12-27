@@ -5,6 +5,7 @@ import type {
   PhysicalAssetItem,
   StudioFlowClient,
 } from "../api/client";
+import { useI18n } from "../i18n";
 
 interface CustodyIncidentsPageProps {
   client: StudioFlowClient;
@@ -12,6 +13,7 @@ interface CustodyIncidentsPageProps {
 }
 
 export function CustodyIncidentsPage({ client, permissions }: CustodyIncidentsPageProps) {
+  const { statusLabel } = useI18n();
   const [assets, setAssets] = useState<PhysicalAssetItem[]>([]);
   const [blocks, setBlocks] = useState<OperationalBlockDTO[]>([]);
   const [incidents, setIncidents] = useState<IncidentDTO[]>([]);
@@ -128,8 +130,8 @@ export function CustodyIncidentsPage({ client, permissions }: CustodyIncidentsPa
               {assets.map((asset) => (
                 <tr key={asset.id}>
                   <td><code>{asset.assetCode}</code></td>
-                  <td><span className="sf-badge sf-badge-alt">{asset.custodyStatus}</span></td>
-                  <td><span className="sf-badge">{asset.lifecycleStatus}</span></td>
+                  <td><span className="sf-badge sf-badge-alt">{statusLabel(asset.custodyStatus)}</span></td>
+                  <td><span className="sf-badge">{statusLabel(asset.lifecycleStatus)}</span></td>
                   <td>
                     {canManageCustody && asset.lifecycleStatus === "cleaning" && (
                       <button type="button" onClick={() => void handleCompleteCleaning(asset.id)}>
@@ -213,7 +215,7 @@ export function CustodyIncidentsPage({ client, permissions }: CustodyIncidentsPa
                   <td><code>{inc.incidentType}</code></td>
                   <td>
                     <span className={inc.status === "open" ? "sf-badge sf-badge-danger" : "sf-badge"}>
-                      {inc.status}
+                      {statusLabel(inc.status)}
                     </span>
                   </td>
                   <td>{inc.affectedReservationIds.length}</td>

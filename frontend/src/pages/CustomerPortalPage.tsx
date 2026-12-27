@@ -5,6 +5,7 @@ import {
   type PortalDeliveryStatusDTO,
   type PortalPhotoAssetDTO,
 } from "../api/client";
+import { useI18n } from "../i18n";
 import { useTenantBranding } from "../theme/BrandingProvider";
 
 interface Props {
@@ -33,6 +34,7 @@ function consumeGrantTokenFromLocation(): string | null {
 export function CustomerPortalPage({ albumId }: Props) {
   const apiBase = studioFlowClient.getApiBaseUrl();
   const { branding, setBranding, resetBranding } = useTenantBranding();
+  const { locale, toggleLocale, t, statusLabel } = useI18n();
 
   const [album, setAlbum] = useState<PortalAlbumViewDTO | null>(null);
   const [deliveryStatus, setDeliveryStatus] = useState<PortalDeliveryStatusDTO | null>(null);
@@ -254,8 +256,8 @@ export function CustomerPortalPage({ albumId }: Props) {
 
   return (
     <div className="sf-shell" data-testid="customer-portal-shell">
-      <header className="sf-header">
-        <div className="sf-brand">
+      <header className="sf-topbar">
+        <div className="sf-topbar-brand">
           {branding.logoUrl ? (
             <img
               src={branding.logoUrl}
@@ -265,54 +267,70 @@ export function CustomerPortalPage({ albumId }: Props) {
           ) : (
             <span className="sf-brand-mark">SF</span>
           )}
-          <div>
+          <div style={{ minWidth: 0 }}>
             <h1 data-testid="portal-brand-name">{branding.studioName}</h1>
-            <p className="sf-subtitle">Private Customer Photo Delivery</p>
+            <p className="sf-topbar-subtitle">{t("portalSubtitle")}</p>
           </div>
         </div>
+        <button
+          type="button"
+          className="sf-icon-btn"
+          data-testid="portal-lang-toggle"
+          onClick={toggleLocale}
+        >
+          {locale.toUpperCase()}
+        </button>
       </header>
 
       <main className="sf-main">
         {loading ? (
           <div className="sf-card" data-testid="portal-loading">
-            Loading your private studio gallery...
+            {t("portalLoading")}
           </div>
         ) : error ? (
           <section className="sf-card" data-testid="portal-error-state">
-            <h2>Album Access Unavailable</h2>
+            <h2>{t("portalUnavailableTitle")}</h2>
             <p className="sf-alert" role="alert">
               {error}
             </p>
-            <p className="sf-muted">
-              Please contact your studio if you need a fresh photo delivery link.
-            </p>
+            <p className="sf-muted">{t("portalContactStudio")}</p>
           </section>
         ) : album ? (
           <div className="sf-stack" data-testid="portal-album-view">
             <section className="sf-card">
               <h2 data-testid="portal-album-title">{album.title}</h2>
               {deliveryStatus?.hasProductionJob && (
-                <p data-testid="portal-delivery-state">
-                  Delivery Status:{" "}
-                  <span className="sf-badge">
-                    {deliveryStatus.isDelivered
+                <p
+                  data-testid="portal-delivery-state"
+                  data-status={
+                    deliveryStatus.isDelivered
                       ? "DELIVERED"
-                      : (deliveryStatus.productionStatus ?? "IN_PROGRESS").toUpperCase()}
+                      : (deliveryStatus.productionStatus ?? "IN_PROGRESS").toUpperCase()
+                  }
+                >
+                  {t("portalDeliveryStatus")}:{" "}
+                  <span className="sf-badge">
+                    {statusLabel(
+                      deliveryStatus.isDelivered
+                        ? "delivered"
+                        : (deliveryStatus.productionStatus ?? "in_progress"),
+                    )}
                   </span>{" "}
                   ({deliveryStatus.visiblePhotosCount} / {deliveryStatus.deliveredPhotosTarget}{" "}
-                  deliverable photos ready)
+                  {t("portalDeliverableReady")})
                 </p>
               )}
               {album.description && <p className="sf-muted">{album.description}</p>}
               <p className="sf-muted">
-                {album.assets.length} photo(s) ·{" "}
-                <strong data-testid="portal-favorite-count">
-                  {album.favoriteCount} favorite(s)
+                {album.assets.length} {t("portalPhotosCount")} ·{" "}
+                <strong
+                  data-testid="portal-favorite-count"
+                  data-count={album.favoriteCount}
+                >
+                  {album.favoriteCount} {t("portalFavoritesCount")}
                 </strong>{" "}
                 ·{" "}
-                {album.allowDownload
-                  ? "Full-resolution downloads enabled"
-                  : "Preview only (downloads disabled)"}
+                {album.allowDownload ? t("portalDownloadsEnabled") : t("portalPreviewOnly")}
               </p>
               <div className="sf-row" style={{ marginTop: "0.75rem" }}>
                 <label className="sf-row" style={{ gap: "0.35rem" }}>
@@ -322,7 +340,7 @@ export function CustomerPortalPage({ albumId }: Props) {
                     checked={favoritesOnly}
                     onChange={(e) => setFavoritesOnly(e.target.checked)}
                   />
-                  Show favorites only
+                  {t("portalShowFavoritesOnly")}
                 </label>
                 {album.allowDownload && (
                   <>
@@ -333,8 +351,8 @@ export function CustomerPortalPage({ albumId }: Props) {
                       onClick={() => void handleDownloadZip("favorites")}
                     >
                       {zipBusy
-                        ? "Preparing ZIP..."
-                        : `Download Favorites ZIP (${album.favoriteCount})`}
+                        ? "ZIP..."
+                        : `${t("portalDownloadFavoritesZip")} (${album.favoriteCount})`}
                     </button>
                     <button
                       type="button"
@@ -342,7 +360,7 @@ export function CustomerPortalPage({ albumId }: Props) {
                       disabled={zipBusy || album.assets.length === 0}
                       onClick={() => void handleDownloadZip("all")}
                     >
-                      {zipBusy ? "Preparing ZIP..." : "Download All ZIP"}
+                      {zipBusy ? "ZIP..." : t("portalDownloadAllZip")}
                     </button>
                   </>
                 )}
@@ -383,16 +401,17 @@ export function CustomerPortalPage({ albumId }: Props) {
                       <button
                         type="button"
                         data-testid={`portal-fav-btn-${asset.displayFilename}`}
+                        data-favorited={asset.isFavorite ? "true" : "false"}
                         onClick={() => void handleToggleFavorite(asset)}
                       >
-                        {asset.isFavorite ? "♥ Favorited" : "♡ Favorite"}
+                        {asset.isFavorite ? `♥ ${t("portalFavorited")}` : `♡ ${t("portalFavorite")}`}
                       </button>
                       <button
                         type="button"
                         data-testid={`portal-preview-btn-${asset.displayFilename}`}
                         onClick={() => setSelectedAsset(asset)}
                       >
-                        Preview
+                        {t("portalPreview")}
                       </button>
                       {asset.canDownload && asset.downloadUrl && (
                         <button
@@ -400,7 +419,7 @@ export function CustomerPortalPage({ albumId }: Props) {
                           data-testid={`portal-download-btn-${asset.displayFilename}`}
                           onClick={() => void handleDownloadAsset(asset)}
                         >
-                          Download
+                          {t("portalDownload")}
                         </button>
                       )}
                     </div>

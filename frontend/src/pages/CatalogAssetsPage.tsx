@@ -6,6 +6,7 @@ import type {
   StudioFlowClient,
   VariantItem,
 } from "../api/client";
+import { useI18n } from "../i18n";
 
 interface CatalogAssetsPageProps {
   client: StudioFlowClient;
@@ -13,6 +14,7 @@ interface CatalogAssetsPageProps {
 }
 
 export function CatalogAssetsPage({ client, permissions }: CatalogAssetsPageProps) {
+  const { t, statusLabel } = useI18n();
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [variants, setVariants] = useState<VariantItem[]>([]);
   const [assets, setAssets] = useState<PhysicalAssetItem[]>([]);
@@ -89,15 +91,17 @@ export function CatalogAssetsPage({ client, permissions }: CatalogAssetsPageProp
     }
   }
 
+  const variantById = new Map(variants.map((v) => [v.id, v]));
+
   return (
     <section className="sf-grid">
       {error && <div className="sf-alert">{error}</div>}
 
       <div className="sf-card">
         <div className="sf-card-header">
-          <h2>Physical Assets ({assets.length})</h2>
+          <h2>{t("physicalAssets")} ({assets.length})</h2>
           <button type="button" onClick={() => void loadData()} disabled={loading}>
-            Refresh
+            {t("refresh")}
           </button>
         </div>
 
@@ -133,23 +137,29 @@ export function CatalogAssetsPage({ client, permissions }: CatalogAssetsPageProp
           <table className="sf-table">
             <thead>
               <tr>
-                <th>Asset Code</th>
-                <th>Size</th>
-                <th>Condition</th>
-                <th>Lifecycle</th>
-                <th>Custody</th>
+                <th>{t("assetCode")}</th>
+                <th>{t("size")}</th>
+                <th>{t("condition")}</th>
+                <th>{t("lifecycle")}</th>
+                <th>{t("custody")}</th>
               </tr>
             </thead>
             <tbody>
-              {assets.map((asset) => (
-                <tr key={asset.id}>
-                  <td><code>{asset.assetCode}</code></td>
-                  <td>{asset.sizeLabel ?? "—"}</td>
-                  <td>{asset.conditionGrade}</td>
-                  <td><span className="sf-badge">{asset.lifecycleStatus}</span></td>
-                  <td><span className="sf-badge sf-badge-alt">{asset.custodyStatus}</span></td>
-                </tr>
-              ))}
+              {assets.map((asset) => {
+                const inheritedSize = asset.variantId
+                  ? variantById.get(asset.variantId)?.sizeLabel ?? null
+                  : null;
+                const displaySize = asset.sizeLabel ?? inheritedSize ?? "—";
+                return (
+                  <tr key={asset.id} data-testid={`asset-row-${asset.assetCode}`}>
+                    <td><code>{asset.assetCode}</code></td>
+                    <td data-testid={`asset-size-${asset.assetCode}`}>{displaySize}</td>
+                    <td>{statusLabel(asset.conditionGrade)}</td>
+                    <td><span className="sf-badge">{statusLabel(asset.lifecycleStatus)}</span></td>
+                    <td><span className="sf-badge sf-badge-alt">{statusLabel(asset.custodyStatus)}</span></td>
+                  </tr>
+                );
+              })}
               {assets.length === 0 && (
                 <tr>
                   <td colSpan={5} className="sf-muted">No physical assets yet.</td>

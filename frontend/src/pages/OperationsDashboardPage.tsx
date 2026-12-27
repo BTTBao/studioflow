@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { OperationsOverviewDTO, StudioFlowClient } from "../api/client";
+import { useI18n } from "../i18n";
 
 interface OperationsDashboardPageProps {
   client: StudioFlowClient;
@@ -10,6 +11,7 @@ export function OperationsDashboardPage({
   client,
   onNavigateTab,
 }: OperationsDashboardPageProps) {
+  const { t, resourceTypeLabel } = useI18n();
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [resourceType, setResourceType] = useState("");
@@ -41,22 +43,32 @@ export function OperationsDashboardPage({
   return (
     <section className="sf-stack" data-testid="operations-dashboard-page">
       <div className="sf-card">
-        <h2>Studio Operations Dashboard</h2>
-        <p className="sf-subtitle">
-          Owner &amp; Manager operational reporting across Studio Scheduling, Photo Production,
-          DressRent Custody, and Notifications.
-        </p>
+        <h2>{t("dashTitle")}</h2>
+        <p className="sf-muted">{t("dashSubtitle")}</p>
 
-        {overview && (
-          <div className="sf-notice" data-testid="analytics-financial-disclaimer">
-            {overview.meta.financialDisclaimer}
-          </div>
-        )}
+        <div className="sf-notice" data-testid="analytics-financial-disclaimer">
+          {t("dashDisclaimer")}
+        </div>
         {error && <div className="sf-alert">{error}</div>}
 
-        <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
+        <div className="sf-quick-actions" data-testid="dashboard-quick-actions">
+          <button type="button" onClick={() => onNavigateTab("service_bookings")}>
+            {t("qaNewBooking")}
+          </button>
+          <button type="button" onClick={() => onNavigateTab("production")}>
+            {t("qaProduction")}
+          </button>
+          <button type="button" onClick={() => onNavigateTab("photos")}>
+            {t("qaPhotoDelivery")}
+          </button>
+          <button type="button" onClick={() => onNavigateTab("custody")}>
+            {t("qaCustody")}
+          </button>
+        </div>
+
+        <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap", marginTop: "0.85rem" }}>
           <label>
-            Start Date
+            {t("startDate")}
             <input
               type="date"
               value={startDate}
@@ -64,7 +76,7 @@ export function OperationsDashboardPage({
             />
           </label>
           <label>
-            End Date
+            {t("endDate")}
             <input
               type="date"
               value={endDate}
@@ -72,17 +84,17 @@ export function OperationsDashboardPage({
             />
           </label>
           <label>
-            Resource Type
+            {t("resourceType")}
             <select
               data-testid="analytics-resource-type-filter"
               value={resourceType}
               onChange={(e) => setResourceType(e.target.value)}
             >
-              <option value="">All Resource Types</option>
-              <option value="studio_room">Studio Room</option>
-              <option value="photographer">Photographer</option>
-              <option value="makeup_artist">Makeup Artist</option>
-              <option value="equipment">Equipment</option>
+              <option value="">{t("allResourceTypes")}</option>
+              <option value="studio_room">{resourceTypeLabel("studio_room")}</option>
+              <option value="photographer">{resourceTypeLabel("photographer")}</option>
+              <option value="makeup_artist">{resourceTypeLabel("makeup_artist")}</option>
+              <option value="equipment">{resourceTypeLabel("equipment")}</option>
             </select>
           </label>
           <button
@@ -91,136 +103,140 @@ export function OperationsDashboardPage({
             onClick={() => void loadOverview()}
             disabled={loading}
           >
-            Apply Filters
+            {t("applyFilters")}
           </button>
         </div>
       </div>
 
       {loading && !overview ? (
-        <div className="sf-card">Loading operations metrics...</div>
+        <div className="sf-card">{t("loadingMetrics")}</div>
       ) : overview ? (
         <>
-          <div
-            className="sf-row"
-            style={{ gap: "0.75rem", flexWrap: "wrap" }}
-            data-testid="analytics-kpi-grid"
-          >
-            <div className="sf-card" style={{ flex: "1 1 180px" }}>
-              <span className="sf-subtitle">Upcoming Sessions (7d)</span>
+          <div className="sf-kpi-grid" data-testid="analytics-kpi-grid">
+            <div className="sf-card">
+              <span className="sf-muted">{t("kpiUpcoming7d")}</span>
               <h3 data-testid="kpi-upcoming-sessions">
                 {overview.scheduling.upcomingConfirmedNext7d}
               </h3>
-              <span className="sf-subtitle">
-                Distinct Service Bookings: {overview.scheduling.distinctServiceBookingsCount}
+              <span className="sf-muted">
+                {t("kpiDistinctServiceBookings")}:{" "}
+                {overview.scheduling.distinctServiceBookingsCount}
               </span>
             </div>
 
-            <div className="sf-card" style={{ flex: "1 1 180px" }}>
-              <span className="sf-subtitle">Active Production Jobs</span>
+            <div className="sf-card">
+              <span className="sf-muted">{t("kpiActiveProd")}</span>
               <h3 data-testid="kpi-active-production">{overview.production.activeJobsCount}</h3>
-              <span className="sf-subtitle">
-                Ready for Delivery: {overview.production.waitingForDeliveryCount} | Avg Turnaround:{" "}
+              <span className="sf-muted">
+                {t("kpiReadyForDelivery")}: {overview.production.waitingForDeliveryCount} ·{" "}
+                {t("kpiAvgTurnaround")}:{" "}
                 {overview.production.averageTurnaroundHours !== null
                   ? `${overview.production.averageTurnaroundHours}h`
                   : "N/A"}
               </span>
             </div>
 
-            <div className="sf-card" style={{ flex: "1 1 180px" }}>
-              <span className="sf-subtitle">Overdue Rental Returns</span>
+            <div className="sf-card">
+              <span className="sf-muted">{t("kpiOverdueReturns")}</span>
               <h3 data-testid="kpi-overdue-returns">
                 {overview.rentalHealth.overdueReturnsCount}
               </h3>
-              <span className="sf-subtitle">
-                Open Blocking Incidents: {overview.rentalHealth.openBlockingIncidentsCount}
+              <span className="sf-muted">
+                {t("kpiOpenIncidents")}: {overview.rentalHealth.openBlockingIncidentsCount}
               </span>
             </div>
 
-            <div className="sf-card" style={{ flex: "1 1 180px" }}>
-              <span className="sf-subtitle">Notification Health</span>
+            <div className="sf-card">
+              <span className="sf-muted">{t("kpiNotifHealth")}</span>
               <h3 data-testid="kpi-unread-notifications">
-                {overview.notificationHealth.unreadInAppCount} Unread
+                {overview.notificationHealth.unreadInAppCount} {t("kpiUnread")}
               </h3>
-              <span className="sf-subtitle">
-                Dead-letter: {overview.notificationHealth.deadLetterCount}
+              <span className="sf-muted">
+                {t("kpiDeadLetter")}: {overview.notificationHealth.deadLetterCount}
               </span>
             </div>
           </div>
 
           <div className="sf-card">
-            <h3>Resource Utilization ({overview.meta.startDate} to {overview.meta.endDate})</h3>
-            <p className="sf-subtitle">
-              Timezone: {overview.meta.timezone} | Formula: {overview.meta.utilizationFormula}
+            <h3>
+              {t("resourceUtilization")} ({overview.meta.startDate} → {overview.meta.endDate})
+            </h3>
+            <p className="sf-muted">
+              {overview.meta.timezone} · {overview.meta.utilizationFormula}
             </p>
             {overview.scheduling.resources.length === 0 ? (
-              <p className="sf-subtitle">No studio resources match the selected filter.</p>
+              <p className="sf-muted">—</p>
             ) : (
-              <table className="sf-table">
-                <thead>
-                  <tr>
-                    <th>Code</th>
-                    <th>Resource</th>
-                    <th>Type</th>
-                    <th>Confirmed Sessions</th>
-                    <th>Booked / Denominator (min)</th>
-                    <th>Utilization</th>
-                    <th>Conflicts</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.scheduling.resources.map((r) => (
-                    <tr key={r.resourceId}>
-                      <td>{r.resourceCode}</td>
-                      <td>{r.resourceName}</td>
-                      <td>{r.resourceType}</td>
-                      <td>{r.confirmedSessionCount}</td>
-                      <td>
-                        {r.bookedMinutes} / {r.availableDenominatorMinutes}
-                      </td>
-                      <td>{(r.utilizationRate * 100).toFixed(1)}%</td>
-                      <td>{r.affectedBookingConflictCount}</td>
+              <div className="sf-table-wrap">
+                <table className="sf-table">
+                  <thead>
+                    <tr>
+                      <th>Code</th>
+                      <th>Resource</th>
+                      <th>{t("resourceType")}</th>
+                      <th>Sessions</th>
+                      <th>Booked / Max (min)</th>
+                      <th>%</th>
+                      <th>Conflicts</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {overview.scheduling.resources.map((r) => (
+                      <tr key={r.resourceId}>
+                        <td><code>{r.resourceCode}</code></td>
+                        <td>{r.resourceName}</td>
+                        <td>{resourceTypeLabel(r.resourceType)}</td>
+                        <td>{r.confirmedSessionCount}</td>
+                        <td>
+                          {r.bookedMinutes} / {r.availableDenominatorMinutes}
+                        </td>
+                        <td>{(r.utilizationRate * 100).toFixed(1)}%</td>
+                        <td>{r.affectedBookingConflictCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
 
           <div className="sf-card">
-            <h3>Photo Production Workload &amp; Delivery</h3>
-            <p className="sf-subtitle">
-              Active Customer Access Links: {overview.production.activeAccessGrantsCount} |
-              Downloads (Window): {overview.production.portalDownloadsInWindow} | Favorites:{" "}
+            <h3>{t("prodWorkloadTitle")}</h3>
+            <p className="sf-muted">
+              Active Links: {overview.production.activeAccessGrantsCount} · Downloads:{" "}
+              {overview.production.portalDownloadsInWindow} · Favorites:{" "}
               {overview.production.customerFavoritesTotal}
             </p>
             {overview.production.staffWorkload.length === 0 ? (
-              <p className="sf-subtitle">No production jobs assigned yet.</p>
+              <p className="sf-muted">—</p>
             ) : (
-              <table className="sf-table">
-                <thead>
-                  <tr>
-                    <th>Staff Member</th>
-                    <th>Active Jobs</th>
-                    <th>Delivered Jobs</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.production.staffWorkload.map((sw, idx) => (
-                    <tr key={sw.staffUserId ?? `unassigned-${idx}`}>
-                      <td>{sw.staffName}</td>
-                      <td>{sw.activeJobsCount}</td>
-                      <td>{sw.deliveredJobsCount}</td>
+              <div className="sf-table-wrap">
+                <table className="sf-table">
+                  <thead>
+                    <tr>
+                      <th>Staff</th>
+                      <th>Active</th>
+                      <th>Delivered</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {overview.production.staffWorkload.map((sw, idx) => (
+                      <tr key={sw.staffUserId ?? `unassigned-${idx}`}>
+                        <td>{sw.staffName}</td>
+                        <td>{sw.activeJobsCount}</td>
+                        <td>{sw.deliveredJobsCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
 
           <div className="sf-card" data-testid="analytics-attention-panel">
-            <h3>Actionable Attention Items</h3>
+            <h3>{t("attentionItemsTitle")}</h3>
             {overview.attentionItemsPreview.length === 0 ? (
-              <p className="sf-subtitle">No urgent operational alerts right now.</p>
+              <p className="sf-muted">{t("noUrgentAlerts")}</p>
             ) : (
               <div className="sf-stack">
                 {overview.attentionItemsPreview.map((item) => (
@@ -230,14 +246,13 @@ export function OperationsDashboardPage({
                     style={{ justifyContent: "space-between", alignItems: "center" }}
                   >
                     <div>
-                      <strong>[{item.severity.toUpperCase()}] {item.title}</strong>
-                      <div className="sf-subtitle">{item.detail}</div>
+                      <strong>
+                        [{item.severity.toUpperCase()}] {item.title}
+                      </strong>
+                      <div className="sf-muted">{item.detail}</div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateTab(item.targetTab)}
-                    >
-                      Inspect
+                    <button type="button" onClick={() => onNavigateTab(item.targetTab)}>
+                      {t("inspectBtn")}
                     </button>
                   </div>
                 ))}

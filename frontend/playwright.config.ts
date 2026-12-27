@@ -51,6 +51,7 @@ export default defineConfig({
       env: {
         ...process.env,
         VITE_API_BASE_URL: apiUrl,
+        VITE_DISABLE_HMR: "1",
       },
     },
   ],
