@@ -26,6 +26,20 @@ Delivers the non-financial DressRent operational core across three sequential fe
 
 - No deposit refund policy, late-fee calculation, damage charge calculation, online payments, SaaS billing, Photo Delivery, AI image processing, custom domain, or page builder implemented.
 - Order confirmation remains locked behind `RENTAL_CONFIRMATION_POLICY_APPROVED=false` by default.
+- Pre-PR domain/security review fixes applied:
+  - `POST /api/v1/rental/assets/{id}/handover` now strictly requires a tenant-owned `CONFIRMED` `RentalOrder` with a matching reserved item & active reservation (cannot bypass the confirmation policy gate).
+  - `complete_cleaning`, `complete_maintenance` (`POST /maintenance-complete`), `mark_asset_available`, and `PATCH /api/v1/inventory/assets/{id}` prevent prematurely unlocking assets still `with_customer`, `in_repair`, `condition_grade='damaged'`, or with active blocks/open blocking incidents.
+  - `return_asset` merges/reconciles overlapping unlinked active cleaning blocks cleanly without violating `excl_asset_blocks_no_overlapping_cleaning`.
+  - Optional `orderId`/`reservationId` inputs on `return_asset` and `create_incident` validate tenant ownership (clean `404` instead of FK `500`), and `get_asset_conflicts` dynamically includes active future bookings while an asset is damaged/lost.
+
+## Test Evidence (Post-Review Full Suite)
+
+- `uv run ruff check .` -> `All checks passed!`
+- `uv run pyright` -> `0 errors, 0 warnings, 0 informations`
+- `uv run lint-imports` -> `Contracts: 6 kept, 0 broken.`
+- `uv run pytest -v` (real PostgreSQL 16 Testcontainers) -> **`52 passed in 20.29s`** (21 unit + 31 integration/security/concurrency/migration across `0001`–`0007`)
+- `docker compose config --quiet` -> exit `0`
+- `frontend`: `npm run build` (`tsc --noEmit && vite build`) -> `✓ built in 629ms` (exit `0`)
 
 ## Reviewer Checklist
 

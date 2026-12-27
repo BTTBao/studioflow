@@ -19,7 +19,7 @@ from app.modules.rental.schemas import AssetResponse
 class HandoverAssetRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    order_id: UUID | None = Field(default=None, alias="orderId")
+    order_id: UUID = Field(alias="orderId")
     reservation_id: UUID | None = Field(default=None, alias="reservationId")
     occurred_at: AwareDatetime | None = Field(default=None, alias="occurredAt")
     notes: str | None = Field(default=None, max_length=2000)
@@ -69,6 +69,18 @@ class CompleteCleaningRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     completed_at: AwareDatetime | None = Field(default=None, alias="completedAt")
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class CompleteMaintenanceRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    completed_at: AwareDatetime | None = Field(default=None, alias="completedAt")
+    restored_condition_grade: str | None = Field(
+        default=None,
+        alias="restoredConditionGrade",
+        pattern=r"^(new|excellent|good|fair)$",
+    )
     notes: str | None = Field(default=None, max_length=2000)
 
 

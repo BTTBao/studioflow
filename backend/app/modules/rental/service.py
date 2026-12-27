@@ -9,7 +9,9 @@ from app.core.errors import (
     AssetCodeConflictError,
     AssetInUseError,
     AssetNotFoundError,
+    AssetUnavailableError,
     InvalidReservationRangeError,
+    InvalidStateTransitionError,
     ReservationConflictError,
     ReservationNotFoundError,
     ResourceNotFoundError,
@@ -18,10 +20,16 @@ from app.core.errors import (
 from app.modules.catalog.models import ProductVariant
 from app.modules.rbac.constants import PermissionCode
 from app.modules.rental.models import (
+    AssetConditionGrade,
     AssetCustodyStatus,
     AssetLifecycleStatus,
+    AssetOperationalBlock,
     AssetReservation,
+    IncidentStatus,
+    IncidentType,
+    OperationalBlockStatus,
     RentalAsset,
+    RentalIncident,
     RentalOrderItem,
     ReservationStatus,
 )
@@ -236,7 +244,65 @@ def update_asset_for_tenant(
     if payload.condition_grade is not None:
         asset.condition_grade = payload.condition_grade.value
     if payload.lifecycle_status is not None:
-        asset.lifecycle_status = payload.lifecycle_status.value
+        target_status = payload.lifecycle_status
+        if target_status == AssetLifecycleStatus.CHECKED_OUT:
+            raise InvalidStateTransitionError(
+                "Use the custody handover workflow to transition an asset to checked_out."
+            )
+        if target_status == AssetLifecycleStatus.AVAILABLE:
+            if asset.custody_status != AssetCustodyStatus.IN_STUDIO.value:
+                raise AssetUnavailableError(
+                    "Cannot mark asset available via metadata update while custody_status is "
+                    f"'{asset.custody_status}'."
+                )
+            if asset.condition_grade == AssetConditionGrade.DAMAGED.value:
+                raise AssetUnavailableError(
+                    "Cannot mark a damaged asset available via metadata update."
+                )
+            has_open_blocking = (
+                db.execute(
+                    select(RentalIncident.id)
+                    .where(
+                        RentalIncident.tenant_id == ctx.tenant_id,
+                        RentalIncident.asset_id == asset.id,
+                        RentalIncident.status == IncidentStatus.OPEN.value,
+                        RentalIncident.incident_type.in_(
+                            (
+                                IncidentType.DAMAGE.value,
+                                IncidentType.LOST_ASSET.value,
+                                IncidentType.MAINTENANCE_CONFLICT.value,
+                            )
+                        ),
+                    )
+                    .limit(1)
+                ).scalar_one_or_none()
+                is not None
+            )
+            has_active_block = (
+                db.execute(
+                    select(AssetOperationalBlock.id)
+                    .where(
+                        AssetOperationalBlock.tenant_id == ctx.tenant_id,
+                        AssetOperationalBlock.asset_id == asset.id,
+                        AssetOperationalBlock.status == OperationalBlockStatus.ACTIVE.value,
+                    )
+                    .limit(1)
+                ).scalar_one_or_none()
+                is not None
+            )
+            if has_open_blocking or has_active_block:
+                raise AssetUnavailableError(
+                    "Cannot mark asset available while active operational blocks or "
+                    "open blocking incidents exist."
+                )
+        if (
+            target_status == AssetLifecycleStatus.RETIRED
+            and asset.custody_status == AssetCustodyStatus.WITH_CUSTOMER.value
+        ):
+            raise AssetUnavailableError(
+                "Cannot retire an asset while it is still with a customer."
+            )
+        asset.lifecycle_status = target_status.value
     if "notes" in payload.model_fields_set:
         asset.notes = payload.notes
     asset.updated_at = datetime.now(UTC)

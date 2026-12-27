@@ -12,12 +12,14 @@ from app.core.errors import (
     CleaningBlockConflictError,
     IncidentAlreadyResolvedError,
     InvalidReservationRangeError,
+    InvalidStateTransitionError,
     ResourceNotFoundError,
     extract_pg_sqlstate,
 )
 from app.modules.rbac.constants import PermissionCode
 from app.modules.rental.custody_schemas import (
     CompleteCleaningRequest,
+    CompleteMaintenanceRequest,
     CreateIncidentRequest,
     HandoverAssetRequest,
     MarkAvailableRequest,
@@ -42,6 +44,10 @@ from app.modules.rental.models import (
     RentalAsset,
     RentalIncident,
     RentalIncidentAffectedReservation,
+    RentalOrder,
+    RentalOrderItem,
+    RentalOrderItemStatus,
+    RentalOrderStatus,
     ReservationStatus,
 )
 from app.modules.tenancy.context import TenantContext
@@ -173,20 +179,115 @@ def _has_active_maintenance_block(db: Session, *, tenant_id: UUID, asset_id: UUI
     )
 
 
+def _verify_order_owned_by_tenant(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    order_id: UUID,
+) -> RentalOrder:
+    order = db.execute(
+        select(RentalOrder).where(
+            RentalOrder.id == order_id,
+            RentalOrder.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+    if order is None:
+        raise ResourceNotFoundError("Rental order was not found for the specified tenant.")
+    return order
+
+
+def _verify_reservation_owned_by_tenant(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    asset_id: UUID,
+    reservation_id: UUID,
+) -> AssetReservation:
+    res = db.execute(
+        select(AssetReservation).where(
+            AssetReservation.id == reservation_id,
+            AssetReservation.tenant_id == tenant_id,
+            AssetReservation.asset_id == asset_id,
+        )
+    ).scalar_one_or_none()
+    if res is None:
+        raise ResourceNotFoundError("Reservation was not found for this asset and tenant.")
+    return res
+
+
+def _has_active_cleaning_block(db: Session, *, tenant_id: UUID, asset_id: UUID) -> bool:
+    return (
+        db.execute(
+            select(AssetOperationalBlock.id)
+            .where(
+                AssetOperationalBlock.tenant_id == tenant_id,
+                AssetOperationalBlock.asset_id == asset_id,
+                AssetOperationalBlock.block_type == OperationalBlockType.CLEANING.value,
+                AssetOperationalBlock.status == OperationalBlockStatus.ACTIVE.value,
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
+
+
 def handover_asset(
     db: Session,
     ctx: TenantContext,
     asset_id: UUID,
     payload: HandoverAssetRequest,
 ) -> tuple[RentalAsset, AssetCustodyEvent]:
-    """Hand over a physical asset to a customer.
+    """Hand over a physical asset to a customer for a confirmed rental order.
 
-    Enforces physical custody separation: even if a prior reservation expired,
-    handover is REJECTED if the asset is not physically in_studio or has open blocking issues.
+    Enforces:
+    1. A valid, tenant-owned RentalOrder in CONFIRMED status with a reserved line item
+       and active AssetReservation for this asset (prevents bypassing the confirmation
+       policy gate).
+    2. Physical custody separation: handover is REJECTED if the asset is not physically
+       in_studio, is damaged, or has active maintenance/blocking incidents.
     """
     ctx.require(PermissionCode.RENTAL_CUSTODY_MANAGE)
     now = payload.occurred_at or datetime.now(UTC)
+
+    order = _verify_order_owned_by_tenant(
+        db, tenant_id=ctx.tenant_id, order_id=payload.order_id
+    )
+    if order.status != RentalOrderStatus.CONFIRMED.value:
+        raise InvalidStateTransitionError(
+            f"Asset handover requires a confirmed rental order (current status: '{order.status}')."
+        )
+
     asset = _lock_asset(db, tenant_id=ctx.tenant_id, asset_id=asset_id)
+
+    order_item = db.execute(
+        select(RentalOrderItem).where(
+            RentalOrderItem.tenant_id == ctx.tenant_id,
+            RentalOrderItem.order_id == order.id,
+            RentalOrderItem.asset_id == asset.id,
+            RentalOrderItem.status == RentalOrderItemStatus.RESERVED.value,
+        )
+    ).scalar_one_or_none()
+    if order_item is None:
+        raise InvalidStateTransitionError(
+            "Asset is not an active reserved item on the specified confirmed rental order."
+        )
+
+    active_res = db.execute(
+        select(AssetReservation).where(
+            AssetReservation.tenant_id == ctx.tenant_id,
+            AssetReservation.asset_id == asset.id,
+            AssetReservation.order_item_id == order_item.id,
+            AssetReservation.status == ReservationStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+    if active_res is None:
+        raise InvalidStateTransitionError(
+            "No active reservation exists for this order item; handover is blocked."
+        )
+    if payload.reservation_id is not None and payload.reservation_id != active_res.id:
+        raise ResourceNotFoundError(
+            "Specified reservation does not match the active reservation for this order item."
+        )
 
     if asset.custody_status != AssetCustodyStatus.IN_STUDIO.value:
         raise AssetInCustodyError(
@@ -199,6 +300,8 @@ def handover_asset(
         raise AssetUnavailableError(
             f"Asset cannot be handed over while lifecycle_status is '{asset.lifecycle_status}'."
         )
+    if asset.condition_grade == AssetConditionGrade.DAMAGED.value:
+        raise AssetUnavailableError("Damaged asset cannot be handed over.")
     if _has_open_blocking_incidents(db, tenant_id=ctx.tenant_id, asset_id=asset.id):
         raise AssetUnavailableError(
             "Asset cannot be handed over while open damage/loss/maintenance incidents exist."
@@ -222,8 +325,8 @@ def handover_asset(
         from_lifecycle=prev_lifecycle,
         to_lifecycle=asset.lifecycle_status,
         occurred_at=now,
-        order_id=payload.order_id,
-        reservation_id=payload.reservation_id,
+        order_id=order.id,
+        reservation_id=active_res.id,
         notes=payload.notes,
     )
     db.commit()
@@ -305,17 +408,17 @@ def return_asset(
     if asset.custody_status != AssetCustodyStatus.WITH_CUSTOMER.value:
         raise AssetInCustodyError("Only an asset currently with a customer can be returned.")
 
+    if payload.order_id is not None:
+        _verify_order_owned_by_tenant(db, tenant_id=ctx.tenant_id, order_id=payload.order_id)
+
     source_res: AssetReservation | None = None
     if payload.reservation_id is not None:
-        source_res = db.execute(
-            select(AssetReservation).where(
-                AssetReservation.id == payload.reservation_id,
-                AssetReservation.tenant_id == ctx.tenant_id,
-                AssetReservation.asset_id == asset.id,
-            )
-        ).scalar_one_or_none()
-        if source_res is None:
-            raise ResourceNotFoundError("Reservation was not found for this asset and tenant.")
+        source_res = _verify_reservation_owned_by_tenant(
+            db,
+            tenant_id=ctx.tenant_id,
+            asset_id=asset.id,
+            reservation_id=payload.reservation_id,
+        )
 
     returned_at = payload.returned_at
     cleaning_ends_at = returned_at + timedelta(hours=payload.cleaning_duration_hours)
@@ -329,10 +432,11 @@ def return_asset(
     else:
         return_event_type = CustodyEventType.RETURN_ON_TIME
 
-    # Canonical cleaning reconciliation: reuse existing active cleaning block if present.
-    existing_cleaning: AssetOperationalBlock | None = None
+    # Canonical cleaning reconciliation: reuse existing active cleaning block for this
+    # reservation OR merge any overlapping active cleaning blocks to guarantee zero conflicts.
+    source_block: AssetOperationalBlock | None = None
     if source_res is not None:
-        existing_cleaning = db.execute(
+        source_block = db.execute(
             select(AssetOperationalBlock)
             .where(
                 AssetOperationalBlock.tenant_id == ctx.tenant_id,
@@ -344,12 +448,47 @@ def return_asset(
             .with_for_update()
         ).scalar_one_or_none()
 
-    if existing_cleaning is not None:
-        existing_cleaning.starts_at = returned_at
-        existing_cleaning.ends_at = cleaning_ends_at
-        existing_cleaning.notes = payload.notes or existing_cleaning.notes
-        existing_cleaning.updated_at = returned_at
-        cleaning_block = existing_cleaning
+    overlapping_blocks = list(
+        db.execute(
+            select(AssetOperationalBlock)
+            .where(
+                AssetOperationalBlock.tenant_id == ctx.tenant_id,
+                AssetOperationalBlock.asset_id == asset.id,
+                AssetOperationalBlock.block_type == OperationalBlockType.CLEANING.value,
+                AssetOperationalBlock.status == OperationalBlockStatus.ACTIVE.value,
+                AssetOperationalBlock.starts_at < cleaning_ends_at,
+                AssetOperationalBlock.ends_at > returned_at,
+            )
+            .order_by(AssetOperationalBlock.starts_at)
+            .with_for_update()
+        )
+        .scalars()
+        .all()
+    )
+
+    primary_block = source_block or (overlapping_blocks[0] if overlapping_blocks else None)
+    if primary_block is not None:
+        merged_start = returned_at
+        merged_end = cleaning_ends_at
+        for other in overlapping_blocks:
+            if other.id == primary_block.id:
+                continue
+            merged_start = min(merged_start, other.starts_at)
+            merged_end = max(merged_end, other.ends_at)
+            other.status = OperationalBlockStatus.CANCELLED.value
+            other.updated_at = returned_at
+        if source_block is None:
+            merged_start = min(merged_start, primary_block.starts_at)
+            merged_end = max(merged_end, primary_block.ends_at)
+        # Flush cancellations before resizing primary_block so GiST exclusion never conflicts
+        db.flush()
+        primary_block.starts_at = merged_start
+        primary_block.ends_at = merged_end
+        if source_res is not None and primary_block.source_reservation_id is None:
+            primary_block.source_reservation_id = source_res.id
+        primary_block.notes = payload.notes or primary_block.notes
+        primary_block.updated_at = returned_at
+        cleaning_block = primary_block
     else:
         cleaning_block = AssetOperationalBlock(
             id=uuid4(),
@@ -567,10 +706,16 @@ def complete_cleaning(
     asset_id: UUID,
     payload: CompleteCleaningRequest,
 ) -> tuple[RentalAsset, AssetCustodyEvent]:
-    """Complete active cleaning block(s) and return custody to studio."""
+    """Complete active cleaning block(s) for an asset currently in laundry/cleaning."""
     ctx.require(PermissionCode.RENTAL_CUSTODY_MANAGE)
     now = payload.completed_at or datetime.now(UTC)
     asset = _lock_asset(db, tenant_id=ctx.tenant_id, asset_id=asset_id)
+
+    if asset.custody_status != AssetCustodyStatus.IN_LAUNDRY.value:
+        raise InvalidStateTransitionError(
+            "Cannot complete cleaning while asset custody_status is "
+            f"'{asset.custody_status}'."
+        )
 
     active_cleanings = (
         db.execute(
@@ -593,9 +738,11 @@ def complete_cleaning(
     prev_custody = asset.custody_status
     prev_lifecycle = asset.lifecycle_status
     asset.custody_status = AssetCustodyStatus.IN_STUDIO.value
-    if not _has_open_blocking_incidents(
-        db, tenant_id=ctx.tenant_id, asset_id=asset.id
-    ) and not _has_active_maintenance_block(db, tenant_id=ctx.tenant_id, asset_id=asset.id):
+    if (
+        asset.condition_grade != AssetConditionGrade.DAMAGED.value
+        and not _has_open_blocking_incidents(db, tenant_id=ctx.tenant_id, asset_id=asset.id)
+        and not _has_active_maintenance_block(db, tenant_id=ctx.tenant_id, asset_id=asset.id)
+    ):
         asset.lifecycle_status = AssetLifecycleStatus.AVAILABLE.value
     asset.updated_at = now
 
@@ -617,36 +764,34 @@ def complete_cleaning(
     return asset, event
 
 
-def mark_asset_available(
+def complete_maintenance(
     db: Session,
     ctx: TenantContext,
     asset_id: UUID,
-    payload: MarkAvailableRequest,
+    payload: CompleteMaintenanceRequest,
 ) -> tuple[RentalAsset, AssetCustodyEvent]:
-    """Mark an asset available only when physically in studio and free of open blocking issues."""
+    """Complete active maintenance/repair work and return physical custody to studio.
+
+    Does NOT automatically mark the asset available if open blocking incidents remain or
+    condition_grade is still 'damaged'.
+    """
     ctx.require(PermissionCode.RENTAL_CUSTODY_MANAGE)
-    now = datetime.now(UTC)
+    now = payload.completed_at or datetime.now(UTC)
     asset = _lock_asset(db, tenant_id=ctx.tenant_id, asset_id=asset_id)
 
-    if asset.custody_status in (
-        AssetCustodyStatus.WITH_CUSTOMER.value,
-        AssetCustodyStatus.LOST.value,
-    ):
-        raise AssetInCustodyError(
-            f"Cannot mark asset available while custody_status is '{asset.custody_status}'."
-        )
-    if _has_open_blocking_incidents(db, tenant_id=ctx.tenant_id, asset_id=asset.id):
-        raise AssetUnavailableError(
-            "Resolve open damage, loss, or maintenance conflict incidents before marking available."
+    if asset.custody_status != AssetCustodyStatus.IN_REPAIR.value:
+        raise InvalidStateTransitionError(
+            "Cannot complete maintenance while asset custody_status is "
+            f"'{asset.custody_status}'."
         )
 
-    # Complete any active maintenance/cleaning blocks now that asset is cleared
-    active_blocks = (
+    active_maint = (
         db.execute(
             select(AssetOperationalBlock)
             .where(
                 AssetOperationalBlock.tenant_id == ctx.tenant_id,
                 AssetOperationalBlock.asset_id == asset.id,
+                AssetOperationalBlock.block_type == OperationalBlockType.MAINTENANCE.value,
                 AssetOperationalBlock.status == OperationalBlockStatus.ACTIVE.value,
             )
             .with_for_update()
@@ -654,9 +799,74 @@ def mark_asset_available(
         .scalars()
         .all()
     )
-    for block in active_blocks:
+    for block in active_maint:
         block.status = OperationalBlockStatus.COMPLETED.value
         block.updated_at = now
+
+    prev_custody = asset.custody_status
+    prev_lifecycle = asset.lifecycle_status
+    asset.custody_status = AssetCustodyStatus.IN_STUDIO.value
+    if payload.restored_condition_grade is not None:
+        asset.condition_grade = payload.restored_condition_grade
+
+    if (
+        asset.condition_grade != AssetConditionGrade.DAMAGED.value
+        and not _has_open_blocking_incidents(db, tenant_id=ctx.tenant_id, asset_id=asset.id)
+        and not _has_active_cleaning_block(db, tenant_id=ctx.tenant_id, asset_id=asset.id)
+    ):
+        asset.lifecycle_status = AssetLifecycleStatus.AVAILABLE.value
+    asset.updated_at = now
+
+    event = _record_custody_event(
+        db,
+        ctx=ctx,
+        asset=asset,
+        event_type=CustodyEventType.MARK_AVAILABLE,
+        from_custody=prev_custody,
+        to_custody=asset.custody_status,
+        from_lifecycle=prev_lifecycle,
+        to_lifecycle=asset.lifecycle_status,
+        occurred_at=now,
+        notes=payload.notes or "Maintenance completed",
+    )
+    db.commit()
+    db.refresh(asset)
+    db.refresh(event)
+    return asset, event
+
+
+def mark_asset_available(
+    db: Session,
+    ctx: TenantContext,
+    asset_id: UUID,
+    payload: MarkAvailableRequest,
+) -> tuple[RentalAsset, AssetCustodyEvent]:
+    """Mark an asset available ONLY when in_studio, undamaged, and free of active blocks/issues."""
+    ctx.require(PermissionCode.RENTAL_CUSTODY_MANAGE)
+    now = datetime.now(UTC)
+    asset = _lock_asset(db, tenant_id=ctx.tenant_id, asset_id=asset_id)
+
+    if asset.custody_status != AssetCustodyStatus.IN_STUDIO.value:
+        raise AssetInCustodyError(
+            f"Cannot mark asset available while custody_status is '{asset.custody_status}'. "
+            "Complete return, cleaning, or maintenance first."
+        )
+    if asset.condition_grade == AssetConditionGrade.DAMAGED.value:
+        raise AssetUnavailableError(
+            "Cannot mark a damaged asset available; complete repair and update condition grade."
+        )
+    if _has_open_blocking_incidents(db, tenant_id=ctx.tenant_id, asset_id=asset.id):
+        raise AssetUnavailableError(
+            "Resolve open damage, loss, or maintenance conflict incidents before marking available."
+        )
+    if _has_active_maintenance_block(db, tenant_id=ctx.tenant_id, asset_id=asset.id):
+        raise AssetUnavailableError(
+            "Complete active maintenance blocks before marking the asset available."
+        )
+    if _has_active_cleaning_block(db, tenant_id=ctx.tenant_id, asset_id=asset.id):
+        raise AssetUnavailableError(
+            "Complete active cleaning blocks before marking the asset available."
+        )
 
     prev_custody = asset.custody_status
     prev_lifecycle = asset.lifecycle_status
@@ -691,6 +901,16 @@ def create_incident(
     ctx.require(PermissionCode.RENTAL_INCIDENT_WRITE)
     now = payload.reported_at or datetime.now(UTC)
     asset = _lock_asset(db, tenant_id=ctx.tenant_id, asset_id=payload.asset_id)
+
+    if payload.order_id is not None:
+        _verify_order_owned_by_tenant(db, tenant_id=ctx.tenant_id, order_id=payload.order_id)
+    if payload.reservation_id is not None:
+        _verify_reservation_owned_by_tenant(
+            db,
+            tenant_id=ctx.tenant_id,
+            asset_id=asset.id,
+            reservation_id=payload.reservation_id,
+        )
 
     prev_custody = asset.custody_status
     prev_lifecycle = asset.lifecycle_status
@@ -902,8 +1122,11 @@ def get_asset_conflicts(
     )
 
     impacted_set: set[UUID] = set()
-    for _inc, res_ids in open_incidents:
+    has_unbounded_unavailability = False
+    for inc, res_ids in open_incidents:
         impacted_set.update(res_ids)
+        if inc.incident_type in (IncidentType.DAMAGE.value, IncidentType.LOST_ASSET.value):
+            has_unbounded_unavailability = True
     for block in active_blocks:
         overlaps = _find_overlapping_active_reservations(
             db,
@@ -914,6 +1137,17 @@ def get_asset_conflicts(
             exclude_reservation_id=block.source_reservation_id,
         )
         for res in overlaps:
+            impacted_set.add(res.id)
+    if has_unbounded_unavailability or asset.lifecycle_status in (
+        AssetLifecycleStatus.DAMAGED.value,
+        AssetLifecycleStatus.LOST.value,
+    ):
+        for res in _find_overlapping_active_reservations(
+            db,
+            tenant_id=ctx.tenant_id,
+            asset_id=asset.id,
+            window_start=datetime.now(UTC),
+        ):
             impacted_set.add(res.id)
 
     return asset, active_blocks, open_incidents, sorted(impacted_set)

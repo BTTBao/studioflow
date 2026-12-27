@@ -11,6 +11,7 @@ from app.modules.rental.custody_schemas import (
     AssetConflictsResponse,
     AssetReturnOutcomeResponse,
     CompleteCleaningRequest,
+    CompleteMaintenanceRequest,
     CreateIncidentRequest,
     CustodyEventResponse,
     HandoverAssetRequest,
@@ -25,6 +26,7 @@ from app.modules.rental.custody_schemas import (
 )
 from app.modules.rental.custody_service import (
     complete_cleaning,
+    complete_maintenance,
     create_incident,
     get_asset_conflicts,
     handover_asset,
@@ -162,6 +164,24 @@ def post_cleaning_complete(
     db: Annotated[Session, Depends(get_db)],
 ) -> CustodyEventResponse:
     _asset, event = complete_cleaning(db, ctx, asset_id, payload)
+    return CustodyEventResponse.model_validate(event)
+
+
+@router.post(
+    "/rental/assets/{asset_id}/maintenance-complete",
+    response_model=CustodyEventResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_maintenance_complete(
+    asset_id: UUID,
+    payload: CompleteMaintenanceRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.RENTAL_CUSTODY_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> CustodyEventResponse:
+    _asset, event = complete_maintenance(db, ctx, asset_id, payload)
     return CustodyEventResponse.model_validate(event)
 
 
