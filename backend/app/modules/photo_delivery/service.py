@@ -6,6 +6,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import jwt
 from jwt import InvalidTokenError
@@ -754,7 +755,9 @@ def create_album_access_link(
         source_entity_id=grant.id,
         payload={
             "albumTitle": album.title,
-            "expiresAt": expires_at.isoformat(),
+            "expiresAt": expires_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).strftime(
+                "%d/%m/%Y %H:%M (+07:00)"
+            ),
         },
         recipient_label=grant.label or "Customer",
     )

@@ -20,6 +20,7 @@ from app.modules.analytics.schemas import (
     SchedulingAnalyticsResponse,
     StaffWorkloadRow,
 )
+from app.modules.catalog.models import Customer
 from app.modules.identity.models import User
 from app.modules.notifications.models import (
     NotificationChannel,
@@ -633,6 +634,11 @@ def get_notification_health_analytics(
     )
 
 
+def _format_local_dt(dt: datetime, tz_name: str = DEFAULT_TENANT_TIMEZONE) -> str:
+    local = dt.astimezone(ZoneInfo(tz_name))
+    return local.strftime("%d/%m/%Y %H:%M (+07:00)")
+
+
 def list_attention_items(
     db: Session,
     ctx: TenantContext,
@@ -668,16 +674,24 @@ def list_attention_items(
                 category="overdue_rental_return",
                 severity="high",
                 title=f"Overdue Return: {code}",
-                detail=f"Asset remains with customer past scheduled end ({ended.isoformat()}).",
+                detail=(
+                    f"Asset {code} remains with customer past scheduled return "
+                    f"({_format_local_dt(ended)})."
+                ),
                 target_tab="custody",
                 entity_id=aid,
             )
         )
 
-    # 2. Open blocking rental incidents
+    # 2. Open blocking rental incidents (include human asset code)
     open_incidents = list(
-        db.scalars(
-            select(RentalIncident)
+        db.execute(
+            select(RentalIncident, RentalAsset.asset_code)
+            .join(
+                RentalAsset,
+                (RentalAsset.tenant_id == RentalIncident.tenant_id)
+                & (RentalAsset.id == RentalIncident.asset_id),
+            )
             .where(
                 RentalIncident.tenant_id == ctx.tenant_id,
                 RentalIncident.status == IncidentStatus.OPEN.value,
@@ -693,22 +707,32 @@ def list_attention_items(
             .limit(25)
         ).all()
     )
-    for inc in open_incidents:
+    for inc, asset_code in open_incidents:
         items.append(
             AttentionItemDTO(
                 category="blocking_incident",
                 severity="high",
-                title=f"Open {inc.incident_type.upper()} Incident",
+                title=f"Open {inc.incident_type.replace('_', ' ').title()} Incident: {asset_code}",
                 detail=inc.description[:140],
                 target_tab="custody",
                 entity_id=inc.id,
             )
         )
 
-    # 3. Photo production jobs waiting for delivery
+    # 3. Photo production jobs waiting for delivery (human booking code & customer name)
     ready_jobs = list(
-        db.scalars(
-            select(PhotoProductionJob)
+        db.execute(
+            select(PhotoProductionJob, StudioServiceBooking.booking_code, Customer.full_name)
+            .join(
+                StudioServiceBooking,
+                (StudioServiceBooking.tenant_id == PhotoProductionJob.tenant_id)
+                & (StudioServiceBooking.id == PhotoProductionJob.service_booking_id),
+            )
+            .join(
+                Customer,
+                (Customer.tenant_id == PhotoProductionJob.tenant_id)
+                & (Customer.id == PhotoProductionJob.customer_id),
+            )
             .where(
                 PhotoProductionJob.tenant_id == ctx.tenant_id,
                 PhotoProductionJob.status == PhotoProductionStatus.READY_FOR_DELIVERY.value,
@@ -717,14 +741,16 @@ def list_attention_items(
             .limit(25)
         ).all()
     )
-    for job in ready_jobs:
+    for job, booking_code, customer_name in ready_jobs:
         items.append(
             AttentionItemDTO(
                 category="production_waiting_delivery",
                 severity="medium",
-                title="Production Job Ready for Delivery",
-                detail=f"Job {job.id} has {job.edited_photos_completed_count}/"
-                f"{job.required_edited_photos_count} edited photos.",
+                title=f"Ready for Delivery: {booking_code}",
+                detail=(
+                    f"{customer_name} — {job.edited_photos_completed_count}/"
+                    f"{job.required_edited_photos_count} edited photos ready."
+                ),
                 target_tab="production",
                 entity_id=job.id,
             )

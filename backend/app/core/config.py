@@ -292,6 +292,37 @@ class Settings(BaseSettings):
         default=None,
         alias="METRICS_BEARER_TOKEN",
     )
+    # Standalone notification outbox & reminder worker configuration
+    notification_worker_poll_interval_seconds: float = Field(
+        default=5.0,
+        ge=0.2,
+        le=300.0,
+        alias="NOTIFICATION_WORKER_POLL_INTERVAL_SECONDS",
+    )
+    notification_reminder_scan_interval_seconds: float = Field(
+        default=300.0,
+        ge=5.0,
+        le=86400.0,
+        alias="NOTIFICATION_REMINDER_SCAN_INTERVAL_SECONDS",
+    )
+    notification_worker_batch_size: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        alias="NOTIFICATION_WORKER_BATCH_SIZE",
+    )
+    notification_worker_lease_seconds: int = Field(
+        default=30,
+        ge=5,
+        le=600,
+        alias="NOTIFICATION_WORKER_LEASE_SECONDS",
+    )
+    notification_expiring_link_horizon_hours: int = Field(
+        default=48,
+        ge=1,
+        le=168,
+        alias="NOTIFICATION_EXPIRING_LINK_HORIZON_HOURS",
+    )
 
     @property
     def is_sandbox_confirmation_allowed(self) -> bool:

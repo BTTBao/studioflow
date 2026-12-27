@@ -3,22 +3,27 @@ import type {
   CustomerItem,
   RentalOrderDTO,
   ServiceBookingDTO,
+  ServiceBookingSessionDTO,
   ServicePackageDTO,
   StudioFlowClient,
   StudioResourceDTO,
 } from "../api/client";
+import { useI18n } from "../i18n";
+import {
+  DEFAULT_TENANT_TIMEZONE,
+  formatTenantDateTimeLocal,
+  formatTenantDisplayDateTime,
+  isoToTenantDateTimeLocal,
+  toVnIsoFromLocalInput,
+} from "../utils/dates";
 
 interface ServiceBookingsPageProps {
   client: StudioFlowClient;
   permissions: string[];
 }
 
-function toVnIso(localInput: string): string {
-  if (!localInput) return "";
-  return localInput.length === 16 ? `${localInput}:00+07:00` : `${localInput}+07:00`;
-}
-
 export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPageProps) {
+  const { statusLabel, resourceTypeLabel } = useI18n();
   const canManage = permissions.includes("studio.service_booking:manage");
   const canConfirm = permissions.includes("studio.service_booking:confirm");
 
@@ -30,15 +35,26 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Create form
+  // Create form (dynamic tenant-local dates: tomorrow 09:00–11:00 +07:00)
   const [bookingCode, setBookingCode] = useState("");
   const [packageVersionId, setPackageVersionId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [linkedRentalOrderId, setLinkedRentalOrderId] = useState("");
-  const [startsAt, setStartsAt] = useState("2027-05-10T09:00");
-  const [endsAt, setEndsAt] = useState("2027-05-10T11:00");
+  const [startsAt, setStartsAt] = useState(() => formatTenantDateTimeLocal(1, 9, 0));
+  const [endsAt, setEndsAt] = useState(() => formatTenantDateTimeLocal(1, 11, 0));
   const [selectedResourceIds, setSelectedResourceIds] = useState<string[]>([]);
   const [cancelReason, setCancelReason] = useState("Customer requested cancellation");
+
+  // Reschedule modal/panel state (B2 / PILOT0-04)
+  const [reschedTarget, setReschedTarget] = useState<{
+    booking: ServiceBookingDTO;
+    session: ServiceBookingSessionDTO;
+  } | null>(null);
+  const [reschedStartsAt, setReschedStartsAt] = useState("");
+  const [reschedEndsAt, setReschedEndsAt] = useState("");
+  const [reschedReason, setReschedReason] = useState("Customer requested schedule adjustment");
+  const [reschedResourceIds, setReschedResourceIds] = useState<string[]>([]);
+  const [reschedBusy, setReschedBusy] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -92,9 +108,9 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
         linkedRentalOrderId: linkedRentalOrderId || null,
         sessions: [
           {
-            startsAt: toVnIso(startsAt),
-            endsAt: toVnIso(endsAt),
-            studioTimezone: "Asia/Ho_Chi_Minh",
+            startsAt: toVnIsoFromLocalInput(startsAt),
+            endsAt: toVnIsoFromLocalInput(endsAt),
+            studioTimezone: DEFAULT_TENANT_TIMEZONE,
             assignments: selectedResourceIds.map((id) => ({ resourceId: id })),
           },
         ],
@@ -142,6 +158,58 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to cancel service booking.");
+    }
+  }
+
+  function openReschedule(booking: ServiceBookingDTO, session: ServiceBookingSessionDTO) {
+    setError(null);
+    setNotice(null);
+    setReschedTarget({ booking, session });
+    setReschedStartsAt(isoToTenantDateTimeLocal(session.studioBooking.startsAt));
+    setReschedEndsAt(isoToTenantDateTimeLocal(session.studioBooking.endsAt));
+    setReschedReason("Customer requested schedule adjustment");
+    setReschedResourceIds(session.studioBooking.assignments.map((a) => a.resourceId));
+  }
+
+  function toggleReschedResource(id: string) {
+    setReschedResourceIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
+
+  async function handleSubmitReschedule(e: FormEvent) {
+    e.preventDefault();
+    if (!reschedTarget) return;
+    setReschedBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await client.rescheduleServiceBookingSession(
+        reschedTarget.booking.id,
+        {
+          expectedVersion: reschedTarget.booking.version,
+          sessionLinkId: reschedTarget.session.id,
+          reason: reschedReason.trim() || "Rescheduled via console",
+          newStartsAt: toVnIsoFromLocalInput(reschedStartsAt),
+          newEndsAt: toVnIsoFromLocalInput(reschedEndsAt),
+          studioTimezone: DEFAULT_TENANT_TIMEZONE,
+          assignments: reschedResourceIds.map((id) => ({ resourceId: id })),
+        },
+        `resched-${reschedTarget.booking.id}-v${reschedTarget.booking.version}-${Date.now()}`,
+      );
+      setReschedTarget(null);
+      await loadData();
+      setNotice(
+        `Rescheduled session for ${updated.bookingCode} atomically. Previous booking history preserved.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Reschedule rejected — previous confirmed reservation was preserved.",
+      );
+    } finally {
+      setReschedBusy(false);
     }
   }
 
@@ -254,7 +322,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                       checked={selectedResourceIds.includes(r.id)}
                       onChange={() => toggleResource(r.id)}
                     />{" "}
-                    {r.code} ({r.resourceType})
+                    {r.code} ({resourceTypeLabel(r.resourceType)})
                   </label>
                 ))}
               </div>
@@ -272,6 +340,7 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
           Cancellation Reason
           <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
         </label>
+        <div className="sf-table-wrap">
         <table className="sf-table" data-testid="service-bookings-table">
           <thead>
             <tr>
@@ -305,18 +374,31 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                       {currentSessions.map((s) => (
                         <li key={s.id}>
                           S{s.sessionSequence}: [{s.studioBooking.status}]{" "}
+                          {formatTenantDisplayDateTime(s.studioBooking.startsAt)} →{" "}
+                          {formatTenantDisplayDateTime(s.studioBooking.endsAt)} ·{" "}
                           {s.studioBooking.assignments.map((a) => a.resourceCode).join(", ")}
-                          {s.studioBooking.status === "confirmed" && canManage && (
-                            <button
-                              type="button"
-                              data-testid={`complete-session-${b.bookingCode}`}
-                              onClick={() =>
-                                void handleCompleteSession(b, s.studioBooking.id)
-                              }
-                            >
-                              Complete Session
-                            </button>
-                          )}
+                          <div className="sf-row" style={{ gap: "0.35rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
+                            {s.studioBooking.status === "confirmed" && canConfirm && (
+                              <button
+                                type="button"
+                                data-testid={`reschedule-session-${b.bookingCode}`}
+                                onClick={() => openReschedule(b, s)}
+                              >
+                                Reschedule
+                              </button>
+                            )}
+                            {s.studioBooking.status === "confirmed" && canManage && (
+                              <button
+                                type="button"
+                                data-testid={`complete-session-${b.bookingCode}`}
+                                onClick={() =>
+                                  void handleCompleteSession(b, s.studioBooking.id)
+                                }
+                              >
+                                Complete Session
+                              </button>
+                            )}
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -325,16 +407,26 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
                     <div data-testid={`svcbk-rental-status-${b.bookingCode}`}>
                       {b.linkedRental?.notice}
                     </div>
-                    <div data-testid={`svcbk-fin-status-${b.bookingCode}`}>
-                      Finance: <strong>{b.financialSettlementStatus}</strong>
+                    <div
+                      data-testid={`svcbk-fin-status-${b.bookingCode}`}
+                      data-status={b.financialSettlementStatus}
+                    >
+                      <strong>{statusLabel(b.financialSettlementStatus)}</strong>
                     </div>
                   </td>
                   <td>
-                    <span className="sf-badge" data-testid={`svcbk-status-${b.bookingCode}`}>
-                      {b.status.toUpperCase()}
+                    <span
+                      className="sf-badge"
+                      data-testid={`svcbk-status-${b.bookingCode}`}
+                      data-status={b.status.toUpperCase()}
+                    >
+                      {statusLabel(b.status)}
                     </span>
-                    <div data-testid={`svcbk-op-status-${b.bookingCode}`}>
-                      Op: {b.operationalCompletionStatus}
+                    <div
+                      data-testid={`svcbk-op-status-${b.bookingCode}`}
+                      data-status={b.operationalCompletionStatus}
+                    >
+                      {statusLabel(b.operationalCompletionStatus)}
                     </div>
                   </td>
                   <td>
@@ -367,7 +459,84 @@ export function ServiceBookingsPage({ client, permissions }: ServiceBookingsPage
             )}
           </tbody>
         </table>
+        </div>
       </div>
+
+      {reschedTarget && (
+        <div className="sf-card" data-testid="reschedule-panel">
+          <h3>
+            Reschedule Session S{reschedTarget.session.sessionSequence} —{" "}
+            {reschedTarget.booking.bookingCode}
+          </h3>
+          <p className="sf-muted">
+            Backend enforces atomic resource locking and GiST exclusion. If the new time or
+            resources conflict, your existing confirmed session remains intact.
+          </p>
+          <form className="sf-form" onSubmit={(e) => void handleSubmitReschedule(e)}>
+            <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+              <label>
+                New Start (+07:00)
+                <input
+                  type="datetime-local"
+                  data-testid="reschedule-starts-input"
+                  value={reschedStartsAt}
+                  onChange={(e) => setReschedStartsAt(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                New End (+07:00)
+                <input
+                  type="datetime-local"
+                  data-testid="reschedule-ends-input"
+                  value={reschedEndsAt}
+                  onChange={(e) => setReschedEndsAt(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Reason
+                <input
+                  type="text"
+                  data-testid="reschedule-reason-input"
+                  value={reschedReason}
+                  onChange={(e) => setReschedReason(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            <div>
+              <strong>Assigned Studio Resources:</strong>
+              <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+                {resources.map((r) => (
+                  <label key={r.id}>
+                    <input
+                      type="checkbox"
+                      data-testid={`resched-res-${r.code}`}
+                      checked={reschedResourceIds.includes(r.id)}
+                      onChange={() => toggleReschedResource(r.id)}
+                    />{" "}
+                    {r.code} ({resourceTypeLabel(r.resourceType)})
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="sf-row" style={{ gap: "0.5rem" }}>
+              <button type="submit" data-testid="reschedule-submit-btn" disabled={reschedBusy}>
+                {reschedBusy ? "Rescheduling..." : "Confirm Reschedule"}
+              </button>
+              <button
+                type="button"
+                data-testid="reschedule-cancel-btn"
+                onClick={() => setReschedTarget(null)}
+                disabled={reschedBusy}
+              >
+                Close
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 }

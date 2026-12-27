@@ -9,6 +9,7 @@ import type {
   RentalOrderDTO,
   StudioFlowClient,
 } from "../api/client";
+import { formatTenantVnIso } from "../utils/dates";
 
 interface DraftOrdersPageProps {
   client: StudioFlowClient;
@@ -32,8 +33,8 @@ export function DraftOrdersPage({ client, permissions }: DraftOrdersPageProps) {
 
   const [customerId, setCustomerId] = useState("");
   const [orderCode, setOrderCode] = useState("");
-  const [startsAt, setStartsAt] = useState("2027-02-01T09:00:00+07:00");
-  const [endsAt, setEndsAt] = useState("2027-02-03T09:00:00+07:00");
+  const [startsAt, setStartsAt] = useState(() => formatTenantVnIso(1, 9, 0));
+  const [endsAt, setEndsAt] = useState(() => formatTenantVnIso(3, 9, 0));
   const [addAssetId, setAddAssetId] = useState("");
   const [priceSnapshot, setPriceSnapshot] = useState("");
 
