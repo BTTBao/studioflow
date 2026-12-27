@@ -12,6 +12,16 @@ from app.modules.rental.confirmation_service import (
     confirm_order_sandbox_atomic,
     get_confirmation_eligibility,
 )
+from app.modules.rental.handover_return_schemas import (
+    OrderReturnRequest,
+    OrderReturnResponse,
+    WholeOrderHandoverRequest,
+    WholeOrderHandoverResponse,
+)
+from app.modules.rental.handover_return_service import (
+    handover_whole_order,
+    record_order_return,
+)
 from app.modules.rental.models import (
     RentalOrder,
     RentalOrderItem,
@@ -332,3 +342,51 @@ def post_accept_order_quote(
 ) -> OrderQuoteResponse:
     quote, acceptance = accept_order_quote(db, ctx, order_id, quote_id, payload)
     return _to_quote_response(quote, acceptance)
+
+
+@router.post(
+    "/{order_id}/handover",
+    response_model=WholeOrderHandoverResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_whole_order_handover(
+    order_id: UUID,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.RENTAL_CUSTODY_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    payload: WholeOrderHandoverRequest | None = None,
+    idempotency_key_header: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> WholeOrderHandoverResponse:
+    return handover_whole_order(
+        db,
+        ctx,
+        order_id,
+        payload or WholeOrderHandoverRequest(),
+        idempotency_key=idempotency_key_header,
+    )
+
+
+@router.post(
+    "/{order_id}/returns",
+    response_model=OrderReturnResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_order_returns(
+    order_id: UUID,
+    payload: OrderReturnRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.RENTAL_CUSTODY_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    idempotency_key_header: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> OrderReturnResponse:
+    return record_order_return(
+        db,
+        ctx,
+        order_id,
+        payload,
+        idempotency_key=idempotency_key_header,
+    )
