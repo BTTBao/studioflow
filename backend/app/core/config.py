@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "StudioFlow API"
+    app_env: Literal["development", "test", "staging", "production"] = Field(
+        default="development",
+        alias="APP_ENV",
+    )
     database_url: str = Field(
         default="postgresql+psycopg://studioflow:studioflow_dev@localhost:5432/studioflow_spike",
         alias="DATABASE_URL",
@@ -96,6 +100,19 @@ class Settings(BaseSettings):
         default=False,
         alias="RENTAL_CONFIRMATION_POLICY_APPROVED",
     )
+    # Test/sandbox-only confirmation gate (NEVER active in staging/production).
+    rental_sandbox_confirmation_enabled: bool = Field(
+        default=False,
+        alias="RENTAL_SANDBOX_CONFIRMATION_ENABLED",
+    )
+
+    @property
+    def is_sandbox_confirmation_allowed(self) -> bool:
+        """Fail-closed guard: sandbox confirmation is ONLY permitted in development/test."""
+        return (
+            self.rental_sandbox_confirmation_enabled
+            and self.app_env in ("development", "test")
+        )
 
     @property
     def sqlalchemy_database_url(self) -> str:

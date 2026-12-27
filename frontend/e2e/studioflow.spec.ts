@@ -342,4 +342,69 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await expect(page.getByText("None published yet")).toBeVisible();
     await expect(page.getByText("Alpha 2027 Bridal Policy")).toHaveCount(0);
   });
+
+  test("12. Controlled sandbox rental lifecycle: quote, terms acceptance, prod gate 409, sandbox confirm, whole handover, partial & final returns", async ({
+    page,
+  }) => {
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Draft Orders" }).click();
+    await expect(page.getByRole("heading", { name: /Draft Rental Orders/ })).toBeVisible();
+
+    // Create 2-asset draft order using dedicated synthetic sandbox gowns
+    const customerSelect = page.locator("form select").first();
+    await customerSelect.selectOption({ index: 1 });
+    await page.getByPlaceholder("Order code (e.g. ORD-001)").fill("ORD-SBX-E2E-1");
+    await page.getByRole("button", { name: "Create Draft" }).click();
+    await expect(page.locator("code", { hasText: "ORD-SBX-E2E-1" }).first()).toBeVisible();
+
+    const assetSelect = page.locator("form select").nth(1);
+    await assetSelect.selectOption({ label: "E2E-SBX-GOWN-1 (available)" });
+    await page.getByPlaceholder("Optional price snapshot (VND)").fill("1000000");
+    await page.getByRole("button", { name: "Add Item" }).click();
+    await expect(page.getByText("(v2)")).toBeVisible();
+
+    await assetSelect.selectOption({ label: "E2E-SBX-GOWN-2 (available)" });
+    await page.getByPlaceholder("Optional price snapshot (VND)").fill("1000000");
+    await page.getByRole("button", { name: "Add Item" }).click();
+    await expect(page.getByText("(v3)")).toBeVisible();
+
+    // Generate immutable quote & record customer terms acceptance
+    await page.getByTestId("generate-quote-btn").click();
+    await expect(page.getByTestId("active-quote-panel")).toBeVisible();
+    await page.getByLabel("Accepted by customer name").fill("Nguyen Minh Anh");
+    await page.getByLabel("Acceptance method").selectOption("in_studio_signature");
+    await page.getByLabel("Acceptance evidence reference").fill("SIGNED-SBX-2027");
+    await page.getByTestId("accept-quote-btn").click();
+    await expect(page.getByTestId("accepted-quote-banner")).toBeVisible();
+
+    // Production confirmation gate MUST remain strictly closed (409)
+    const prodConfirmPromise = page.waitForResponse(
+      (res) => res.url().endsWith("/confirm") && res.request().method() === "POST",
+    );
+    await page.getByTestId("confirm-order-btn").click();
+    expect((await prodConfirmPromise).status()).toBe(409);
+
+    // Controlled sandbox confirmation (test-only gate) atomically reserves both assets
+    await page.getByTestId("confirm-sandbox-btn").click();
+    await expect(page.getByTestId("order-operational-status")).toHaveText("confirmed");
+
+    // Whole-order handover checks out both assets atomically
+    await page.getByTestId("whole-order-handover-btn").click();
+    await expect(page.getByTestId("order-operational-status")).toHaveText("checked_out");
+
+    // Partial return: return E2E-SBX-GOWN-1 first -> order becomes 'partially_returned'
+    await page.getByTestId("return-checkbox-E2E-SBX-GOWN-1").check();
+    await page.getByLabel("Return inspection condition").selectOption("good");
+    await page.getByLabel("Return inspection notes").fill("Gown 1 returned in good condition");
+    await page.getByTestId("record-return-btn").click();
+    await expect(page.getByTestId("order-operational-status")).toHaveText("partially_returned");
+    await expect(page.getByTestId("order-financial-status")).toHaveText("pending_settlement");
+
+    // Return remaining E2E-SBX-GOWN-2 -> operational 'returned', financial stays 'pending_settlement'
+    await page.getByTestId("return-checkbox-E2E-SBX-GOWN-2").check();
+    await page.getByLabel("Return inspection notes").fill("Gown 2 returned clean");
+    await page.getByTestId("record-return-btn").click();
+    await expect(page.getByTestId("order-operational-status")).toHaveText("returned");
+    await expect(page.getByTestId("order-financial-status")).toHaveText("pending_settlement");
+  });
 });

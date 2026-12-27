@@ -155,6 +155,30 @@ class LastOwnerProtectedError(AppError):
     message = "Cannot demote or disable the last active Owner of this studio."
 
 
+class StaleQuoteError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "STALE_QUOTE"
+    message = "Quote is stale because the draft order changed; recalculate a new quote."
+
+
+class QuoteExpiredError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "QUOTE_EXPIRED"
+    message = "Quote has expired; generate a fresh quote before acceptance."
+
+
+class QuoteMismatchError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "QUOTE_MISMATCH"
+    message = "Acceptance details do not match the current active quote."
+
+
+class IdempotencyConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "IDEMPOTENCY_KEY_CONFLICT"
+    message = "Idempotency key was already used with a different request payload."
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

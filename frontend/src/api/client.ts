@@ -91,8 +91,35 @@ export interface RentalOrderDTO {
   startsAt: string;
   endsAt: string;
   notes: string | null;
+  policyVersionId?: string | null;
+  confirmedQuoteId?: string | null;
+  financialSettlementStatus?: "pending_settlement" | "settled";
   version: number;
   items: RentalOrderItemDTO[];
+}
+
+export interface ConfirmationEligibilityDTO {
+  orderId: string;
+  productionPolicyApproved: boolean;
+  sandboxConfirmationEnabled: boolean;
+  hasValidAcceptedQuote: boolean;
+  acceptedQuoteId: string | null;
+  eligibleForSandboxConfirmation: boolean;
+  blockers: string[];
+}
+
+export interface OrderReturnOutcomeDTO {
+  order: RentalOrderDTO;
+  outstandingItemCount: number;
+  returnedItems: Array<{
+    orderItemId: string;
+    assetId: string;
+    assetCode: string;
+    inspectionCondition: string;
+    affectedFutureReservationIds: string[];
+    incidents: IncidentDTO[];
+  }>;
+  affectedFutureReservationIds: string[];
 }
 
 export interface OperationalBlockDTO {
@@ -340,6 +367,44 @@ export interface QuotePreviewDTO {
   isNonFinancialPreview: boolean;
   financialMovementCreated: boolean;
   isContractAccepted: boolean;
+}
+
+export interface OrderQuoteAcceptanceDTO {
+  id: string;
+  quoteId: string;
+  acceptedPolicyVersionId: string;
+  acceptedByCustomerName: string;
+  acceptanceMethod:
+    | "in_studio_signature"
+    | "zalo_confirmed"
+    | "sms_otp_record"
+    | "email_confirmation"
+    | "staff_witnessed_verbal";
+  evidenceReference: string;
+  acceptedAt: string;
+  paymentReceivedClaimed: boolean;
+}
+
+export interface OrderQuoteDTO {
+  id: string;
+  orderId: string;
+  policyVersionId: string;
+  quoteVersion: number;
+  orderVersionSnapshot: number;
+  quoteHash: string;
+  status: "active" | "accepted" | "superseded" | "expired";
+  expiresAt: string;
+  billableUnits: number;
+  rentalChargeVnd: number;
+  reservationDepositVnd: number;
+  rentalPrepaymentVnd: number;
+  remainingRentalBalanceVnd: number;
+  refundableSecurityDepositVnd: number;
+  totalDueBeforeHandoverVnd: number;
+  createdAt: string;
+  acceptance: OrderQuoteAcceptanceDTO | null;
+  isReservation: boolean;
+  isProofOfPayment: boolean;
 }
 
 export class StudioFlowApiError extends Error {
@@ -783,6 +848,91 @@ export class StudioFlowClient {
     return this.request(`/api/v1/rental-orders/${orderId}/confirm`, {
       method: "POST",
       body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  getConfirmationEligibility(orderId: string): Promise<ConfirmationEligibilityDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/confirmation-eligibility`);
+  }
+
+  confirmOrderSandbox(
+    orderId: string,
+    expectedVersion: number,
+    idempotencyKey?: string,
+  ): Promise<RentalOrderDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/rental-orders/${orderId}/confirm-sandbox`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ expectedVersion }),
+    });
+  }
+
+  handoverWholeOrder(
+    orderId: string,
+    notes?: string,
+    idempotencyKey?: string,
+  ): Promise<{ order: RentalOrderDTO }> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/rental-orders/${orderId}/handover`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ notes: notes || null }),
+    });
+  }
+
+  recordOrderReturns(
+    orderId: string,
+    payload: {
+      cleaningDurationHours?: number;
+      items: Array<{
+        orderItemId: string;
+        inspectionCondition: "excellent" | "good" | "fair" | "damaged" | "lost";
+        inspectionNotes: string;
+        evidenceReference?: string;
+      }>;
+    },
+    idempotencyKey?: string,
+  ): Promise<OrderReturnOutcomeDTO> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+    return this.request(`/api/v1/rental-orders/${orderId}/returns`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listOrderQuotes(orderId: string): Promise<OrderQuoteDTO[]> {
+    return this.request(`/api/v1/rental-orders/${orderId}/quotes`);
+  }
+
+  generateOrderQuote(
+    orderId: string,
+    payload: { expiresInHours?: number; policyVersionId?: string } = {},
+  ): Promise<OrderQuoteDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/quotes`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  acceptOrderQuote(
+    orderId: string,
+    quoteId: string,
+    payload: {
+      acceptedByCustomerName: string;
+      acceptanceMethod: OrderQuoteAcceptanceDTO["acceptanceMethod"];
+      evidenceReference: string;
+      expectedPolicyVersionId?: string;
+      expectedQuoteHash?: string;
+    },
+  ): Promise<OrderQuoteDTO> {
+    return this.request(`/api/v1/rental-orders/${orderId}/quotes/${quoteId}/accept`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   }
 

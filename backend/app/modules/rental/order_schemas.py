@@ -4,7 +4,11 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from app.modules.rental.models import RentalOrderItemStatus, RentalOrderStatus
+from app.modules.rental.models import (
+    FinancialSettlementStatus,
+    RentalOrderItemStatus,
+    RentalOrderStatus,
+)
 
 
 class CreateDraftOrderRequest(BaseModel):
@@ -101,6 +105,23 @@ class ConfirmOrderRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     expected_version: int = Field(alias="expectedVersion", ge=1)
+    idempotency_key: str | None = Field(
+        default=None, alias="idempotencyKey", min_length=1, max_length=128
+    )
+
+
+class ConfirmationEligibilityResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    order_id: UUID = Field(serialization_alias="orderId")
+    production_policy_approved: bool = Field(serialization_alias="productionPolicyApproved")
+    sandbox_confirmation_enabled: bool = Field(serialization_alias="sandboxConfirmationEnabled")
+    has_valid_accepted_quote: bool = Field(serialization_alias="hasValidAcceptedQuote")
+    accepted_quote_id: UUID | None = Field(default=None, serialization_alias="acceptedQuoteId")
+    eligible_for_sandbox_confirmation: bool = Field(
+        serialization_alias="eligibleForSandboxConfirmation"
+    )
+    blockers: list[str] = Field(default_factory=list)
 
 
 class RentalOrderItemResponse(BaseModel):
@@ -133,6 +154,11 @@ class RentalOrderResponse(BaseModel):
     policy_version_id: UUID | None = Field(default=None, serialization_alias="policyVersionId")
     policy_snapshot_json: dict[str, object] | None = Field(
         default=None, serialization_alias="policySnapshot"
+    )
+    confirmed_quote_id: UUID | None = Field(default=None, serialization_alias="confirmedQuoteId")
+    financial_settlement_status: FinancialSettlementStatus = Field(
+        default=FinancialSettlementStatus.PENDING_SETTLEMENT,
+        serialization_alias="financialSettlementStatus",
     )
     version: int
     created_by_user_id: UUID = Field(serialization_alias="createdByUserId")
