@@ -22,6 +22,7 @@ from app.modules.rental.models import (
     AssetLifecycleStatus,
     AssetReservation,
     RentalAsset,
+    RentalOrderItem,
     ReservationStatus,
 )
 from app.modules.rental.schemas import (
@@ -279,7 +280,18 @@ def delete_asset_for_tenant(db: Session, ctx: TenantContext, asset_id: UUID) -> 
         ).scalar_one_or_none()
         is not None
     )
-    if has_reservations:
+    has_order_items = (
+        db.execute(
+            select(RentalOrderItem.id)
+            .where(
+                RentalOrderItem.tenant_id == ctx.tenant_id,
+                RentalOrderItem.asset_id == asset_id,
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        is not None
+    )
+    if has_reservations or has_order_items:
         raise AssetInUseError()
 
     db.delete(asset)

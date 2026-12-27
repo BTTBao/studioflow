@@ -56,6 +56,12 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
         alias="CORS_ORIGINS",
     )
+    # Explicit business-policy gate: order confirmation remains blocked until deposit/confirmation
+    # policy is formally approved by stakeholders.
+    rental_confirmation_policy_approved: bool = Field(
+        default=False,
+        alias="RENTAL_CONFIRMATION_POLICY_APPROVED",
+    )
 
     @property
     def sqlalchemy_database_url(self) -> str:

@@ -92,6 +92,33 @@ class ResourceConflictError(AppError):
     message = "A resource with the same unique identifier already exists for this tenant."
 
 
+class OptimisticConcurrencyError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "STALE_VERSION"
+    message = "The resource was modified by another request. Refresh and retry."
+
+
+class OrderNotEditableError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "ORDER_NOT_EDITABLE"
+    message = "Only draft rental orders can be edited."
+
+
+class InvalidStateTransitionError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "INVALID_STATE_TRANSITION"
+    message = "Requested state transition is not permitted."
+
+
+class PolicyNotApprovedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "CONFIRMATION_POLICY_NOT_APPROVED"
+    message = (
+        "Rental order confirmation is blocked until the deposit and confirmation "
+        "business policy is formally approved."
+    )
+
+
 class InvalidReservationRangeError(AppError):
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "INVALID_RESERVATION_RANGE"

@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { StudioFlowClient, type TenantContextInfo } from "./api/client";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
+import { DraftOrdersPage } from "./pages/DraftOrdersPage";
 import { applyTenantBrandingVars, DEFAULT_BRANDING } from "./theme/branding";
+
+type ActiveTab = "catalog" | "orders";
 
 export function App() {
   const client = useMemo(() => new StudioFlowClient(), []);
   const [tenantCtx, setTenantCtx] = useState<TenantContextInfo | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("catalog");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -44,6 +48,24 @@ export function App() {
           </div>
         </div>
         {tenantCtx && (
+          <nav className="sf-nav">
+            <button
+              type="button"
+              className={activeTab === "catalog" ? "active" : ""}
+              onClick={() => setActiveTab("catalog")}
+            >
+              Catalog & Assets
+            </button>
+            <button
+              type="button"
+              className={activeTab === "orders" ? "active" : ""}
+              onClick={() => setActiveTab("orders")}
+            >
+              Draft Orders
+            </button>
+          </nav>
+        )}
+        {tenantCtx && (
           <div className="sf-session">
             <span className="sf-badge">{tenantCtx.role.toUpperCase()}</span>
             <button type="button" onClick={handleSignOut}>
@@ -78,8 +100,10 @@ export function App() {
             </label>
             <button type="submit">Sign In</button>
           </form>
-        ) : (
+        ) : activeTab === "catalog" ? (
           <CatalogAssetsPage client={client} permissions={tenantCtx.permissions} />
+        ) : (
+          <DraftOrdersPage client={client} permissions={tenantCtx.permissions} />
         )}
       </main>
     </div>

@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID, uuid4
 
@@ -8,6 +9,8 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -52,6 +55,25 @@ class AssetCustodyStatus(StrEnum):
     IN_LAUNDRY = "in_laundry"
     IN_REPAIR = "in_repair"
     LOST = "lost"
+
+
+class RentalOrderStatus(StrEnum):
+    """Order lifecycle states (intentionally omits pending_hold; no partial handover)."""
+
+    DRAFT = "draft"
+    CONFIRMED = "confirmed"
+    CHECKED_OUT = "checked_out"
+    PARTIALLY_RETURNED = "partially_returned"
+    RETURNED = "returned"
+    CANCELLED = "cancelled"
+
+
+class RentalOrderItemStatus(StrEnum):
+    DRAFT = "draft"
+    RESERVED = "reserved"
+    CHECKED_OUT = "checked_out"
+    RETURNED = "returned"
+    CANCELLED = "cancelled"
 
 
 class Tenant(Base):
@@ -144,6 +166,12 @@ class AssetReservation(Base):
             name="fk_asset_reservations_tenant_asset",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "order_item_id"],
+            ["rental_order_items.tenant_id", "rental_order_items.id"],
+            name="fk_asset_reservations_tenant_order_item",
+            ondelete="SET NULL",
+        ),
         Index(
             "ix_asset_reservations_availability",
             "tenant_id",
@@ -164,6 +192,7 @@ class AssetReservation(Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     asset_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    order_item_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(
@@ -171,4 +200,135 @@ class AssetReservation(Base):
         nullable=False,
         default=ReservationStatus.ACTIVE.value,
         server_default=text("'active'"),
+    )
+
+
+class RentalOrder(Base):
+    __tablename__ = "rental_orders"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_rental_orders_tenant_id_id"),
+        UniqueConstraint("tenant_id", "order_code", name="uq_rental_orders_tenant_code"),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_id"],
+            ["customers.tenant_id", "customers.id"],
+            name="fk_rental_orders_tenant_customer",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("ends_at > starts_at", name="valid_range"),
+        CheckConstraint(
+            "status IN ('draft', 'confirmed', 'checked_out', "
+            "'partially_returned', 'returned', 'cancelled')",
+            name="status",
+        ),
+        CheckConstraint("version >= 1", name="positive_version"),
+        Index("ix_rental_orders_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    customer_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    order_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=RentalOrderStatus.DRAFT.value,
+        server_default=text("'draft'"),
+    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
+    )
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class RentalOrderItem(Base):
+    __tablename__ = "rental_order_items"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_rental_order_items_tenant_id_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "order_id"],
+            ["rental_orders.tenant_id", "rental_orders.id"],
+            name="fk_rental_order_items_tenant_order",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "asset_id"],
+            ["rental_assets.tenant_id", "rental_assets.id"],
+            name="fk_rental_order_items_tenant_asset",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("ends_at > starts_at", name="valid_range"),
+        CheckConstraint(
+            "status IN ('draft', 'reserved', 'checked_out', 'returned', 'cancelled')",
+            name="status",
+        ),
+        CheckConstraint(
+            "unit_price_snapshot_amount IS NULL OR unit_price_snapshot_amount >= 0",
+            name="non_negative_price_snapshot",
+        ),
+        Index(
+            "uq_rental_order_items_active_asset_per_order",
+            "tenant_id",
+            "order_id",
+            "asset_id",
+            unique=True,
+            postgresql_where=text("status <> 'cancelled'"),
+        ),
+        Index("ix_rental_order_items_tenant_order", "tenant_id", "order_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    order_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    asset_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=RentalOrderItemStatus.DRAFT.value,
+        server_default=text("'draft'"),
+    )
+    unit_price_snapshot_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2),
+        nullable=True,
+    )
+    price_snapshot_currency: Mapped[str] = mapped_column(
+        String(3),
+        nullable=False,
+        default="VND",
+        server_default=text("'VND'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
     )
