@@ -459,3 +459,184 @@ class StudioServiceIdempotencyRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class PhotoProductionStatus(StrEnum):
+    NOT_STARTED = "not_started"
+    IN_PROGRESS = "in_progress"
+    READY_FOR_REVIEW = "ready_for_review"
+    READY_FOR_DELIVERY = "ready_for_delivery"
+    DELIVERED = "delivered"
+
+
+class PhotoProductionTaskType(StrEnum):
+    CULLING = "culling"
+    RETOUCHING = "retouching"
+    COLOR_GRADING = "color_grading"
+    QA_REVIEW = "qa_review"
+    DELIVERY_PREP = "delivery_prep"
+    REVISION = "revision"
+
+
+class PhotoProductionTaskStatus(StrEnum):
+    TODO = "todo"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+
+
+class PhotoProductionJob(Base):
+    """Photo editing and delivery orchestration job linked to a service booking and photo album."""
+
+    __tablename__ = "photo_production_jobs"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_photo_prod_jobs_tenant_id"),
+        UniqueConstraint(
+            "tenant_id",
+            "service_booking_id",
+            name="uq_photo_prod_jobs_tenant_svc_booking",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "service_booking_id"],
+            ["studio_service_bookings.tenant_id", "studio_service_bookings.id"],
+            name="fk_photo_prod_jobs_tenant_svc_booking",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "customer_id"],
+            ["customers.tenant_id", "customers.id"],
+            name="fk_photo_prod_jobs_tenant_customer",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "photo_album_id"],
+            ["photo_albums.tenant_id", "photo_albums.id"],
+            name="fk_photo_prod_jobs_tenant_album",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "status IN ('not_started', 'in_progress', 'ready_for_review', "
+            "'ready_for_delivery', 'delivered')",
+            name="ck_photo_prod_jobs_status",
+        ),
+        CheckConstraint(
+            "required_edited_photos_count >= 0 AND required_delivered_photos_count >= 0 "
+            "AND edited_photos_completed_count >= 0",
+            name="ck_photo_prod_jobs_counts_nonneg",
+        ),
+        CheckConstraint("version >= 1", name="ck_photo_prod_jobs_version_pos"),
+        Index("ix_photo_prod_jobs_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+    )
+    service_booking_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    assigned_staff_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    photo_album_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(28),
+        nullable=False,
+        default=PhotoProductionStatus.NOT_STARTED.value,
+        server_default=text("'not_started'"),
+    )
+    required_edited_photos_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    required_delivered_photos_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    edited_photos_completed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    delivery_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    delivered_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class PhotoProductionTask(Base):
+    __tablename__ = "photo_production_tasks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "job_id"],
+            ["photo_production_jobs.tenant_id", "photo_production_jobs.id"],
+            name="fk_photo_prod_tasks_tenant_job",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "task_type IN ('culling', 'retouching', 'color_grading', 'qa_review', "
+            "'delivery_prep', 'revision')",
+            name="ck_photo_prod_tasks_type",
+        ),
+        CheckConstraint(
+            "status IN ('todo', 'in_progress', 'done')",
+            name="ck_photo_prod_tasks_status",
+        ),
+        Index("ix_photo_prod_tasks_tenant_job", "tenant_id", "job_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+    )
+    job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    task_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=PhotoProductionTaskStatus.TODO.value,
+        server_default=text("'todo'"),
+    )
+    assigned_staff_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class PhotoProductionEvent(Base):
+    """Append-only audit trail for photo production workflow transitions and delivery."""
+
+    __tablename__ = "photo_production_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "job_id"],
+            ["photo_production_jobs.tenant_id", "photo_production_jobs.id"],
+            name="fk_photo_prod_events_tenant_job",
+            ondelete="CASCADE",
+        ),
+        Index("ix_photo_prod_events_tenant_job", "tenant_id", "job_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+    )
+    job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    from_status: Mapped[str | None] = mapped_column(String(28), nullable=True)
+    to_status: Mapped[str | None] = mapped_column(String(28), nullable=True)
+    actor_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

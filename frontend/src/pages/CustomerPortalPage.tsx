@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   studioFlowClient,
   type PortalAlbumViewDTO,
+  type PortalDeliveryStatusDTO,
   type PortalPhotoAssetDTO,
 } from "../api/client";
 import { useTenantBranding } from "../theme/BrandingProvider";
@@ -34,6 +35,7 @@ export function CustomerPortalPage({ albumId }: Props) {
   const { branding, setBranding, resetBranding } = useTenantBranding();
 
   const [album, setAlbum] = useState<PortalAlbumViewDTO | null>(null);
+  const [deliveryStatus, setDeliveryStatus] = useState<PortalDeliveryStatusDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<PortalPhotoAssetDTO | null>(null);
@@ -100,6 +102,20 @@ export function CustomerPortalPage({ albumId }: Props) {
           accentForegroundColor: data.branding.accentForegroundColor,
           surfaceForegroundColor: data.branding.surfaceForegroundColor,
         });
+
+        // Optionally fetch production delivery status (best-effort, non-blocking)
+        void fetch(`${apiBase}/api/v1/portal/albums/${albumId}/delivery-status`, {
+          method: "GET",
+          credentials: "include",
+          referrerPolicy: "no-referrer",
+        })
+          .then((r) => (r.ok ? (r.json() as Promise<PortalDeliveryStatusDTO>) : null))
+          .then((ds) => {
+            if (active && ds) setDeliveryStatus(ds);
+          })
+          .catch(() => {
+            // Non-blocking
+          });
       } catch (err) {
         if (!active) return;
         setAlbum(null);
@@ -275,6 +291,18 @@ export function CustomerPortalPage({ albumId }: Props) {
           <div className="sf-stack" data-testid="portal-album-view">
             <section className="sf-card">
               <h2 data-testid="portal-album-title">{album.title}</h2>
+              {deliveryStatus?.hasProductionJob && (
+                <p data-testid="portal-delivery-state">
+                  Delivery Status:{" "}
+                  <span className="sf-badge">
+                    {deliveryStatus.isDelivered
+                      ? "DELIVERED"
+                      : (deliveryStatus.productionStatus ?? "IN_PROGRESS").toUpperCase()}
+                  </span>{" "}
+                  ({deliveryStatus.visiblePhotosCount} / {deliveryStatus.deliveredPhotosTarget}{" "}
+                  deliverable photos ready)
+                </p>
+              )}
               {album.description && <p className="sf-muted">{album.description}</p>}
               <p className="sf-muted">
                 {album.assets.length} photo(s) ·{" "}

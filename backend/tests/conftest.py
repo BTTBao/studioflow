@@ -147,7 +147,8 @@ def clean_db(db_engine: Engine) -> Iterator[None]:
     with db_engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE TABLE studio_service_idempotency_records, "
+                "TRUNCATE TABLE photo_production_events, photo_production_tasks, "
+                "photo_production_jobs, studio_service_idempotency_records, "
                 "studio_service_booking_sessions, studio_service_bookings, "
                 "studio_service_package_items, "
                 "studio_service_package_versions, studio_service_packages, "
