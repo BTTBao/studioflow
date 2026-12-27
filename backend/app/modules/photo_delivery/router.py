@@ -1,3 +1,4 @@
+import time
 from typing import Annotated
 from uuid import UUID
 
@@ -145,8 +146,10 @@ def post_upload_photo_asset(
     allow_download: Annotated[bool, Form(alias="allowDownload")] = True,
 ) -> PhotoAssetResponse:
     settings: Settings = request.app.state.settings
+    storage = _get_storage(request)
     raw_bytes = _read_bounded_upload(file, settings.photo_max_upload_bytes)
-    return upload_photo_asset(
+    started = time.monotonic()
+    asset = upload_photo_asset(
         db,
         ctx,
         album_id=album_id,
@@ -154,9 +157,18 @@ def post_upload_photo_asset(
         original_filename=file.filename,
         is_customer_visible=is_customer_visible,
         allow_download=allow_download,
-        storage=_get_storage(request),
+        storage=storage,
         settings=settings,
     )
+    metrics = getattr(request.app.state, "metrics", None)
+    if metrics is not None:
+        metrics.inc("photo_upload_total", {"outcome": "success"})
+        metrics.observe_storage_latency_ms(
+            backend=storage.backend_name,
+            operation="put",
+            duration_ms=(time.monotonic() - started) * 1000.0,
+        )
+    return asset
 
 
 @router.put(

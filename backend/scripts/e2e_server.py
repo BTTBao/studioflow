@@ -83,8 +83,8 @@ def _seed_deterministic_data(settings: Settings) -> None:
         with engine.begin() as conn:
             conn.execute(
                 text(
-                    "TRUNCATE TABLE photo_delivery_events, photo_album_access_tokens, "
-                    "photo_assets, photo_albums, "
+                    "TRUNCATE TABLE photo_asset_selections, photo_delivery_events, "
+                    "photo_album_access_tokens, photo_assets, photo_albums, "
                     "financial_proposed_charges, financial_refund_requests, "
                     "financial_manual_receipts, financial_idempotency_records, "
                     "financial_reversals, financial_journal_lines, financial_journal_entries, "
@@ -373,6 +373,7 @@ def main() -> None:
             FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED=True,
             FINANCE_REQUIRE_DISTINCT_REFUND_APPROVER=True,
             PHOTO_STORAGE_LOCAL_DIR=photo_dir,
+            PHOTO_ZIP_MAX_FILES=2,
         )
         _seed_deterministic_data(settings)
 

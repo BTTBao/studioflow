@@ -1,7 +1,10 @@
+import time
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -10,18 +13,27 @@ from app.db.session import get_db
 from app.modules.photo_delivery.rate_limiter import SlidingWindowRateLimiter
 from app.modules.photo_delivery.schemas import (
     PortalAlbumViewResponse,
+    PortalDownloadDescriptorResponse,
+    PortalFavoritesResponse,
     PortalSessionExchangeRequest,
     PortalSessionExchangeResponse,
+    PortalZipExportRequest,
 )
 from app.modules.photo_delivery.service import (
     VerifiedPortalSession,
+    add_portal_favorite,
+    create_portal_download_descriptor,
     decode_portal_jwt,
     exchange_access_token_for_portal_session,
     get_portal_album_view,
     hash_client_ip,
+    list_portal_favorites,
+    prepare_portal_zip_export,
+    remove_portal_favorite,
     stream_portal_asset_bytes,
 )
 from app.modules.photo_delivery.storage import PhotoStorageAdapter
+from app.modules.photo_delivery.zip_exporter import ZipExportLimiter, iter_and_cleanup_file
 
 router = APIRouter(prefix="/api/v1/portal", tags=["photo-portal"])
 
@@ -66,6 +78,10 @@ def _extract_portal_session(request: Request) -> VerifiedPortalSession:
 
 def _get_storage(request: Request) -> PhotoStorageAdapter:
     return request.app.state.photo_storage
+
+
+def _get_zip_limiter(request: Request) -> ZipExportLimiter:
+    return request.app.state.zip_export_limiter
 
 
 @router.post(
@@ -123,6 +139,7 @@ def get_portal_album(
 ) -> PortalAlbumViewResponse:
     _apply_rate_limit(request, "portal_view")
     session = _extract_portal_session(request)
+    settings: Settings = request.app.state.settings
     for header_k, header_v in _PORTAL_SECURITY_HEADERS.items():
         response.headers[header_k] = header_v
     return get_portal_album_view(
@@ -130,6 +147,7 @@ def get_portal_album(
         session=session,
         requested_album_id=album_id,
         client_ip=_client_ip(request),
+        settings=settings,
     )
 
 
@@ -184,17 +202,165 @@ def get_portal_asset_download(
 ) -> Response:
     _apply_rate_limit(request, "portal_download")
     session = _extract_portal_session(request)
+    storage = _get_storage(request)
+    started = time.monotonic()
     data, mime, safe_filename = stream_portal_asset_bytes(
         db,
         session=session,
         requested_album_id=album_id,
         asset_id=asset_id,
         variant="download",
-        storage=_get_storage(request),
+        storage=storage,
         client_ip=_client_ip(request),
     )
+    metrics = getattr(request.app.state, "metrics", None)
+    if metrics is not None:
+        metrics.inc("photo_download_total", {"variant": "original"})
+        metrics.observe_storage_latency_ms(
+            backend=storage.backend_name,
+            operation="get",
+            duration_ms=(time.monotonic() - started) * 1000.0,
+        )
     headers = {
         **_PORTAL_SECURITY_HEADERS,
         "Content-Disposition": f'attachment; filename="{safe_filename}"',
     }
     return Response(content=data, media_type=mime, headers=headers)
+
+
+@router.get(
+    "/albums/{album_id}/assets/{asset_id}/download-link",
+    response_model=PortalDownloadDescriptorResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_portal_asset_download_link(
+    album_id: UUID,
+    asset_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PortalDownloadDescriptorResponse:
+    _apply_rate_limit(request, "portal_download")
+    session = _extract_portal_session(request)
+    settings: Settings = request.app.state.settings
+    for header_k, header_v in _PORTAL_SECURITY_HEADERS.items():
+        response.headers[header_k] = header_v
+    descriptor = create_portal_download_descriptor(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        asset_id=asset_id,
+        storage=_get_storage(request),
+        settings=settings,
+        client_ip=_client_ip(request),
+    )
+    return PortalDownloadDescriptorResponse.model_validate(descriptor)
+
+
+@router.get(
+    "/albums/{album_id}/favorites",
+    response_model=PortalFavoritesResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_portal_favorites(
+    album_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PortalFavoritesResponse:
+    _apply_rate_limit(request, "portal_view")
+    session = _extract_portal_session(request)
+    for header_k, header_v in _PORTAL_SECURITY_HEADERS.items():
+        response.headers[header_k] = header_v
+    return list_portal_favorites(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        client_ip=_client_ip(request),
+    )
+
+
+@router.put(
+    "/albums/{album_id}/assets/{asset_id}/favorite",
+    response_model=PortalFavoritesResponse,
+    status_code=status.HTTP_200_OK,
+)
+def put_portal_favorite(
+    album_id: UUID,
+    asset_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PortalFavoritesResponse:
+    _apply_rate_limit(request, "portal_view")
+    session = _extract_portal_session(request)
+    for header_k, header_v in _PORTAL_SECURITY_HEADERS.items():
+        response.headers[header_k] = header_v
+    return add_portal_favorite(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        asset_id=asset_id,
+        client_ip=_client_ip(request),
+    )
+
+
+@router.delete(
+    "/albums/{album_id}/assets/{asset_id}/favorite",
+    response_model=PortalFavoritesResponse,
+    status_code=status.HTTP_200_OK,
+)
+def delete_portal_favorite(
+    album_id: UUID,
+    asset_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PortalFavoritesResponse:
+    _apply_rate_limit(request, "portal_view")
+    session = _extract_portal_session(request)
+    for header_k, header_v in _PORTAL_SECURITY_HEADERS.items():
+        response.headers[header_k] = header_v
+    return remove_portal_favorite(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        asset_id=asset_id,
+        client_ip=_client_ip(request),
+    )
+
+
+@router.post("/albums/{album_id}/download-zip")
+def post_portal_download_zip(
+    album_id: UUID,
+    payload: PortalZipExportRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> StreamingResponse:
+    _apply_rate_limit(request, "portal_download")
+    session = _extract_portal_session(request)
+    settings: Settings = request.app.state.settings
+    zip_path, download_filename, zip_size = prepare_portal_zip_export(
+        db,
+        session=session,
+        requested_album_id=album_id,
+        payload=payload,
+        storage=_get_storage(request),
+        limiter=_get_zip_limiter(request),
+        settings=settings,
+        client_ip=_client_ip(request),
+    )
+    metrics = getattr(request.app.state, "metrics", None)
+    if metrics is not None:
+        metrics.inc("photo_download_total", {"variant": "zip"})
+    assert isinstance(zip_path, Path)
+    headers = {
+        **_PORTAL_SECURITY_HEADERS,
+        "Content-Disposition": f'attachment; filename="{download_filename}"',
+        "Content-Length": str(zip_size),
+    }
+    return StreamingResponse(
+        iter_and_cleanup_file(zip_path),
+        media_type="application/zip",
+        headers=headers,
+    )

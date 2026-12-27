@@ -117,9 +117,75 @@ class Settings(BaseSettings):
         alias="FINANCE_REQUIRE_DISTINCT_REFUND_APPROVER",
     )
     # Photo Delivery storage & portal security settings (private by default)
+    photo_storage_backend: Literal["local", "s3"] = Field(
+        default="local",
+        alias="PHOTO_STORAGE_BACKEND",
+    )
     photo_storage_local_dir: str = Field(
         default=".photo_storage",
         alias="PHOTO_STORAGE_LOCAL_DIR",
+    )
+    photo_s3_endpoint_url: str | None = Field(
+        default=None,
+        alias="PHOTO_S3_ENDPOINT_URL",
+    )
+    photo_s3_bucket: str | None = Field(
+        default=None,
+        alias="PHOTO_S3_BUCKET",
+    )
+    photo_s3_region: str = Field(
+        default="auto",
+        alias="PHOTO_S3_REGION",
+    )
+    photo_s3_access_key_id: SecretStr | None = Field(
+        default=None,
+        alias="PHOTO_S3_ACCESS_KEY_ID",
+    )
+    photo_s3_secret_access_key: SecretStr | None = Field(
+        default=None,
+        alias="PHOTO_S3_SECRET_ACCESS_KEY",
+    )
+    photo_s3_addressing_style: Literal["path", "virtual", "auto"] = Field(
+        default="path",
+        alias="PHOTO_S3_ADDRESSING_STYLE",
+    )
+    photo_s3_signature_version: str = Field(
+        default="s3v4",
+        alias="PHOTO_S3_SIGNATURE_VERSION",
+    )
+    photo_s3_connect_timeout_seconds: float = Field(
+        default=5.0,
+        ge=0.5,
+        le=60.0,
+        alias="PHOTO_S3_CONNECT_TIMEOUT_SECONDS",
+    )
+    photo_s3_read_timeout_seconds: float = Field(
+        default=15.0,
+        ge=1.0,
+        le=120.0,
+        alias="PHOTO_S3_READ_TIMEOUT_SECONDS",
+    )
+    photo_s3_max_attempts: int = Field(
+        default=3,
+        ge=1,
+        le=5,
+        alias="PHOTO_S3_MAX_ATTEMPTS",
+    )
+    photo_s3_multipart_threshold_bytes: int = Field(
+        default=5 * 1024 * 1024,
+        ge=1024,
+        le=100 * 1024 * 1024,
+        alias="PHOTO_S3_MULTIPART_THRESHOLD_BYTES",
+    )
+    photo_presigned_url_ttl_seconds: int = Field(
+        default=120,
+        ge=30,
+        le=300,
+        alias="PHOTO_PRESIGNED_URL_TTL_SECONDS",
+    )
+    photo_portal_download_mode: Literal["proxy", "presigned"] = Field(
+        default="proxy",
+        alias="PHOTO_PORTAL_DOWNLOAD_MODE",
     )
     photo_max_upload_bytes: int = Field(
         default=15 * 1024 * 1024,
@@ -148,6 +214,37 @@ class Settings(BaseSettings):
         ge=1,
         le=10_000,
         alias="PHOTO_PORTAL_RATE_LIMIT_PER_MINUTE",
+    )
+    # Bounded gallery ZIP export limits
+    photo_zip_max_files: int = Field(
+        default=50,
+        ge=1,
+        le=500,
+        alias="PHOTO_ZIP_MAX_FILES",
+    )
+    photo_zip_max_source_bytes: int = Field(
+        default=100 * 1024 * 1024,
+        ge=1024,
+        le=1024 * 1024 * 1024,
+        alias="PHOTO_ZIP_MAX_SOURCE_BYTES",
+    )
+    photo_zip_max_archive_bytes: int = Field(
+        default=100 * 1024 * 1024,
+        ge=1024,
+        le=1024 * 1024 * 1024,
+        alias="PHOTO_ZIP_MAX_ARCHIVE_BYTES",
+    )
+    photo_zip_max_duration_seconds: float = Field(
+        default=30.0,
+        ge=1.0,
+        le=300.0,
+        alias="PHOTO_ZIP_MAX_DURATION_SECONDS",
+    )
+    photo_zip_max_concurrent_jobs: int = Field(
+        default=4,
+        ge=1,
+        le=32,
+        alias="PHOTO_ZIP_MAX_CONCURRENT_JOBS",
     )
 
     @property
