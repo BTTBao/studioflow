@@ -10,6 +10,11 @@ from app.core.errors import ImagePayloadTooLargeError
 from app.db.session import get_db
 from app.modules.catalog.schemas import PaginatedResponse
 from app.modules.photo_delivery.models import PhotoAlbumStatus
+from app.modules.photo_delivery.reconciliation import (
+    StorageReconciliationReport,
+    StorageReconciliationRequest,
+    reconcile_tenant_photo_storage,
+)
 from app.modules.photo_delivery.schemas import (
     CreateAccessLinkRequest,
     CreatedAccessLinkResponse,
@@ -101,6 +106,55 @@ def post_photo_album(
     db: Annotated[Session, Depends(get_db)],
 ) -> PhotoAlbumResponse:
     return create_album(db, ctx, payload=payload)
+
+
+@router.post(
+    "/reconcile-storage",
+    response_model=StorageReconciliationReport,
+    status_code=status.HTTP_200_OK,
+)
+def post_reconcile_photo_storage(
+    payload: StorageReconciliationRequest,
+    request: Request,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PHOTO_ALBUM_PUBLISH)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> StorageReconciliationReport:
+    """Owner-only report-only-by-default Object Storage <-> PostgreSQL orphan reconciliation."""
+    settings: Settings = request.app.state.settings
+    storage = _get_storage(request)
+    grace = (
+        payload.grace_period_seconds
+        if payload.grace_period_seconds is not None
+        else settings.photo_reconcile_grace_period_seconds
+    )
+    report = reconcile_tenant_photo_storage(
+        db,
+        ctx,
+        storage=storage,
+        dry_run=payload.dry_run,
+        confirm_delete_orphans=payload.confirm_delete_orphans,
+        grace_period_seconds=grace,
+    )
+    metrics = getattr(request.app.state, "metrics", None)
+    if metrics is not None:
+        metrics.inc(
+            "storage_reconciliation_runs_total",
+            {"mode": "dry_run" if report.dry_run else "cleanup"},
+        )
+        if report.orphan_storage_objects:
+            metrics.inc(
+                "storage_reconciliation_orphans_found_total",
+                amount=len(report.orphan_storage_objects),
+            )
+        if report.deleted_orphan_objects:
+            metrics.inc(
+                "storage_reconciliation_orphans_deleted_total",
+                amount=len(report.deleted_orphan_objects),
+            )
+    return report
 
 
 @router.get("/{album_id}", response_model=PhotoAlbumResponse, status_code=status.HTTP_200_OK)

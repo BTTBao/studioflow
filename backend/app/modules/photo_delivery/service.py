@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.coordination import ZipLeaseLimiterProtocol
 from app.core.errors import (
     InvalidStateTransitionError,
     PortalAccessDeniedError,
@@ -52,7 +53,6 @@ from app.modules.photo_delivery.schemas import (
 from app.modules.photo_delivery.storage import PhotoStorageAdapter, build_tenant_object_key
 from app.modules.photo_delivery.zip_exporter import (
     ZipExportItem,
-    ZipExportLimiter,
     ZipExportLimits,
     build_bounded_zip_tempfile,
     sanitize_zip_download_filename,
@@ -1338,7 +1338,7 @@ def prepare_portal_zip_export(
     requested_album_id: UUID,
     payload: PortalZipExportRequest,
     storage: PhotoStorageAdapter,
-    limiter: ZipExportLimiter,
+    limiter: ZipLeaseLimiterProtocol,
     settings: Settings,
     client_ip: str | None,
 ) -> tuple[object, str, int]:
