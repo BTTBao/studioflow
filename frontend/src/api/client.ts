@@ -214,6 +214,21 @@ export interface AvailabilityCalendarResponseDTO {
   items: AssetCalendarRowDTO[];
 }
 
+export interface TenantBrandingDTO {
+  tenantId: string;
+  studioName: string;
+  logoUrl: string | null;
+  primaryColor: string;
+  accentColor: string;
+  surfaceColor: string;
+  primaryForegroundColor: string;
+  accentForegroundColor: string;
+  surfaceForegroundColor: string;
+  isDefault: boolean;
+  updatedByUserId: string | null;
+  updatedAt: string | null;
+}
+
 export class StudioFlowApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -274,8 +289,32 @@ export class StudioFlowClient {
     });
   }
 
+  logout(refreshToken: string): Promise<void> {
+    return this.request("/api/v1/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({ refreshToken }),
+    });
+  }
+
   getTenantContext(): Promise<TenantContextInfo> {
     return this.request("/api/v1/tenants/current");
+  }
+
+  getCurrentBranding(): Promise<TenantBrandingDTO> {
+    return this.request("/api/v1/tenants/current/branding");
+  }
+
+  updateCurrentBranding(payload: {
+    studioName?: string;
+    logoUrl?: string | null;
+    primaryColor?: string;
+    accentColor?: string;
+    surfaceColor?: string;
+  }): Promise<TenantBrandingDTO> {
+    return this.request("/api/v1/tenants/current/branding", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
   }
 
   listCustomers(limit = 50, offset = 0): Promise<PaginatedResponse<CustomerItem>> {
