@@ -150,6 +150,35 @@ class FinancialIdempotencyStatus(StrEnum):
     FAILED = "failed"
 
 
+class PaymentMethod(StrEnum):
+    CASH = "cash"
+    BANK_TRANSFER = "bank_transfer"
+
+
+class ManualReceiptCategory(StrEnum):
+    RESERVATION_DEPOSIT = "reservation_deposit"
+    RENTAL_PREPAYMENT = "rental_prepayment"
+    SECURITY_DEPOSIT = "security_deposit"
+
+
+class RefundRequestStatus(StrEnum):
+    REQUESTED = "requested"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    RECORDED_AS_REFUNDED = "recorded_as_refunded"
+
+
+class ProposedChargeType(StrEnum):
+    DAMAGE_CHARGE = "damage_charge"
+    LATE_CHARGE = "late_charge"
+
+
+class ProposedChargeStatus(StrEnum):
+    PROPOSED = "proposed"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
 class FinancialAccount(Base):
     __tablename__ = "financial_accounts"
     __table_args__ = (
@@ -407,3 +436,234 @@ class FinancialIdempotencyRecord(Base):
         server_default=func.now(),
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class FinancialManualReceipt(Base):
+    """Manual cash/bank-transfer receipt record (explicitly unverified externally)."""
+
+    __tablename__ = "financial_manual_receipts"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_fin_receipts_tenant_id_id"),
+        UniqueConstraint("tenant_id", "journal_entry_id", name="uq_fin_receipts_tenant_entry"),
+        ForeignKeyConstraint(
+            ["tenant_id", "order_id"],
+            ["rental_orders.tenant_id", "rental_orders.id"],
+            name="fk_fin_receipts_tenant_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "journal_entry_id"],
+            ["financial_journal_entries.tenant_id", "financial_journal_entries.id"],
+            name="fk_fin_receipts_tenant_entry",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "category IN ('reservation_deposit', 'rental_prepayment', 'security_deposit')",
+            name="ck_fin_receipts_category",
+        ),
+        CheckConstraint("amount_vnd > 0", name="ck_fin_receipts_pos_amount"),
+        CheckConstraint(
+            "payment_method IN ('cash', 'bank_transfer')",
+            name="ck_fin_receipts_payment_method",
+        ),
+        CheckConstraint(
+            "verification_status = 'manually_recorded_unverified'",
+            name="ck_fin_receipts_unverified_only",
+        ),
+        Index("ix_fin_receipts_tenant_order", "tenant_id", "order_id", "recorded_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    order_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    journal_entry_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    amount_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(20), nullable=False)
+    evidence_reference: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    verification_status: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+        default=PaymentVerificationStatus.MANUALLY_RECORDED_UNVERIFIED.value,
+        server_default=text("'manually_recorded_unverified'"),
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recorded_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class FinancialRefundRequest(Base):
+    """Multi-step refund workflow: requested -> approved/rejected -> recorded_as_refunded."""
+
+    __tablename__ = "financial_refund_requests"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_fin_refunds_tenant_id_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "order_id"],
+            ["rental_orders.tenant_id", "rental_orders.id"],
+            name="fk_fin_refunds_tenant_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "journal_entry_id"],
+            ["financial_journal_entries.tenant_id", "financial_journal_entries.id"],
+            name="fk_fin_refunds_tenant_entry",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "deposit_category IN ('reservation_deposit', 'rental_prepayment', 'security_deposit')",
+            name="ck_fin_refunds_category",
+        ),
+        CheckConstraint("amount_vnd > 0", name="ck_fin_refunds_pos_amount"),
+        CheckConstraint(
+            "status IN ('requested', 'approved', 'rejected', 'recorded_as_refunded')",
+            name="ck_fin_refunds_status",
+        ),
+        CheckConstraint(
+            "payment_method IS NULL OR payment_method IN ('cash', 'bank_transfer')",
+            name="ck_fin_refunds_payment_method",
+        ),
+        Index(
+            "uq_fin_refunds_tenant_entry",
+            "tenant_id",
+            "journal_entry_id",
+            unique=True,
+            postgresql_where=text("journal_entry_id IS NOT NULL"),
+        ),
+        Index("ix_fin_refunds_tenant_order_status", "tenant_id", "order_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    order_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    deposit_category: Mapped[str] = mapped_column(String(40), nullable=False)
+    amount_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=RefundRequestStatus.REQUESTED.value,
+        server_default=text("'requested'"),
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    requested_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    decided_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recorded_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    payment_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    evidence_reference: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    journal_entry_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class FinancialProposedCharge(Base):
+    """Manual damage or late-return charge proposal requiring explicit authorized decision."""
+
+    __tablename__ = "financial_proposed_charges"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_fin_charges_tenant_id_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "order_id"],
+            ["rental_orders.tenant_id", "rental_orders.id"],
+            name="fk_fin_charges_tenant_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "incident_id"],
+            ["rental_incidents.tenant_id", "rental_incidents.id"],
+            name="fk_fin_charges_tenant_incident",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "journal_entry_id"],
+            ["financial_journal_entries.tenant_id", "financial_journal_entries.id"],
+            name="fk_fin_charges_tenant_entry",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "charge_type IN ('damage_charge', 'late_charge')",
+            name="ck_fin_charges_type",
+        ),
+        CheckConstraint("amount_vnd > 0", name="ck_fin_charges_pos_amount"),
+        CheckConstraint(
+            "status IN ('proposed', 'approved', 'rejected')",
+            name="ck_fin_charges_status",
+        ),
+        Index(
+            "uq_fin_charges_tenant_entry",
+            "tenant_id",
+            "journal_entry_id",
+            unique=True,
+            postgresql_where=text("journal_entry_id IS NOT NULL"),
+        ),
+        Index("ix_fin_charges_tenant_order_status", "tenant_id", "order_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    order_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    incident_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    charge_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    amount_vnd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ProposedChargeStatus.PROPOSED.value,
+        server_default=text("'proposed'"),
+    )
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_reference: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    proposed_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    proposed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    decided_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    journal_entry_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
