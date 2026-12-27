@@ -592,14 +592,16 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await expect(page.getByTestId("album-detail-panel")).toContainText("Bridal Delivery E2E 2027");
     await expect(page.getByTestId("album-status-badge")).toHaveText("draft");
 
-    // Upload public customer-visible photo
-    await page.getByTestId("photo-file-input").setInputFiles({
-      name: "bridal_public.png",
-      mimeType: "image/png",
-      buffer: SYNTHETIC_PNG,
-    });
-    await page.getByTestId("upload-photo-btn").click();
-    await expect(page.getByTestId("asset-row-bridal_public.png")).toBeVisible();
+    // Upload 3 public customer-visible photos (to verify favorites, ZIP export & max-files=2 limit)
+    for (const filename of ["bridal_public.png", "bridal_second.png", "bridal_third.png"]) {
+      await page.getByTestId("photo-file-input").setInputFiles({
+        name: filename,
+        mimeType: "image/png",
+        buffer: SYNTHETIC_PNG,
+      });
+      await page.getByTestId("upload-photo-btn").click();
+      await expect(page.getByTestId(`asset-row-${filename}`)).toBeVisible();
+    }
 
     // Upload private / internal photo (unchecked customer visible)
     await page.getByTestId("photo-visible-checkbox").uncheck();
@@ -721,6 +723,38 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
       await customerPage.getByTestId("portal-download-btn-bridal_public.png").click();
       await expect(customerPage.getByTestId("portal-download-status")).toContainText(
         "Downloaded bridal_public.png",
+      );
+
+      // P8 Favorites: toggle favorite on bridal_public.png and verify persistence after reload
+      await customerPage.getByTestId("portal-fav-btn-bridal_public.png").click();
+      await expect(customerPage.getByTestId("portal-favorite-count")).toHaveText("1 favorite(s)");
+      await expect(customerPage.getByTestId("portal-fav-btn-bridal_public.png")).toContainText(
+        "Favorited",
+      );
+
+      await customerPage.reload();
+      await expect(customerPage.getByTestId("portal-album-view")).toBeVisible();
+      await expect(customerPage.getByTestId("portal-favorite-count")).toHaveText("1 favorite(s)");
+      await expect(customerPage.getByTestId("portal-fav-btn-bridal_public.png")).toContainText(
+        "Favorited",
+      );
+
+      // Favorites-only filter shows only the favorited photo
+      await customerPage.getByTestId("portal-filter-favorites").check();
+      await expect(customerPage.getByTestId("portal-photo-bridal_public.png")).toBeVisible();
+      await expect(customerPage.getByTestId("portal-photo-bridal_second.png")).toHaveCount(0);
+      await customerPage.getByTestId("portal-filter-favorites").uncheck();
+
+      // Bounded ZIP download of selected favorites succeeds (1 file <= max 2)
+      await customerPage.getByTestId("portal-download-favorites-zip").click();
+      await expect(customerPage.getByTestId("portal-download-status")).toContainText(
+        "Downloaded favorites ZIP archive",
+      );
+
+      // Oversized ZIP (Download All = 3 visible photos > PHOTO_ZIP_MAX_FILES=2) is rejected 422
+      await customerPage.getByTestId("portal-download-all-zip").click();
+      await expect(customerPage.getByTestId("portal-zip-error")).toContainText(
+        "Select fewer photos",
       );
 
       // Cross-tenant album ID tampering with valid Alpha portal session MUST be denied!

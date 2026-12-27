@@ -373,6 +373,7 @@ def main() -> None:
             FINANCE_MANUAL_SETTLEMENT_SANDBOX_ENABLED=True,
             FINANCE_REQUIRE_DISTINCT_REFUND_APPROVER=True,
             PHOTO_STORAGE_LOCAL_DIR=photo_dir,
+            PHOTO_ZIP_MAX_FILES=2,
         )
         _seed_deterministic_data(settings)
 
