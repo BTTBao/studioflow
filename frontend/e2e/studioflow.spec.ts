@@ -775,4 +775,57 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
       await customerCtx.close();
     }
   });
+
+  test("12. Studio Booking & Resource Scheduling lifecycle and RBAC enforcement", async ({
+    page,
+  }) => {
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Studio Scheduling" }).click();
+    await expect(page.getByTestId("studio-scheduling-page")).toBeVisible();
+
+    // Owner creates Studio Room + Photographer resources
+    await page.getByTestId("resource-type-select").selectOption("studio_room");
+    await page.getByTestId("resource-code-input").fill("RM-E2E-1");
+    await page.getByTestId("resource-name-input").fill("Daylight Studio E2E");
+    await page.getByTestId("create-resource-btn").click();
+    await expect(page.getByTestId("studio-availability-table")).toContainText("RM-E2E-1");
+
+    await page.getByTestId("resource-type-select").selectOption("photographer");
+    await page.getByTestId("resource-code-input").fill("PH-E2E-1");
+    await page.getByTestId("resource-name-input").fill("Lead Photographer E2E");
+    await page.getByTestId("create-resource-btn").click();
+    await expect(page.getByTestId("studio-availability-table")).toContainText("PH-E2E-1");
+
+    // Owner creates draft booking assigning both Room and Photographer
+    await page.getByTestId("booking-code-input").fill("SB-E2E-001");
+    await page.getByTestId("booking-session-type-input").fill("Bridal Lookbook E2E");
+    await page.getByTestId("assign-resource-RM-E2E-1").check();
+    await page.getByTestId("assign-resource-PH-E2E-1").check();
+    await page.getByTestId("create-booking-btn").click();
+    await expect(page.getByTestId("booking-status-SB-E2E-001")).toHaveText("DRAFT");
+
+    // Owner confirms booking -> appears in calendar -> completes booking
+    await page.getByTestId("confirm-booking-SB-E2E-001").click();
+    await expect(page.getByTestId("booking-status-SB-E2E-001")).toHaveText("CONFIRMED");
+    await expect(page.getByTestId("studio-availability-table")).toContainText("SB-E2E-001");
+
+    await page.getByTestId("complete-booking-SB-E2E-001").click();
+    await expect(page.getByTestId("booking-status-SB-E2E-001")).toHaveText("COMPLETED");
+
+    // Staff RBAC check: Staff can create a draft booking, but Confirm button is hidden
+    await signOutViaUi(page);
+    await signInViaUi(page, "staff-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Studio Scheduling" }).click();
+    await expect(page.getByTestId("studio-scheduling-page")).toBeVisible();
+    await expect(page.getByTestId("create-resource-btn")).toHaveCount(0);
+
+    await page.getByTestId("booking-code-input").fill("SB-E2E-STAFF");
+    await page.getByTestId("booking-session-type-input").fill("Staff Draft Shoot");
+    await page.getByTestId("booking-starts-input").fill("2027-02-04T09:00");
+    await page.getByTestId("booking-ends-input").fill("2027-02-04T11:00");
+    await page.getByTestId("assign-resource-RM-E2E-1").check();
+    await page.getByTestId("create-booking-btn").click();
+    await expect(page.getByTestId("booking-status-SB-E2E-STAFF")).toHaveText("DRAFT");
+    await expect(page.getByTestId("confirm-booking-SB-E2E-STAFF")).toHaveCount(0);
+  });
 });
