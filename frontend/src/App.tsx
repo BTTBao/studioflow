@@ -5,11 +5,20 @@ import { BrandingSettingsPage } from "./pages/BrandingSettingsPage";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
 import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
 import { DraftOrdersPage } from "./pages/DraftOrdersPage";
+import { RentalPolicyPage } from "./pages/RentalPolicyPage";
 import { SessionsPage } from "./pages/SessionsPage";
 import { StaffManagementPage } from "./pages/StaffManagementPage";
 import { TenantBrandingProvider, useTenantBranding } from "./theme/BrandingProvider";
 
-type ActiveTab = "catalog" | "orders" | "custody" | "calendar" | "staff" | "branding" | "sessions";
+type ActiveTab =
+  | "catalog"
+  | "orders"
+  | "custody"
+  | "calendar"
+  | "staff"
+  | "policy"
+  | "branding"
+  | "sessions";
 
 const TENANT_PREF_KEY = "sf_active_tenant_id";
 
@@ -121,6 +130,7 @@ function StudioFlowShell() {
 
   const canManageBranding = tenantCtx?.permissions.includes("tenant.branding:manage") ?? false;
   const canReadStaff = tenantCtx?.permissions.includes("tenant.member:read") ?? false;
+  const canManagePolicy = tenantCtx?.permissions.includes("rental.policy:manage") ?? false;
 
   return (
     <div className="sf-shell">
@@ -177,6 +187,15 @@ function StudioFlowShell() {
                 onClick={() => setActiveTab("staff")}
               >
                 Staff
+              </button>
+            )}
+            {canManagePolicy && (
+              <button
+                type="button"
+                className={activeTab === "policy" ? "active" : ""}
+                onClick={() => setActiveTab("policy")}
+              >
+                Rental Policy
               </button>
             )}
             {canManageBranding && (
@@ -255,6 +274,8 @@ function StudioFlowShell() {
           <AvailabilityCalendarPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "staff" ? (
           <StaffManagementPage client={client} permissions={tenantCtx.permissions} />
+        ) : activeTab === "policy" ? (
+          <RentalPolicyPage client={client} permissions={tenantCtx.permissions} />
         ) : activeTab === "branding" ? (
           <BrandingSettingsPage client={client} permissions={tenantCtx.permissions} />
         ) : (

@@ -35,6 +35,10 @@ from app.modules.rental.order_schemas import (
     UpdateDraftOrderItemRequest,
     UpdateDraftOrderRequest,
 )
+from app.modules.rental.policy_service import (
+    build_policy_snapshot_dict,
+    get_current_published_policy,
+)
 from app.modules.tenancy.context import TenantContext
 
 PG_EXCLUSION_VIOLATION = "23P01"
@@ -225,6 +229,7 @@ def create_draft_order(
     if customer_exists is None:
         raise ResourceNotFoundError("Customer was not found for the specified tenant.")
 
+    published_policy = get_current_published_policy(db, tenant_id=ctx.tenant_id)
     order = RentalOrder(
         id=uuid4(),
         tenant_id=ctx.tenant_id,
@@ -234,6 +239,10 @@ def create_draft_order(
         starts_at=payload.starts_at,
         ends_at=payload.ends_at,
         notes=payload.notes,
+        policy_version_id=published_policy.id if published_policy is not None else None,
+        policy_snapshot_json=(
+            build_policy_snapshot_dict(published_policy) if published_policy is not None else None
+        ),
         version=1,
         created_by_user_id=ctx.user_id,
     )

@@ -273,6 +273,75 @@ export interface MembershipAuditLogDTO {
   createdAt: string;
 }
 
+export interface RentalPolicyVersionDTO {
+  id: string;
+  tenantId: string;
+  policyId: string;
+  versionNumber: number;
+  status: "draft" | "published" | "retired";
+  title: string;
+  pricingMode: "per_day" | "per_session" | "per_hour";
+  durationRoundingRule:
+    | "ceiling_24h_block"
+    | "calendar_date_span"
+    | "session_block"
+    | "ceiling_hour";
+  sessionDurationHours: number;
+  studioTimezone: string;
+  reservationDepositMode: "none" | "fixed" | "percentage";
+  reservationDepositFixedVnd: number | null;
+  reservationDepositPercent: string | null;
+  securityDepositMode: "none" | "fixed" | "percentage_asset_value";
+  securityDepositFixedVnd: number | null;
+  securityDepositPercent: string | null;
+  rentalPrepaymentMode: "none" | "full_at_handover" | "percentage";
+  rentalPrepaymentPercent: string | null;
+  cancellationHandlingMode: "manual_review";
+  cancellationPolicySummary: string;
+  lateReturnHandlingMode: "manual_decision";
+  lateReturnGraceMinutes: number;
+  lateReturnPolicySummary: string;
+  damageHandlingMode: "manual_inspection_charge";
+  damagePolicySummary: string;
+  publishedAt: string | null;
+  retiredAt: string | null;
+  createdAt: string;
+}
+
+export interface CurrentRentalPolicyDTO {
+  tenantId: string;
+  hasPublishedPolicy: boolean;
+  policy: RentalPolicyVersionDTO | null;
+}
+
+export interface QuotePreviewDTO {
+  tenantId: string;
+  policyVersionId: string;
+  policyVersionNumber: number;
+  policyStatus: "draft" | "published" | "retired";
+  draftOrderId: string | null;
+  startsAt: string;
+  endsAt: string;
+  pricingMode: "per_day" | "per_session" | "per_hour";
+  durationRoundingRule: string;
+  billableUnits: number;
+  breakdown: {
+    currency: string;
+    rentalChargeVnd: number;
+    reservationDepositVnd: number;
+    rentalPrepaymentVnd: number;
+    remainingRentalBalanceVnd: number;
+    refundableSecurityDepositVnd: number;
+    totalDueBeforeHandoverVnd: number;
+  };
+  cancellationPolicySummary: string;
+  lateReturnPolicySummary: string;
+  damagePolicySummary: string;
+  isNonFinancialPreview: boolean;
+  financialMovementCreated: boolean;
+  isContractAccepted: boolean;
+}
+
 export class StudioFlowApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -551,6 +620,55 @@ export class StudioFlowClient {
 
   listMembershipAuditLogs(): Promise<MembershipAuditLogDTO[]> {
     return this.request("/api/v1/tenants/current/members/audit");
+  }
+
+  getCurrentRentalPolicy(): Promise<CurrentRentalPolicyDTO> {
+    return this.request("/api/v1/rental-policies/current");
+  }
+
+  listRentalPolicyVersions(): Promise<RentalPolicyVersionDTO[]> {
+    return this.request("/api/v1/rental-policies/versions");
+  }
+
+  createRentalPolicyDraft(payload: Record<string, unknown>): Promise<RentalPolicyVersionDTO> {
+    return this.request("/api/v1/rental-policies/drafts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateRentalPolicyDraft(
+    versionId: string,
+    payload: Record<string, unknown>,
+  ): Promise<RentalPolicyVersionDTO> {
+    return this.request(`/api/v1/rental-policies/drafts/${versionId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  publishRentalPolicyDraft(versionId: string): Promise<RentalPolicyVersionDTO> {
+    return this.request(`/api/v1/rental-policies/drafts/${versionId}/publish`, {
+      method: "POST",
+    });
+  }
+
+  previewRentalQuote(payload: {
+    draftOrderId?: string;
+    policyVersionId?: string;
+    startsAt?: string;
+    endsAt?: string;
+    items?: Array<{
+      label: string;
+      unitRateVnd: number;
+      assetDeclaredValueVnd: number;
+      quantity: number;
+    }>;
+  }): Promise<QuotePreviewDTO> {
+    return this.request("/api/v1/rental-policies/quotes/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   }
 
   listCustomers(limit = 50, offset = 0): Promise<PaginatedResponse<CustomerItem>> {

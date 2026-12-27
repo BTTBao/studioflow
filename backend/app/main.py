@@ -13,6 +13,7 @@ from app.modules.rbac.router import router as rbac_router
 from app.modules.rental.availability_router import router as availability_router
 from app.modules.rental.custody_router import router as custody_router
 from app.modules.rental.order_router import router as rental_order_router
+from app.modules.rental.policy_router import router as rental_policy_router
 from app.modules.rental.router import router as rental_router
 from app.modules.rental.spike_router import spike_router
 from app.modules.tenancy.router import router as tenancy_router
@@ -72,6 +73,7 @@ def create_app(
     app.include_router(rental_order_router)
     app.include_router(custody_router)
     app.include_router(availability_router)
+    app.include_router(rental_policy_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 
