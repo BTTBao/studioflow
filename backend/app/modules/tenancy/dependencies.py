@@ -2,7 +2,7 @@ from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 from sqlalchemy.orm import Session
 
 from app.core.errors import AuthorizationError
@@ -16,6 +16,7 @@ from app.modules.tenancy.service import resolve_tenant_context
 
 
 def get_tenant_context(
+    request: Request,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-Id")] = None,
@@ -28,11 +29,13 @@ def get_tenant_context(
         except ValueError:
             raise AuthorizationError("Invalid X-Tenant-Id header.") from None
 
-    return resolve_tenant_context(
+    ctx = resolve_tenant_context(
         db=db,
         user=current_user,
         requested_tenant_id=requested_tenant_id,
     )
+    request.state.tenant_id = ctx.tenant_id
+    return ctx
 
 
 def require_tenant_permission(

@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -201,15 +202,25 @@ def get_portal_asset_download(
 ) -> Response:
     _apply_rate_limit(request, "portal_download")
     session = _extract_portal_session(request)
+    storage = _get_storage(request)
+    started = time.monotonic()
     data, mime, safe_filename = stream_portal_asset_bytes(
         db,
         session=session,
         requested_album_id=album_id,
         asset_id=asset_id,
         variant="download",
-        storage=_get_storage(request),
+        storage=storage,
         client_ip=_client_ip(request),
     )
+    metrics = getattr(request.app.state, "metrics", None)
+    if metrics is not None:
+        metrics.inc("photo_download_total", {"variant": "original"})
+        metrics.observe_storage_latency_ms(
+            backend=storage.backend_name,
+            operation="get",
+            duration_ms=(time.monotonic() - started) * 1000.0,
+        )
     headers = {
         **_PORTAL_SECURITY_HEADERS,
         "Content-Disposition": f'attachment; filename="{safe_filename}"',
@@ -339,6 +350,9 @@ def post_portal_download_zip(
         settings=settings,
         client_ip=_client_ip(request),
     )
+    metrics = getattr(request.app.state, "metrics", None)
+    if metrics is not None:
+        metrics.inc("photo_download_total", {"variant": "zip"})
     assert isinstance(zip_path, Path)
     headers = {
         **_PORTAL_SECURITY_HEADERS,

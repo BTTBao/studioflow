@@ -313,7 +313,27 @@ def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers that never leak DB internals or stack traces."""
 
     @app.exception_handler(AppError)
-    def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
+    def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+        request.state.error_code = exc.code
+        metrics = getattr(request.app.state, "metrics", None)
+        if metrics is not None:
+            if exc.code in ("AUTHENTICATION_FAILED", "INVALID_CREDENTIALS", "TOKEN_REVOKED"):
+                metrics.inc("auth_denial_total", {"category": "authentication"})
+            elif exc.code in ("FORBIDDEN", "ACCOUNT_DISABLED", "SELF_APPROVAL_NOT_ALLOWED"):
+                metrics.inc("auth_denial_total", {"category": "authorization"})
+            elif exc.code == "CSRF_VALIDATION_FAILED":
+                metrics.inc("auth_denial_total", {"category": "csrf"})
+            elif exc.code == "PORTAL_ACCESS_DENIED":
+                metrics.inc("auth_denial_total", {"category": "portal_denied"})
+            elif exc.code == "RATE_LIMIT_EXCEEDED":
+                metrics.inc("portal_rate_limited_total")
+            elif exc.code == "ZIP_EXPORT_LIMIT_EXCEEDED":
+                metrics.inc("photo_zip_error_total", {"reason": "limit_exceeded"})
+            elif exc.code == "ZIP_EXPORT_BUSY":
+                metrics.inc("photo_zip_error_total", {"reason": "concurrency_busy"})
+            elif exc.code in ("INVALID_IMAGE_FILE", "IMAGE_TOO_LARGE"):
+                metrics.inc("photo_upload_total", {"outcome": "failure"})
+                metrics.inc("photo_preview_failure_total")
         headers: dict[str, str] | None = None
         if exc.status_code == status.HTTP_401_UNAUTHORIZED:
             headers = {"WWW-Authenticate": "Bearer"}
