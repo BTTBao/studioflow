@@ -407,4 +407,144 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await expect(page.getByTestId("order-operational-status")).toHaveText("returned");
     await expect(page.getByTestId("order-financial-status")).toHaveText("pending_settlement");
   });
+
+  test("13. Controlled manual financial settlement: receipts, idempotency, refund SoD approval, settlement, RBAC, and tenant isolation", async ({
+    page,
+  }) => {
+    const parseVnd = (text: string | null): number =>
+      Number((text ?? "0").replace(/[^0-9]/g, ""));
+
+    // 1. Cashier records manual receipts, tests duplicate idempotency, and submits refund request
+    await signInViaUi(page, "cashier-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Finance & Settlement" }).click();
+    await expect(page.getByTestId("finance-settlement-page")).toBeVisible();
+    await expect(page.getByTestId("finance-unverified-disclaimer")).toContainText(
+      "manually_recorded_unverified",
+    );
+
+    const orderSelect = page.getByTestId("finance-order-select");
+    const alphaOrderOption = orderSelect.locator("option", { hasText: "ORD-SBX-E2E-1" });
+    const alphaOrderId = await alphaOrderOption.getAttribute("value");
+    expect(alphaOrderId).toBeTruthy();
+    await orderSelect.selectOption(alphaOrderId!);
+
+    await expect(page.getByTestId("finance-operational-status")).toContainText("returned");
+    await expect(page.getByTestId("finance-settlement-status")).toContainText(
+      "pending_settlement",
+    );
+
+    // RBAC: Cashier MUST NOT see Finalize Settlement or Reverse Entry controls
+    await expect(page.getByTestId("finalize-settlement-btn")).toHaveCount(0);
+    await expect(page.getByTestId("reverse-entry-btn")).toHaveCount(0);
+
+    // Read quoted obligations from the summary panel
+    const summaryText = await page.getByTestId("finance-summary-panel").textContent();
+    const resDepMatch = summaryText?.match(/Quoted Due:\s*([\d,]+)\s*VND/);
+    const secDepMatch = summaryText?.match(/Quoted Security Deposit:\s*([\d,]+)\s*VND/);
+    const resDepDue = parseVnd(resDepMatch?.[1] ?? "0");
+    const secDepDue = parseVnd(secDepMatch?.[1] ?? "0");
+    const rentalDue = parseVnd(await page.getByTestId("sum-rental-due").textContent());
+    expect(resDepDue).toBeGreaterThan(0);
+    expect(secDepDue).toBeGreaterThan(0);
+    expect(rentalDue).toBeGreaterThan(resDepDue);
+
+    // Record reservation deposit (cash) with explicit idempotency key
+    await page.getByTestId("receipt-category-select").selectOption("reservation_deposit");
+    await page.getByTestId("receipt-amount-input").fill(String(resDepDue));
+    await page.getByTestId("receipt-method-select").selectOption("cash");
+    await page.getByTestId("receipt-evidence-input").fill("CASH-E2E-RES-01");
+    await page.getByTestId("receipt-idem-input").fill("e2e-rcpt-res-dep-01");
+    await page.getByTestId("record-receipt-btn").click();
+    await expect(page.getByTestId("sum-res-dep-received")).toHaveText(
+      `${resDepDue.toLocaleString("en-US")} VND`,
+    );
+
+    // Duplicate submission with SAME idempotency key MUST NOT double-post
+    await page.getByTestId("receipt-category-select").selectOption("reservation_deposit");
+    await page.getByTestId("receipt-amount-input").fill(String(resDepDue));
+    await page.getByTestId("receipt-method-select").selectOption("cash");
+    await page.getByTestId("receipt-evidence-input").fill("CASH-E2E-RES-01");
+    await page.getByTestId("receipt-idem-input").fill("e2e-rcpt-res-dep-01");
+    await page.getByTestId("record-receipt-btn").click();
+    await expect(page.getByTestId("sum-res-dep-received")).toHaveText(
+      `${resDepDue.toLocaleString("en-US")} VND`,
+    );
+
+    // Record remaining rental prepayment (bank_transfer, manually_recorded_unverified)
+    const remainingRental = rentalDue - resDepDue;
+    await page.getByTestId("receipt-category-select").selectOption("rental_prepayment");
+    await page.getByTestId("receipt-amount-input").fill(String(remainingRental));
+    await page.getByTestId("receipt-method-select").selectOption("bank_transfer");
+    await page.getByTestId("receipt-evidence-input").fill("VCB-MANUAL-PREP-01");
+    await page.getByTestId("receipt-idem-input").fill("e2e-rcpt-prep-01");
+    await page.getByTestId("record-receipt-btn").click();
+    await expect(page.getByTestId("sum-outstanding-rental")).toHaveText("0 VND");
+
+    // Record refundable security deposit (kept separate from rental revenue)
+    await page.getByTestId("receipt-category-select").selectOption("security_deposit");
+    await page.getByTestId("receipt-amount-input").fill(String(secDepDue));
+    await page.getByTestId("receipt-method-select").selectOption("bank_transfer");
+    await page.getByTestId("receipt-evidence-input").fill("VCB-MANUAL-SEC-01");
+    await page.getByTestId("receipt-idem-input").fill("e2e-rcpt-sec-01");
+    await page.getByTestId("record-receipt-btn").click();
+    await expect(page.getByTestId("sum-sec-dep-refundable")).toHaveText(
+      `${secDepDue.toLocaleString("en-US")} VND`,
+    );
+
+    // Settlement MUST remain blocked while security deposit is unrefunded
+    await expect(page.getByTestId("settlement-blockers-list")).toContainText("security deposit");
+
+    // Cashier submits refund request for the security deposit (cannot self-approve or approve at all)
+    await page.getByTestId("refund-category-select").selectOption("security_deposit");
+    await page.getByTestId("refund-amount-input").fill(String(secDepDue));
+    await page.getByTestId("refund-reason-input").fill("Gowns returned clean; refund security deposit");
+    await page.getByTestId("refund-idem-input").fill("e2e-ref-req-01");
+    await page.getByTestId("submit-refund-request-btn").click();
+    await expect(page.getByTestId("refund-row-requested")).toBeVisible();
+    await expect(page.getByTestId("approve-refund-btn")).toHaveCount(0);
+
+    // 2. Staff RBAC check: Finance & Settlement tab is hidden for Staff
+    await signOutViaUi(page);
+    await signInViaUi(page, "staff-a@e2e.studioflow.vn");
+    await expect(page.getByRole("button", { name: "Finance & Settlement" })).toHaveCount(0);
+
+    // 3. Owner (distinct approver) approves refund, records disbursement, and finalizes settlement
+    await signOutViaUi(page);
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Finance & Settlement" }).click();
+    await page.getByTestId("finance-order-select").selectOption(alphaOrderId!);
+
+    await expect(page.getByTestId("refund-row-requested")).toBeVisible();
+    await page.getByTestId("approve-refund-btn").click();
+    await expect(page.getByTestId("refund-row-approved")).toBeVisible();
+
+    await page.getByTestId("record-refund-btn").click();
+    await expect(page.getByTestId("refund-row-recorded_as_refunded")).toBeVisible();
+    await expect(page.getByTestId("sum-sec-dep-refundable")).toHaveText("0 VND");
+    await expect(page.getByTestId("settlement-ready-msg")).toBeVisible();
+
+    await page.getByTestId("finalize-settlement-btn").click();
+    await expect(page.getByTestId("finance-settlement-status")).toContainText("settled");
+    await expect(page.getByTestId("finance-movement-row").first()).toContainText(
+      "manually_recorded_unverified",
+    );
+
+    // 4. Tenant isolation: Studio Beta Owner MUST NOT see Alpha's order or financial summary
+    await signOutViaUi(page);
+    await signInViaUi(page, "owner-b@e2e.studioflow.vn");
+    await page.getByRole("button", { name: "Finance & Settlement" }).click();
+    await expect(
+      page.getByTestId("finance-order-select").locator("option", { hasText: "ORD-SBX-E2E-1" }),
+    ).toHaveCount(0);
+
+    const betaLoginRes = await page.request.post(`${API_BASE}/api/v1/auth/login`, {
+      data: { email: "owner-b@e2e.studioflow.vn", password: E2E_PASSWORD },
+    });
+    const betaToken = (await betaLoginRes.json()).accessToken as string;
+    const crossTenantSummaryRes = await page.request.get(
+      `${API_BASE}/api/v1/finance/orders/${alphaOrderId}/summary`,
+      { headers: { Authorization: `Bearer ${betaToken}` } },
+    );
+    expect(crossTenantSummaryRes.status()).toBe(404);
+  });
 });
