@@ -889,13 +889,20 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     // 8. Start Photo Production job
     await page.getByRole("button", { name: "Photo Production" }).click();
     await expect(page.getByTestId("photo-production-page")).toBeVisible();
-    await page
+    const bookingOptVal = await page
       .getByTestId("prod-booking-select")
-      .selectOption({ label: "SVCBK-E2E-10 — Tran Minh Chau (confirmed)" });
+      .locator("option", { hasText: "SVCBK-E2E-10" })
+      .getAttribute("value");
+    expect(bookingOptVal).toBeTruthy();
+    await page.getByTestId("prod-booking-select").selectOption(bookingOptVal!);
     await page.getByTestId("create-prod-job-btn").click();
     await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("NOT_STARTED");
 
     // 9-10. Create album, upload 2 photos, publish album, and issue customer access link
+    const SYNTHETIC_PNG = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
     await page.getByRole("button", { name: "Photo Delivery" }).click();
     await page.getByTestId("album-title-input").fill("P10 Final Bridal Album");
     await page.getByTestId("create-album-btn").click();
@@ -904,26 +911,26 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
     await page.getByTestId("photo-file-input").setInputFiles({
       name: "p10_shot1.png",
       mimeType: "image/png",
-      buffer: TINY_PNG_BYTES,
+      buffer: SYNTHETIC_PNG,
     });
     await page.getByTestId("upload-photo-btn").click();
-    await expect(page.getByTestId("staff-assets-list")).toContainText("p10_shot1.png");
+    await expect(page.getByTestId("asset-row-p10_shot1.png")).toBeVisible();
 
     await page.getByTestId("photo-file-input").setInputFiles({
       name: "p10_shot2.png",
       mimeType: "image/png",
-      buffer: TINY_PNG_BYTES,
+      buffer: SYNTHETIC_PNG,
     });
     await page.getByTestId("upload-photo-btn").click();
-    await expect(page.getByTestId("staff-assets-list")).toContainText("p10_shot2.png");
+    await expect(page.getByTestId("asset-row-p10_shot2.png")).toBeVisible();
 
     await page.getByTestId("publish-album-btn").click();
-    await expect(page.getByTestId("album-status-badge")).toHaveText("PUBLISHED");
+    await expect(page.getByTestId("album-status-badge")).toHaveText("published");
 
-    await page.getByTestId("access-link-label-input").fill("P10 Customer Link");
-    await page.getByTestId("create-access-link-btn").click();
-    await expect(page.getByTestId("generated-portal-url")).toBeVisible();
-    const portalUrl = (await page.getByTestId("generated-portal-url").textContent())?.trim() ?? "";
+    await page.getByTestId("generate-link-btn").click();
+    const portalLinkEl = page.getByTestId("generated-portal-link");
+    await expect(portalLinkEl).toBeVisible();
+    const portalUrl = (await portalLinkEl.textContent())?.trim() ?? "";
     expect(portalUrl).toContain("/portal/albums/");
 
     // Link album, update edited count to 2, advance to ready_for_delivery
@@ -932,8 +939,12 @@ test.describe("StudioFlow DressRent E2E Suite (P3 + P4)", () => {
       .getByTestId("prod-album-select-SVCBK-E2E-10")
       .selectOption({ label: "P10 Final Bridal Album (published)" });
     await page.getByTestId("prod-link-album-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("photo-production-notice")).toContainText("Linked photo album");
     await page.getByTestId("prod-edited-input-SVCBK-E2E-10").fill("2");
     await page.getByTestId("prod-save-edited-SVCBK-E2E-10").click();
+    await expect(page.getByTestId("photo-production-notice")).toContainText(
+      "Updated edited photo count (2)",
+    );
 
     await page.getByTestId("prod-advance-SVCBK-E2E-10").click();
     await expect(page.getByTestId("prod-status-SVCBK-E2E-10")).toHaveText("IN_PROGRESS");

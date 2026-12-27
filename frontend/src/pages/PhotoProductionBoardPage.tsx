@@ -87,9 +87,10 @@ export function PhotoProductionBoardPage({
     setError(null);
     setNotice(null);
     try {
-      await client.linkProductionAlbum(job.id, job.version, albumId);
-      setNotice(`Linked photo album to ${job.serviceBookingCode}.`);
+      const updated = await client.linkProductionAlbum(job.id, job.version, albumId);
+      setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
+      setNotice(`Linked photo album to ${job.serviceBookingCode}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to link photo album.");
     }
@@ -100,12 +101,13 @@ export function PhotoProductionBoardPage({
     setError(null);
     setNotice(null);
     try {
-      await client.updateProductionJob(job.id, {
+      const updated = await client.updateProductionJob(job.id, {
         expectedVersion: job.version,
         editedPhotosCompletedCount: count,
       });
-      setNotice(`Updated edited photo count (${count}) for ${job.serviceBookingCode}.`);
+      setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
+      setNotice(`Updated edited photo count (${count}) for ${job.serviceBookingCode}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update editing progress.");
     }
@@ -115,9 +117,10 @@ export function PhotoProductionBoardPage({
     setError(null);
     setNotice(null);
     try {
-      await client.transitionProductionStatus(job.id, job.version, next);
-      setNotice(`Job ${job.serviceBookingCode} transitioned to ${next}.`);
+      const updated = await client.transitionProductionStatus(job.id, job.version, next);
+      setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
+      setNotice(`Job ${job.serviceBookingCode} transitioned to ${next}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to transition status.");
     }
@@ -132,10 +135,11 @@ export function PhotoProductionBoardPage({
         job.version,
         "Verified deliverables and active customer portal link.",
       );
+      setJobs((prev) => prev.map((j) => (j.id === done.id ? done : j)));
+      await loadData();
       setNotice(
         `Delivery recorded for ${done.serviceBookingCode}! Operational status: ${done.operationalCompletionStatus} (Finance: ${done.financialSettlementStatus}).`,
       );
-      await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delivery readiness check failed.");
     }
