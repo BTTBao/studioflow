@@ -1,29 +1,102 @@
-# Python
+# ==============================================================================
+# StudioFlow Monorepo — Root .gitignore
+# ==============================================================================
+
+# --- Python ---
 __pycache__/
 *.py[cod]
 *$py.class
+*.pyo
+*.pyd
 .venv/
+venv/
+env/
 .pytest_cache/
-.ruff_cache/
 .mypy_cache/
+.ruff_cache/
+.pyright/
 .import_linter_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
 *.egg-info/
-dist/
 build/
+dist/
 
-# Environment
-.env
-.env.local
-
-# IDE
-.vscode/
-.idea/
-
-# Frontend (Node / Vite)
+# --- Node / React / Vite ---
 node_modules/
+.vite/
+.turbo/
+.cache/
 frontend/dist/
-frontend/.vite/
+frontend/build/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 
-# OS
+# --- Playwright ---
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+frontend/e2e/.auth/
+*.trace.zip
+
+# --- Environment & Secrets ---
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+secrets/
+.secrets/
+credentials.json
+service-account*.json
+
+# --- PostgreSQL / Local Databases ---
+*.sql.gz
+*.dump
+*.backup
+*.bak
+*.sqlite
+*.sqlite3
+pgdata/
+postgres-data/
+db-data/
+backups/
+
+# --- Docker Local Data ---
+.docker/volumes/
+docker-data/
+
+# --- IDE / Editors ---
+.idea/
+.vs/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+
+# --- Operating Systems (Windows / macOS / Linux) ---
 .DS_Store
 Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+
+# --- Temporary Logs & Generated Artifacts ---
+*.log
+logs/
+tmp/
+temp/
+.tmp/
+artifacts/
+reports/generated/
