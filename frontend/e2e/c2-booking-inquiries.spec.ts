@@ -194,4 +194,137 @@ test.describe("Batch C2 — Online Booking Inquiries & Draft Conversion", () => 
     const tenantBData = (await tenantBRes.json()) as { items: Array<{ inquiryCode: string }> };
     expect(tenantBData.items.some((i) => i.inquiryCode === inquiryCode)).toBe(false);
   });
+
+  test("2. C2.1 visual & accessibility quality gate: error summary, visual service cards, copy code, contextual reject drawer & mobile list-to-detail", async ({
+    page,
+    browser,
+    request,
+  }) => {
+    const loginA = await request.post(`${API_URL}/api/v1/auth/login`, {
+      data: { email: "owner-a@e2e.studioflow.vn", password: PASSWORD },
+    });
+    expect(loginA.ok()).toBeTruthy();
+    const tokenA = ((await loginA.json()) as { accessToken: string }).accessToken;
+    const headersA = { Authorization: `Bearer ${tokenA}` };
+
+    const suf = String(Date.now()).slice(-5);
+    const slugA = `c21-gate-${suf}`;
+    const svcSlug = `goi-c21-${suf}`;
+
+    expect(
+      (
+        await request.put(`${API_URL}/api/v1/public-site/profile`, {
+          headers: headersA,
+          data: {
+            slug: slugA,
+            displayName: "Maison C2.1 Editorial",
+            tagline: "Ảnh cưới ánh sáng tự nhiên",
+            contactPhone: "0901 234 567",
+            openingHours: "09:00 – 20:00",
+            socialLinks: {},
+          },
+        })
+      ).ok(),
+    ).toBeTruthy();
+    expect(
+      (await request.post(`${API_URL}/api/v1/public-site/publish`, { headers: headersA })).ok(),
+    ).toBeTruthy();
+
+    const pkgRes = await request.post(`${API_URL}/api/v1/studio/packages`, {
+      headers: headersA,
+      data: {
+        code: `C21-UX-${suf}`,
+        name: "Gói Editorial C2.1",
+        category: "wedding_studio",
+        customerDescription: "Gói chụp ánh sáng tự nhiên tối giản.",
+        plannedDurationMinutes: 150,
+        requiredSessionsCount: 1,
+        includedEditedPhotosCount: 24,
+        includedDeliveredPhotosCount: 90,
+        includesMakeup: true,
+        includesCostumeRental: false,
+        costumeAllowanceCount: 0,
+        referencePriceVnd: 10800000,
+        items: [],
+      },
+    });
+    expect(pkgRes.status()).toBe(201);
+    const pkgData = (await pkgRes.json()) as { id: string; versions: Array<{ id: string }> };
+    expect(
+      (
+        await request.post(
+          `${API_URL}/api/v1/studio/packages/${pkgData.id}/versions/${pkgData.versions[0].id}/publish`,
+          { headers: headersA },
+        )
+      ).ok(),
+    ).toBeTruthy();
+    expect(
+      (
+        await request.put(`${API_URL}/api/v1/public-site/services/${pkgData.id}`, {
+          headers: headersA,
+          data: { publicSlug: svcSlug, isPublished: true, showReferencePrice: true },
+        })
+      ).ok(),
+    ).toBeTruthy();
+
+    // Public booking page UX: validation error summary, visual service cards, copy reference code
+    const pubCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const pubPage = await pubCtx.newPage();
+    let code = "";
+    try {
+      await pubPage.goto(`/s/${slugA}/book`, { waitUntil: "networkidle" });
+
+      // Submitting empty form focuses accessible error summary
+      await pubPage.getByTestId("public-inquiry-submit-btn").click();
+      await expect(pubPage.getByTestId("public-inquiry-error-summary")).toBeVisible();
+      await expect(pubPage.getByTestId("public-inquiry-error-summary")).toBeFocused();
+
+      // Visual service card selection updates aria-checked & synced select
+      const svcCard = pubPage.getByTestId(`public-inquiry-service-card-${svcSlug}`);
+      await svcCard.click();
+      await expect(svcCard).toHaveAttribute("aria-checked", "true");
+      await expect(pubPage.getByTestId("public-inquiry-service-select")).toHaveValue(svcSlug);
+
+      // Complete form and submit
+      await pubPage.getByTestId("public-inquiry-name-input").fill("Vũ Minh Châu");
+      await pubPage.getByTestId("public-inquiry-phone-input").fill(`0918${suf}1`);
+      await pubPage.getByTestId("public-inquiry-consent-checkbox").check();
+      await pubPage.getByTestId("public-inquiry-submit-btn").click();
+
+      await expect(pubPage.getByTestId("public-inquiry-confirmation")).toBeVisible();
+      code = (await pubPage.getByTestId("public-inquiry-code").textContent())?.trim() ?? "";
+      expect(code).toMatch(/^INQ-/);
+
+      // Copy code interaction updates button label
+      const copyBtn = pubPage.getByTestId("public-inquiry-copy-code-btn");
+      await copyBtn.click();
+      await expect(copyBtn).toContainText("Đã sao chép");
+    } finally {
+      await pubCtx.close();
+    }
+
+    // Staff CRM Inbox: contextual reject drawer hidden by default, opens on click, closes on Escape + mobile list-to-detail
+    await signInViaUi(page, "owner-a@e2e.studioflow.vn");
+    await page.getByTestId("nav-hub-bookings").click();
+    await page.getByTestId("subtab-inquiries").click();
+    await page.getByTestId(`inquiry-row-${code}`).click();
+    await expect(page.getByTestId("inquiry-detail-code")).toHaveText(code);
+
+    // Rejection field is hidden until user explicitly clicks Reject
+    await expect(page.getByTestId("inquiry-reject-panel")).toHaveCount(0);
+    await page.getByTestId("inquiry-open-reject-btn").click();
+    await expect(page.getByTestId("inquiry-reject-panel")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("inquiry-reject-panel")).toHaveCount(0);
+
+    // Mobile list-to-detail navigation + zero overflow at 390px
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId("inquiry-mobile-back-btn")).toBeVisible();
+    await page.getByTestId("inquiry-mobile-back-btn").click();
+    await expect(page.getByTestId(`inquiry-row-${code}`)).toBeVisible();
+    const mobileListOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    expect(mobileListOverflow).toBe(false);
+  });
 });

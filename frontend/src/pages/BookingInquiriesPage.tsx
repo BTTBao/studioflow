@@ -9,9 +9,7 @@ import type {
 import {
   AlertBanner,
   Button,
-  Card,
   EmptyState,
-  SectionHeader,
   SkeletonLines,
   StatusBadge,
   type SemanticTone,
@@ -30,13 +28,13 @@ interface BookingInquiriesPageProps {
 
 const STATUS_META: Record<
   BookingInquiryStatusType,
-  { label: string; tone: SemanticTone }
+  { label: string; shortLabel: string; tone: SemanticTone }
 > = {
-  new: { label: "Mới", tone: "info" },
-  contacting: { label: "Đang tư vấn", tone: "warning" },
-  converted: { label: "Đã tạo lịch nháp", tone: "success" },
-  rejected: { label: "Từ chối", tone: "danger" },
-  cancelled: { label: "Đã hủy", tone: "neutral" },
+  new: { label: "Mới", shortLabel: "Mới", tone: "info" },
+  contacting: { label: "Đang tư vấn", shortLabel: "Đang tư vấn", tone: "warning" },
+  converted: { label: "Đã tạo lịch nháp", shortLabel: "Lịch nháp", tone: "success" },
+  rejected: { label: "Từ chối", shortLabel: "Từ chối", tone: "danger" },
+  cancelled: { label: "Đã hủy", shortLabel: "Đã hủy", tone: "neutral" },
 };
 
 const FILTER_TABS: Array<{ value: "all" | BookingInquiryStatusType; label: string }> = [
@@ -49,9 +47,22 @@ const FILTER_TABS: Array<{ value: "all" | BookingInquiryStatusType; label: strin
 ];
 
 function formatVnDate(ymd: string): string {
-  const parts = ymd.split("-");
-  if (parts.length !== 3) return ymd;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  const parts = ymd.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return ymd;
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  return new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(dt);
+}
+
+function getCustomerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "KH";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[parts.length - 2][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 function defaultStartLocalFromDate(ymd: string, slot: string | null): string {
@@ -88,6 +99,7 @@ export function BookingInquiriesPage({
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobilePane, setMobilePane] = useState<"list" | "detail">("list");
   const [detail, setDetail] = useState<StaffBookingInquiryDTO | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
@@ -102,9 +114,12 @@ export function BookingInquiriesPage({
   // Consultation form state
   const [consultNotes, setConsultNotes] = useState("");
   const [assignedStaffId, setAssignedStaffId] = useState("");
+
+  // Contextual rejection disclosure
+  const [showRejectPanel, setShowRejectPanel] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
 
-  // Conversion form state
+  // Focused conversion form disclosure
   const [showConvertForm, setShowConvertForm] = useState(false);
   const [selectedExistingCustomerId, setSelectedExistingCustomerId] = useState<string>("");
   const [selectedPackageVersionId, setSelectedPackageVersionId] = useState<string>("");
@@ -142,16 +157,17 @@ export function BookingInquiriesPage({
       setItems(res.items);
       setTotal(res.total);
       setCountsByStatus(res.countsByStatus);
-      if (res.items.length > 0 && !selectedId) {
-        setSelectedId(res.items[0].id);
-      }
+      setSelectedId((prev) => {
+        if (prev && res.items.some((it) => it.id === prev)) return prev;
+        return res.items.length > 0 ? res.items[0].id : null;
+      });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Không thể tải danh sách yêu cầu đặt lịch.");
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [canRead, client, debouncedSearch, selectedId, statusFilter]);
+  }, [canRead, client, debouncedSearch, statusFilter]);
 
   useEffect(() => {
     void loadInbox();
@@ -183,6 +199,7 @@ export function BookingInquiriesPage({
         setConsultNotes(d.consultationNotes ?? "");
         setAssignedStaffId(d.assignedStaffUserId ?? "");
         setRejectReason(d.rejectionReason ?? "");
+        setShowRejectPanel(false);
         setShowConvertForm(false);
         setSelectedExistingCustomerId(d.matchingCustomers[0]?.id ?? "");
         setSelectedPackageVersionId(
@@ -209,9 +226,27 @@ export function BookingInquiriesPage({
     }
   }, [loadDetail, selectedId]);
 
+  useEffect(() => {
+    if (!showRejectPanel && !showConvertForm) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setShowRejectPanel(false);
+        setShowConvertForm(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showConvertForm, showRejectPanel]);
+
   const totalAllCount = useMemo(
     () => Object.values(countsByStatus).reduce((sum, n) => sum + n, 0),
     [countsByStatus],
+  );
+
+  const hasUnsavedConsultChanges = Boolean(
+    detail &&
+      (consultNotes.trim() !== (detail.consultationNotes ?? "").trim() ||
+        assignedStaffId !== (detail.assignedStaffUserId ?? "")),
   );
 
   async function handleUpdateInquiry(
@@ -233,8 +268,15 @@ export function BookingInquiriesPage({
             : detail.rejectionReason,
       });
       setDetail(updated);
+      setShowRejectPanel(false);
       setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
-      setNotice(`Đã cập nhật yêu cầu ${updated.inquiryCode}.`);
+      setNotice(
+        nextStatus === "rejected"
+          ? `Đã từ chối yêu cầu ${updated.inquiryCode}.`
+          : nextStatus === "contacting"
+            ? `Đã chuyển yêu cầu ${updated.inquiryCode} sang Đang tư vấn.`
+            : `Đã lưu ghi chú cho yêu cầu ${updated.inquiryCode}.`,
+      );
       void loadInbox();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể cập nhật yêu cầu đặt lịch.");
@@ -247,7 +289,7 @@ export function BookingInquiriesPage({
     e.preventDefault();
     if (!detail || !canConvert) return;
     if (!selectedPackageVersionId) {
-      setError("Vui lòng chọn gói chụp đã xuất bản trước khi tạo lịch nháp.");
+      setError("Chọn gói chụp đã xuất bản trước khi tạo lịch nháp.");
       return;
     }
     setBusyAction("convert");
@@ -270,7 +312,7 @@ export function BookingInquiriesPage({
       setDetail(result.inquiry);
       setShowConvertForm(false);
       setNotice(
-        `Đã chuyển yêu cầu ${result.inquiry.inquiryCode} thành Lịch chụp Nháp ${result.bookingCode} (${result.createdNewCustomer ? "đã tạo khách hàng mới" : "đã gắn khách hàng hiện có"}).`,
+        `Đã chuyển yêu cầu ${result.inquiry.inquiryCode} thành Lịch chụp Nháp ${result.bookingCode} (${result.createdNewCustomer ? "tạo khách hàng mới" : "gắn khách hàng hiện có"}).`,
       );
       void loadInbox();
     } catch (err) {
@@ -278,6 +320,11 @@ export function BookingInquiriesPage({
     } finally {
       setBusyAction(null);
     }
+  }
+
+  function handleSelectRow(id: string) {
+    setSelectedId(id);
+    setMobilePane("detail");
   }
 
   if (!canRead) {
@@ -293,45 +340,18 @@ export function BookingInquiriesPage({
 
   const isEligibleForActions =
     detail && (detail.status === "new" || detail.status === "contacting");
+  const isFilteredEmpty = items.length === 0 && (statusFilter !== "all" || Boolean(debouncedSearch));
 
   return (
     <section className="sf-stack" data-testid="booking-inquiries-page">
-      <Card>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            flexWrap: "wrap",
-            gap: "0.75rem",
-          }}
-        >
-          <SectionHeader
-            title="Hộp thư yêu cầu đặt lịch"
-            subtitle="Tiếp nhận yêu cầu từ website công khai, ghi chú tư vấn và chuyển thành Lịch chụp Nháp (chưa giữ phòng hay xác nhận tự động)."
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="refresh"
-            onClick={() => void loadInbox()}
-            disabled={loading}
-          >
-            Làm mới
-          </Button>
-        </div>
+      {error && <AlertBanner tone="danger" message={error} testId="inquiries-error" />}
+      {notice && <AlertBanner tone="success" message={notice} testId="inquiries-notice" />}
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "0.5rem",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginTop: "0.9rem",
-          }}
-        >
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }} role="tablist">
+      {/* Unified Lightweight Soft Minimal CRM Surface */}
+      <div className={`sf-crm-shell is-mobile-${mobilePane}`}>
+        {/* Top Toolbar: Lightweight Status Tabs + Integrated Search */}
+        <div className="sf-crm-toolbar">
+          <div className="sf-crm-tabs" role="tablist" aria-label="Lọc theo trạng thái yêu cầu">
             {FILTER_TABS.map((tab) => {
               const cnt =
                 tab.value === "all" ? totalAllCount : countsByStatus[tab.value] ?? 0;
@@ -343,394 +363,590 @@ export function BookingInquiriesPage({
                   role="tab"
                   aria-selected={active}
                   data-testid={`inquiry-filter-${tab.value}`}
-                  className={`sf-chip-btn${active ? " is-active" : ""}`}
+                  className={`sf-crm-tab${active ? " is-active" : ""}`}
                   onClick={() => {
                     setStatusFilter(tab.value);
                     setSelectedId(null);
+                    setMobilePane("list");
                   }}
                 >
-                  {tab.label} ({cnt})
+                  <span>{tab.label}</span>
+                  <span className="sf-crm-tab-count">{cnt}</span>
                 </button>
               );
             })}
           </div>
 
-          <input
-            type="search"
-            aria-label="Tìm yêu cầu theo mã, tên khách, số điện thoại"
-            data-testid="inquiry-search-input"
-            placeholder="Tìm mã INQ, tên, SĐT..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            style={{ minWidth: "220px", maxWidth: "300px" }}
-          />
-        </div>
-      </Card>
-
-      {error && <AlertBanner tone="danger" message={error} testId="inquiries-error" />}
-      {notice && <AlertBanner tone="success" message={notice} testId="inquiries-notice" />}
-
-      <div className="sf-inquiry-split">
-        {/* Left: Compact Inquiry List */}
-        <Card style={{ padding: "0.85rem" }}>
-          {loading ? (
-            <SkeletonLines rows={4} />
-          ) : items.length === 0 ? (
-            <EmptyState
-              title="Chưa có yêu cầu nào"
-              description="Khi khách hàng gửi yêu cầu đặt lịch từ website công khai của studio, yêu cầu sẽ xuất hiện tại đây."
-            />
-          ) : (
-            <div className="sf-stack" style={{ gap: "0.5rem" }} data-testid="inquiry-list">
-              <div style={{ fontSize: "0.78rem", color: "#64748b", padding: "0 0.25rem" }}>
-                Hiển thị {items.length} / {total} yêu cầu
-              </div>
-              {items.map((item) => {
-                const meta = STATUS_META[item.status];
-                const isSelected = selectedId === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`inquiry-row-${item.inquiryCode}`}
-                    className={`sf-inquiry-item${isSelected ? " is-selected" : ""}`}
-                    onClick={() => setSelectedId(item.id)}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "0.5rem",
-                        width: "100%",
-                      }}
-                    >
-                      <strong style={{ fontSize: "0.9rem", color: "var(--sf-ink)" }}>
-                        {item.customerName}
-                      </strong>
-                      <StatusBadge tone={meta.tone} data-status={item.status}>
-                        {meta.label}
-                      </StatusBadge>
-                    </div>
-                    <div style={{ fontSize: "0.8rem", color: "#475569" }}>
-                      <code>{item.inquiryCode}</code> ·{" "}
-                      {item.serviceNameSnapshot || "Tư vấn chung"}
-                    </div>
-                    <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                      Ngày dự kiến: {formatVnDate(item.preferredDate)}
-                      {item.preferredTimeSlot ? ` · ${item.preferredTimeSlot}` : ""}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </Card>
-
-        {/* Right: Inquiry Detail & Conversion Panel */}
-        <Card data-testid="inquiry-detail-panel">
-          {!selectedId ? (
-            <EmptyState
-              title="Chọn một yêu cầu để xem chi tiết"
-              description="Xem thông tin khách hàng, ghi chú tư vấn và chuyển thành lịch chụp nháp."
-            />
-          ) : detailLoading || !detail ? (
-            <SkeletonLines rows={5} />
-          ) : (
-            <div className="sf-stack" style={{ gap: "1rem" }}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  flexWrap: "wrap",
-                  gap: "0.6rem",
-                }}
+          <div className="sf-crm-toolbar-controls">
+            <div className="sf-crm-search-wrap">
+              <svg
+                className="sf-crm-search-icon"
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                aria-hidden="true"
               >
-                <div>
-                  <h3 style={{ margin: 0, fontSize: "1.1rem" }} data-testid="inquiry-detail-name">
-                    {detail.customerName}
-                  </h3>
-                  <div style={{ fontSize: "0.82rem", color: "#64748b", marginTop: "0.2rem" }}>
-                    <code data-testid="inquiry-detail-code">{detail.inquiryCode}</code> · Gửi lúc{" "}
-                    {formatTenantDisplayDateTime(detail.createdAt)}
-                  </div>
-                </div>
-                <StatusBadge
-                  tone={STATUS_META[detail.status].tone}
-                  data-testid="inquiry-detail-status"
-                  data-status={detail.status}
-                >
-                  {STATUS_META[detail.status].label}
-                </StatusBadge>
-              </div>
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+              </svg>
+              <input
+                type="search"
+                className="sf-crm-search-input"
+                aria-label="Tìm yêu cầu theo mã, tên khách, số điện thoại"
+                data-testid="inquiry-search-input"
+                placeholder="Tìm mã INQ, tên, SĐT…"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+            </div>
 
-              <div className="sf-form-grid" style={{ background: "#f8fafc", padding: "0.85rem", borderRadius: "10px" }}>
-                <div>
-                  <div style={{ fontSize: "0.76rem", color: "#64748b" }}>Số điện thoại</div>
-                  <div style={{ fontWeight: 500 }}>
-                    <a
-                      className="sf-inquiry-phone-link"
-                      href={`tel:${detail.customerPhone.replace(/\s+/g, "")}`}
-                    >
-                      {detail.customerPhone}
-                    </a>
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: "0.76rem", color: "#64748b" }}>Email</div>
-                  <div>{detail.customerEmail || "—"}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: "0.76rem", color: "#64748b" }}>Gói chụp quan tâm</div>
-                  <div style={{ fontWeight: 500 }}>
-                    {detail.serviceNameSnapshot || "Tư vấn chung"}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: "0.76rem", color: "#64748b" }}>Thời gian dự kiến</div>
-                  <div>
-                    {formatVnDate(detail.preferredDate)}
-                    {detail.preferredTimeSlot ? ` · ${detail.preferredTimeSlot}` : ""}
-                  </div>
-                </div>
-                {detail.customerMessage && (
-                  <div className="sf-form-span-2">
-                    <div style={{ fontSize: "0.76rem", color: "#64748b" }}>Lời nhắn khách hàng</div>
-                    <div style={{ whiteSpace: "pre-line", marginTop: "0.2rem" }}>
-                      {detail.customerMessage}
-                    </div>
-                  </div>
-                )}
-              </div>
+            <button
+              type="button"
+              className="sf-crm-icon-btn"
+              aria-label="Làm mới danh sách yêu cầu"
+              title="Làm mới"
+              onClick={() => void loadInbox()}
+              disabled={loading}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <path d="M21 3v6h-6" />
+              </svg>
+            </button>
+          </div>
+        </div>
 
-              {detail.status === "converted" && detail.linkedBookingCode && (
-                <AlertBanner
-                  tone="success"
-                  testId="inquiry-converted-banner"
-                  message={`Yêu cầu đã được chuyển thành Lịch chụp Nháp: ${detail.linkedBookingCode}. Vui lòng chọn phòng, ekip và xác nhận trong mục Đặt lịch chụp.`}
-                  action={
-                    onOpenBookings ? (
+        {/* Empty Inbox State (Zero Inquiries Across Workspace) */}
+        {!loading && items.length === 0 && !isFilteredEmpty ? (
+          <div className="sf-crm-empty-full" data-testid="inquiry-inbox-empty">
+            <EmptyState
+              title="Chưa có yêu cầu đặt lịch trực tuyến"
+              description="Khi khách hàng gửi yêu cầu từ website công khai của studio, danh sách tư vấn sẽ xuất hiện tại đây để đội ngũ tiếp nhận và chuyển thành lịch chụp nháp."
+            />
+          </div>
+        ) : (
+          <div className="sf-crm-split">
+            {/* Left Pane: Scannable Inquiry List */}
+            <aside className="sf-crm-list-pane" aria-label="Danh sách yêu cầu đặt lịch">
+              {loading ? (
+                <div className="sf-crm-pad">
+                  <SkeletonLines rows={4} />
+                </div>
+              ) : items.length === 0 ? (
+                <div className="sf-crm-pad">
+                  <EmptyState
+                    title="Không có yêu cầu phù hợp"
+                    description="Thử đổi bộ lọc trạng thái hoặc từ khóa tìm kiếm."
+                    action={
                       <Button
-                        variant="secondary"
+                        variant="ghost"
                         size="sm"
-                        data-testid="inquiry-open-bookings-btn"
-                        onClick={onOpenBookings}
+                        onClick={() => {
+                          setStatusFilter("all");
+                          setSearchInput("");
+                        }}
                       >
-                        Mở Đặt lịch chụp →
+                        Xem tất cả yêu cầu
                       </Button>
-                    ) : undefined
-                  }
-                />
-              )}
-
-              {/* Consultation & Status Management */}
-              {canManage && isEligibleForActions && (
-                <div className="sf-stack" style={{ gap: "0.75rem", borderTop: "1px solid var(--sf-border, #e2e8f0)", paddingTop: "0.9rem" }}>
-                  <div className="sf-form-grid">
-                    {canReadMembers && (
-                      <label>
-                        <span>Nhân sự phụ trách tư vấn</span>
-                        <select
-                          value={assignedStaffId}
-                          onChange={(e) => setAssignedStaffId(e.target.value)}
-                        >
-                          <option value="">Chưa phân công</option>
-                          {members.map((m) => (
-                            <option key={m.userId} value={m.userId}>
-                              {m.fullName} ({m.role})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <label>
-                      <span>Lý do từ chối / hủy (nếu có)</span>
-                      <input
-                        type="text"
-                        value={rejectReason}
-                        onChange={(e) => setRejectReason(e.target.value)}
-                        placeholder="VD: Ngày dự kiến đã kín lịch"
-                      />
-                    </label>
-                    <label className="sf-form-span-2">
-                      <span>Ghi chú tư vấn nội bộ</span>
-                      <textarea
-                        rows={3}
-                        data-testid="inquiry-consult-notes-input"
-                        value={consultNotes}
-                        onChange={(e) => setConsultNotes(e.target.value)}
-                        placeholder="Ghi lại nội dung đã trao đổi với khách hàng..."
-                      />
-                    </label>
-                  </div>
-
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      data-testid="inquiry-save-notes-btn"
-                      disabled={busyAction !== null}
-                      onClick={() => void handleUpdateInquiry()}
-                    >
-                      Lưu ghi chú
-                    </Button>
-                    {detail.status === "new" && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        data-testid="inquiry-mark-contacting-btn"
-                        disabled={busyAction !== null}
-                        onClick={() => void handleUpdateInquiry("contacting")}
-                      >
-                        Đánh dấu Đang tư vấn
-                      </Button>
-                    )}
-                    {canConvert && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        data-testid="inquiry-open-convert-btn"
-                        disabled={busyAction !== null}
-                        onClick={() => setShowConvertForm((v) => !v)}
-                      >
-                        {showConvertForm ? "Đóng biểu mẫu chuyển đổi" : "Chuyển thành Lịch chụp Nháp"}
-                      </Button>
-                    )}
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      data-testid="inquiry-reject-btn"
-                      disabled={busyAction !== null}
-                      onClick={() => void handleUpdateInquiry("rejected")}
-                    >
-                      Từ chối
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Convert to Draft Service Booking Form */}
-              {canConvert && isEligibleForActions && showConvertForm && (
-                <form
-                  onSubmit={(e) => void handleConvert(e)}
-                  data-testid="inquiry-convert-form"
-                  style={{
-                    border: "1px solid var(--sf-border, #cbd5e1)",
-                    borderRadius: "10px",
-                    padding: "1rem",
-                    background: "#f8fafc",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.85rem",
-                  }}
-                >
-                  <SectionHeader
-                    title="Chuyển thành Lịch chụp Nháp (Draft)"
-                    subtitle="Thao tác này chỉ tạo lịch chụp ở trạng thái Nháp — không tự động giữ phòng, không phân công ekip và không tạo giao dịch tài chính."
+                    }
                   />
+                </div>
+              ) : (
+                <>
+                  <div className="sf-crm-list-meta">
+                    <span>
+                      {items.length} / {total} yêu cầu
+                    </span>
+                  </div>
+                  <div className="sf-crm-list" data-testid="inquiry-list">
+                    {items.map((item) => {
+                      const meta = STATUS_META[item.status];
+                      const isSelected = selectedId === item.id;
+                      const isNew = item.status === "new";
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`inquiry-row-${item.inquiryCode}`}
+                          aria-current={isSelected ? "true" : undefined}
+                          className={`sf-crm-row${isSelected ? " is-selected" : ""}${isNew ? " is-new" : ""}`}
+                          onClick={() => handleSelectRow(item.id)}
+                        >
+                          <span
+                            className={`sf-crm-avatar${isNew ? " is-new" : ""}`}
+                            aria-hidden="true"
+                          >
+                            {getCustomerInitials(item.customerName)}
+                          </span>
 
-                  <div className="sf-form-grid">
-                    <label className="sf-form-span-2">
-                      <span>Khách hàng liên kết</span>
-                      <select
-                        data-testid="inquiry-convert-customer-select"
-                        value={selectedExistingCustomerId}
-                        onChange={(e) => setSelectedExistingCustomerId(e.target.value)}
+                          <span className="sf-crm-row-content">
+                            <span className="sf-crm-row-top">
+                              <span className="sf-crm-row-name-wrap">
+                                {isNew && (
+                                  <span
+                                    className="sf-crm-new-dot"
+                                    title="Yêu cầu mới"
+                                    aria-label="Yêu cầu mới"
+                                  />
+                                )}
+                                <span className="sf-crm-row-name">{item.customerName}</span>
+                              </span>
+                              <span className={`sf-crm-status-text is-${meta.tone}`}>
+                                {meta.shortLabel}
+                              </span>
+                            </span>
+
+                            <span className="sf-crm-row-service">
+                              {item.serviceNameSnapshot || "Tư vấn riêng"}
+                            </span>
+
+                            <span className="sf-crm-row-sub">
+                              <span>{formatVnDate(item.preferredDate)}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="sf-crm-code-muted" translate="no">
+                                {item.inquiryCode}
+                              </span>
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </aside>
+
+            {/* Right Pane: Structured Detail & Contextual Actions */}
+            <div className="sf-crm-detail-pane" data-testid="inquiry-detail-panel">
+              {!selectedId ? (
+                <div className="sf-crm-pad">
+                  <EmptyState
+                    title="Chọn một yêu cầu để xử lý"
+                    description="Xem thông tin liên hệ, ghi chú tư vấn và chuyển thành lịch chụp nháp."
+                  />
+                </div>
+              ) : detailLoading || !detail ? (
+                <div className="sf-crm-pad">
+                  <SkeletonLines rows={5} />
+                </div>
+              ) : (
+                <div className="sf-crm-detail-inner">
+                  {/* Mobile Back Button */}
+                  <button
+                    type="button"
+                    className="sf-crm-mobile-back"
+                    data-testid="inquiry-mobile-back-btn"
+                    onClick={() => setMobilePane("list")}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span>Danh sách yêu cầu</span>
+                  </button>
+
+                  {/* Detail Header */}
+                  <header className="sf-crm-detail-header">
+                    <div className="sf-crm-detail-identity">
+                      <span
+                        className={`sf-crm-avatar is-lg${detail.status === "new" ? " is-new" : ""}`}
+                        aria-hidden="true"
                       >
-                        <option value="">
-                          + Tạo khách hàng mới ({detail.customerName} — {detail.customerPhone})
-                        </option>
-                        {detail.matchingCustomers.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            Dùng khách hàng hiện có: {c.fullName} ({c.phone})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="sf-form-span-2">
-                      <span>
-                        Gói chụp (phiên bản đã xuất bản) <span className="sf-req">*</span>
+                        {getCustomerInitials(detail.customerName)}
                       </span>
-                      <select
-                        data-testid="inquiry-convert-package-select"
-                        value={selectedPackageVersionId}
-                        onChange={(e) => setSelectedPackageVersionId(e.target.value)}
-                        required
-                      >
-                        <option value="">Chọn gói chụp...</option>
-                        {packages.map((p) =>
-                          p.activeVersionId ? (
-                            <option key={p.id} value={p.activeVersionId}>
-                              {p.name} ({p.code})
-                            </option>
-                          ) : null,
+                      <div className="sf-crm-detail-title-col">
+                        <div className="sf-crm-detail-name-row">
+                          <h2 className="sf-crm-detail-name" data-testid="inquiry-detail-name">
+                            {detail.customerName}
+                          </h2>
+                          <StatusBadge
+                            tone={STATUS_META[detail.status].tone}
+                            data-testid="inquiry-detail-status"
+                            data-status={detail.status}
+                          >
+                            {STATUS_META[detail.status].label}
+                          </StatusBadge>
+                        </div>
+                        <div className="sf-crm-detail-meta">
+                          <span
+                            className="sf-crm-detail-code"
+                            translate="no"
+                            data-testid="inquiry-detail-code"
+                          >
+                            {detail.inquiryCode}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>Gửi lúc {formatTenantDisplayDateTime(detail.createdAt)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Contextual Primary Actions */}
+                    {isEligibleForActions && (canConvert || canManage) && (
+                      <div className="sf-crm-header-actions">
+                        {canManage && detail.status === "new" && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            data-testid="inquiry-mark-contacting-btn"
+                            disabled={busyAction !== null}
+                            onClick={() => void handleUpdateInquiry("contacting")}
+                          >
+                            Đánh dấu Đang tư vấn
+                          </Button>
                         )}
-                      </select>
-                    </label>
+                        {canConvert && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            data-testid="inquiry-open-convert-btn"
+                            disabled={busyAction !== null}
+                            onClick={() => {
+                              setShowRejectPanel(false);
+                              setShowConvertForm((v) => !v);
+                            }}
+                          >
+                            {showConvertForm ? "Đóng tạo lịch nháp" : "Tạo Lịch chụp Nháp"}
+                          </Button>
+                        )}
+                        {canManage && (
+                          <button
+                            type="button"
+                            className="sf-crm-danger-link"
+                            data-testid="inquiry-open-reject-btn"
+                            disabled={busyAction !== null}
+                            onClick={() => {
+                              setShowConvertForm(false);
+                              setShowRejectPanel((v) => !v);
+                            }}
+                          >
+                            Từ chối
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </header>
 
-                    <label>
-                      <span>
-                        Bắt đầu dự kiến <span className="sf-req">*</span>
-                      </span>
-                      <input
-                        type="datetime-local"
-                        data-testid="inquiry-convert-starts-input"
-                        value={convStartsAt}
-                        onChange={(e) => setConvStartsAt(e.target.value)}
-                        required
-                      />
-                    </label>
+                  {/* Converted State Banner */}
+                  {detail.status === "converted" && detail.linkedBookingCode && (
+                    <AlertBanner
+                      tone="success"
+                      testId="inquiry-converted-banner"
+                      message={`Đã chuyển thành Lịch chụp Nháp ${detail.linkedBookingCode}. Chọn phòng, phân công ekip và xác nhận trong mục Đặt lịch chụp.`}
+                      action={
+                        onOpenBookings ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            data-testid="inquiry-open-bookings-btn"
+                            onClick={onOpenBookings}
+                          >
+                            Mở Đặt lịch chụp
+                          </Button>
+                        ) : undefined
+                      }
+                    />
+                  )}
 
-                    <label>
-                      <span>
-                        Kết thúc dự kiến <span className="sf-req">*</span>
-                      </span>
-                      <input
-                        type="datetime-local"
-                        data-testid="inquiry-convert-ends-input"
-                        value={convEndsAt}
-                        onChange={(e) => setConvEndsAt(e.target.value)}
-                        required
-                      />
-                    </label>
+                  {/* Rejected / Cancelled Summary */}
+                  {(detail.status === "rejected" || detail.status === "cancelled") &&
+                    detail.rejectionReason && (
+                      <div className="sf-crm-closed-note">
+                        <span className="sf-crm-field-label">Lý do đã ghi nhận</span>
+                        <p>{detail.rejectionReason}</p>
+                      </div>
+                    )}
 
-                    <label className="sf-form-span-2">
-                      <span>Ghi chú lịch chụp nháp</span>
-                      <textarea
-                        rows={2}
-                        value={convNotes}
-                        onChange={(e) => setConvNotes(e.target.value)}
-                      />
-                    </label>
+                  {/* Contextual Rejection Panel — Shown ONLY when rejecting */}
+                  {canManage && isEligibleForActions && showRejectPanel && (
+                    <div
+                      className="sf-crm-action-drawer is-danger"
+                      data-testid="inquiry-reject-panel"
+                    >
+                      <div className="sf-crm-drawer-head">
+                        <h3>Từ chối yêu cầu đặt lịch</h3>
+                        <p>Yêu cầu sẽ chuyển sang trạng thái Từ chối và không tạo lịch chụp.</p>
+                      </div>
+                      <label className="sf-crm-drawer-field">
+                        <span>Lý do từ chối (tùy chọn)</span>
+                        <input
+                          type="text"
+                          data-testid="inquiry-reject-reason-input"
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                          placeholder="VD: Ngày dự kiến đã kín phòng chụp…"
+                        />
+                      </label>
+                      <div className="sf-crm-drawer-actions">
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          data-testid="inquiry-reject-btn"
+                          disabled={busyAction !== null}
+                          onClick={() => void handleUpdateInquiry("rejected")}
+                        >
+                          {busyAction === "status-rejected"
+                            ? "Đang từ chối…"
+                            : "Xác nhận từ chối"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setShowRejectPanel(false)}
+                        >
+                          Hủy
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Focused Draft Booking Conversion Panel */}
+                  {canConvert && isEligibleForActions && showConvertForm && (
+                    <form
+                      onSubmit={(e) => void handleConvert(e)}
+                      data-testid="inquiry-convert-form"
+                      className="sf-crm-action-drawer"
+                    >
+                      <div className="sf-crm-drawer-head">
+                        <h3>Tạo Lịch chụp Nháp</h3>
+                        <p>
+                          Chỉ tạo lịch ở trạng thái Nháp — không giữ phòng, không phân công ekip và
+                          không phát sinh giao dịch tài chính.
+                        </p>
+                      </div>
+
+                      <div className="sf-form-grid">
+                        <label className="sf-form-span-2">
+                          <span>Khách hàng liên kết</span>
+                          <select
+                            data-testid="inquiry-convert-customer-select"
+                            value={selectedExistingCustomerId}
+                            onChange={(e) => setSelectedExistingCustomerId(e.target.value)}
+                          >
+                            <option value="">
+                              + Tạo khách hàng mới ({detail.customerName} — {detail.customerPhone})
+                            </option>
+                            {detail.matchingCustomers.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                Dùng khách hàng hiện có: {c.fullName} ({c.phone})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="sf-form-span-2">
+                          <span>
+                            Gói chụp đã xuất bản <span className="sf-req">*</span>
+                          </span>
+                          <select
+                            data-testid="inquiry-convert-package-select"
+                            value={selectedPackageVersionId}
+                            onChange={(e) => setSelectedPackageVersionId(e.target.value)}
+                            required
+                          >
+                            <option value="">Chọn gói chụp…</option>
+                            {packages.map((p) =>
+                              p.activeVersionId ? (
+                                <option key={p.id} value={p.activeVersionId}>
+                                  {p.name} ({p.code})
+                                </option>
+                              ) : null,
+                            )}
+                          </select>
+                        </label>
+
+                        <label>
+                          <span>
+                            Bắt đầu dự kiến <span className="sf-req">*</span>
+                          </span>
+                          <input
+                            type="datetime-local"
+                            data-testid="inquiry-convert-starts-input"
+                            value={convStartsAt}
+                            onChange={(e) => setConvStartsAt(e.target.value)}
+                            required
+                          />
+                        </label>
+
+                        <label>
+                          <span>
+                            Kết thúc dự kiến <span className="sf-req">*</span>
+                          </span>
+                          <input
+                            type="datetime-local"
+                            data-testid="inquiry-convert-ends-input"
+                            value={convEndsAt}
+                            onChange={(e) => setConvEndsAt(e.target.value)}
+                            required
+                          />
+                        </label>
+
+                        <label className="sf-form-span-2">
+                          <span>Ghi chú lịch chụp nháp</span>
+                          <textarea
+                            rows={2}
+                            value={convNotes}
+                            onChange={(e) => setConvNotes(e.target.value)}
+                          />
+                        </label>
+                      </div>
+
+                      <div className="sf-crm-drawer-actions">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          data-testid="inquiry-confirm-convert-btn"
+                          disabled={busyAction === "convert"}
+                        >
+                          {busyAction === "convert"
+                            ? "Đang tạo lịch nháp…"
+                            : "Xác nhận tạo Lịch chụp Nháp"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setShowConvertForm(false)}
+                        >
+                          Đóng
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Section 1: Contact & Shoot Preferences */}
+                  <div className="sf-crm-section">
+                    <h3 className="sf-crm-section-title">Thông tin liên hệ &amp; lịch mong muốn</h3>
+                    <dl className="sf-crm-dl">
+                      <div className="sf-crm-dl-item">
+                        <dt>Số điện thoại</dt>
+                        <dd>
+                          <a
+                            className="sf-inquiry-phone-link"
+                            href={`tel:${detail.customerPhone.replace(/\s+/g, "")}`}
+                          >
+                            {detail.customerPhone}
+                          </a>
+                        </dd>
+                      </div>
+                      <div className="sf-crm-dl-item">
+                        <dt>Email</dt>
+                        <dd>
+                          {detail.customerEmail ? (
+                            <a
+                              className="sf-crm-subtle-link"
+                              href={`mailto:${detail.customerEmail}`}
+                            >
+                              {detail.customerEmail}
+                            </a>
+                          ) : (
+                            <span className="sf-crm-muted">—</span>
+                          )}
+                        </dd>
+                      </div>
+                      <div className="sf-crm-dl-item">
+                        <dt>Gói chụp quan tâm</dt>
+                        <dd>{detail.serviceNameSnapshot || "Tư vấn riêng"}</dd>
+                      </div>
+                      <div className="sf-crm-dl-item">
+                        <dt>Thời gian dự kiến</dt>
+                        <dd className="sf-crm-tabular">
+                          {formatVnDate(detail.preferredDate)}
+                          {detail.preferredTimeSlot ? ` · ${detail.preferredTimeSlot}` : ""}
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
 
-                  <div style={{ display: "flex", gap: "0.5rem" }}>
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="sm"
-                      data-testid="inquiry-confirm-convert-btn"
-                      disabled={busyAction === "convert"}
-                    >
-                      {busyAction === "convert"
-                        ? "Đang tạo lịch nháp…"
-                        : "Xác nhận tạo Lịch chụp Nháp"}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setShowConvertForm(false)}
-                    >
-                      Hủy
-                    </Button>
-                  </div>
-                </form>
+                  {/* Section 2: Customer Message */}
+                  {detail.customerMessage && (
+                    <div className="sf-crm-section">
+                      <h3 className="sf-crm-section-title">Lời nhắn của khách hàng</h3>
+                      <blockquote className="sf-crm-quote">{detail.customerMessage}</blockquote>
+                    </div>
+                  )}
+
+                  {/* Section 3: Internal Consultation & Staff Assignment */}
+                  {canManage && isEligibleForActions && (
+                    <div className="sf-crm-section">
+                      <h3 className="sf-crm-section-title">Tư vấn nội bộ</h3>
+                      <div className="sf-form-grid">
+                        {canReadMembers && (
+                          <label className="sf-form-span-2">
+                            <span>Nhân sự phụ trách tư vấn</span>
+                            <select
+                              value={assignedStaffId}
+                              onChange={(e) => setAssignedStaffId(e.target.value)}
+                            >
+                              <option value="">Chưa phân công</option>
+                              {members.map((m) => (
+                                <option key={m.userId} value={m.userId}>
+                                  {m.fullName} ({m.role})
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        <label className="sf-form-span-2">
+                          <span>Ghi chú trao đổi</span>
+                          <textarea
+                            rows={3}
+                            data-testid="inquiry-consult-notes-input"
+                            value={consultNotes}
+                            onChange={(e) => setConsultNotes(e.target.value)}
+                            placeholder="Ghi lại nhu cầu, concept hoặc lịch hẹn đã trao đổi với khách…"
+                          />
+                        </label>
+                      </div>
+                      <div className="sf-crm-notes-footer">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          data-testid="inquiry-save-notes-btn"
+                          disabled={busyAction !== null}
+                          onClick={() => void handleUpdateInquiry()}
+                        >
+                          {busyAction === "save-notes" ? "Đang lưu…" : "Lưu ghi chú"}
+                        </Button>
+                        {hasUnsavedConsultChanges && (
+                          <span className="sf-crm-unsaved-hint">Có thay đổi chưa lưu</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Read-only notes for closed/converted inquiries */}
+                  {(!canManage || !isEligibleForActions) && detail.consultationNotes && (
+                    <div className="sf-crm-section">
+                      <h3 className="sf-crm-section-title">Ghi chú tư vấn đã lưu</h3>
+                      <p className="sf-crm-readonly-note">{detail.consultationNotes}</p>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </Card>
+          </div>
+        )}
       </div>
     </section>
   );
