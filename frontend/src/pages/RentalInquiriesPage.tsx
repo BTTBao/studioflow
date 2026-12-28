@@ -248,10 +248,7 @@ export function RentalInquiriesPage({ client, permissions, onOpenDraftOrders }: 
   const isEligibleForActions = detail && (detail.status === "new" || detail.status === "contacting");
 
   return (
-    <section
-      className={`sf-stack sf-crm-inbox-page${mobilePane === "detail" ? " is-mobile-detail" : ""}`}
-      data-testid="rental-inquiries-page"
-    >
+    <section className="sf-stack" data-testid="rental-inquiries-page">
       <SectionHeader
         title="Yêu cầu thuê trang phục"
         subtitle="Tiếp nhận yêu cầu tư vấn DressRent từ website, kiểm tra tồn kho thực tế và chuyển thành Đơn thuê Nháp."
@@ -260,7 +257,7 @@ export function RentalInquiriesPage({ client, permissions, onOpenDraftOrders }: 
       {error && <AlertBanner tone="danger" message={error} />}
       {notice && <AlertBanner tone="success" message={notice} />}
 
-      <div className="sf-crm-shell">
+      <div className={`sf-crm-shell is-mobile-${mobilePane}`}>
         <div className="sf-crm-toolbar">
           <div className="sf-crm-tabs" role="tablist" aria-label="Lọc trạng thái yêu cầu thuê đồ">
             {STATUS_TABS.map((tab) => {
@@ -323,49 +320,70 @@ export function RentalInquiriesPage({ client, permissions, onOpenDraftOrders }: 
                   <EmptyState title="Không có yêu cầu phù hợp bộ lọc" />
                 </div>
               ) : (
-                <ul className="sf-crm-list">
-                  {items.map((item) => {
-                    const meta = STATUS_META[item.status];
-                    const isSelected = item.id === selectedId;
-                    return (
-                      <li key={item.id}>
+                <>
+                  <div className="sf-crm-list-meta">
+                    <span>
+                      {items.length} / {total} yêu cầu
+                    </span>
+                  </div>
+                  <div className="sf-crm-list" data-testid="rental-inq-list">
+                    {items.map((item) => {
+                      const meta = STATUS_META[item.status];
+                      const isSelected = item.id === selectedId;
+                      const isNew = item.status === "new";
+                      return (
                         <button
+                          key={item.id}
                           type="button"
-                          className={`sf-crm-list-item${isSelected ? " is-selected" : ""}`}
+                          aria-current={isSelected ? "true" : undefined}
+                          className={`sf-crm-row${isSelected ? " is-selected" : ""}${isNew ? " is-new" : ""}`}
                           data-testid={`rental-inq-row-${item.inquiryCode}`}
                           onClick={() => {
                             setSelectedId(item.id);
                             setMobilePane("detail");
                           }}
                         >
-                          <span className="sf-crm-avatar" aria-hidden="true">
+                          <span
+                            className={`sf-crm-avatar${isNew ? " is-new" : ""}`}
+                            aria-hidden="true"
+                          >
                             {getInitials(item.customerName)}
                           </span>
-                          <span className="sf-crm-item-body">
-                            <span className="sf-crm-item-top">
-                              <strong className="sf-crm-item-name">{item.customerName}</strong>
-                              <StatusBadge tone={meta.tone} dot={false}>
+                          <span className="sf-crm-row-content">
+                            <span className="sf-crm-row-top">
+                              <span className="sf-crm-row-name-wrap">
+                                {isNew && (
+                                  <span
+                                    className="sf-crm-new-dot"
+                                    title="Yêu cầu mới"
+                                    aria-label="Yêu cầu mới"
+                                  />
+                                )}
+                                <span className="sf-crm-row-name">{item.customerName}</span>
+                              </span>
+                              <span className={`sf-crm-status-text is-${meta.tone}`}>
                                 {meta.label}
-                              </StatusBadge>
+                              </span>
                             </span>
-                            <span className="sf-crm-item-service">
+                            <span className="sf-crm-row-service">
                               {item.items.map((x) => x.productNameSnapshot).join(", ")}
                             </span>
-                            <span className="sf-crm-item-meta sf-crm-tabular">
-                              {item.inquiryCode} · {formatVnDate(item.requestedStartDate)} –{" "}
-                              {formatVnDate(item.requestedEndDate)}
+                            <span className="sf-crm-row-sub">
+                              <span>
+                                {formatVnDate(item.requestedStartDate)} –{" "}
+                                {formatVnDate(item.requestedEndDate)}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="sf-crm-code-muted" translate="no">
+                                {item.inquiryCode}
+                              </span>
                             </span>
                           </span>
                         </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {total > items.length && (
-                <div className="sf-crm-pad sf-muted" style={{ fontSize: "0.78rem" }}>
-                  Hiển thị {items.length} / {total} yêu cầu.
-                </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </aside>
 
@@ -380,7 +398,7 @@ export function RentalInquiriesPage({ client, permissions, onOpenDraftOrders }: 
                   <EmptyState title="Chọn một yêu cầu để xem chi tiết" />
                 </div>
               ) : (
-                <div className="sf-crm-detail-content">
+                <div className="sf-crm-detail-inner">
                   <button
                     type="button"
                     className="sf-crm-mobile-back"
