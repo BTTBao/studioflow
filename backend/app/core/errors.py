@@ -318,6 +318,24 @@ class InvalidReservationRangeError(AppError):
     message = "endsAt must be strictly greater than startsAt."
 
 
+class PublicStudioNotFoundError(AppError):
+    status_code = status.HTTP_404_NOT_FOUND
+    code = "PUBLIC_STUDIO_NOT_FOUND"
+    message = "The requested studio website was not found."
+
+
+class InvalidPublicSiteDataError(AppError):
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    code = "INVALID_PUBLIC_SITE_DATA"
+    message = "Public website content failed security or format validation."
+
+
+class PublicSlugConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "PUBLIC_SLUG_CONFLICT"
+    message = "This website slug is already in use by another studio."
+
+
 def extract_pg_sqlstate(exc: BaseException | None) -> str | None:
     """Extract PostgreSQL SQLSTATE from psycopg 3 or DBAPI exception objects."""
     if exc is None:

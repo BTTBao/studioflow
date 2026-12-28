@@ -324,6 +324,14 @@ class Settings(BaseSettings):
         alias="NOTIFICATION_EXPIRING_LINK_HORIZON_HOURS",
     )
 
+    # Public studio website rate limit (unauthenticated read-only endpoints)
+    public_site_rate_limit_per_minute: int = Field(
+        default=120,
+        ge=10,
+        le=5000,
+        alias="PUBLIC_SITE_RATE_LIMIT_PER_MINUTE",
+    )
+
     @property
     def is_sandbox_confirmation_allowed(self) -> bool:
         """Fail-closed guard: sandbox confirmation is ONLY permitted in development/test."""
