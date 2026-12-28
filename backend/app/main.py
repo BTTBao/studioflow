@@ -21,6 +21,12 @@ from app.modules.notifications.router import router as notifications_router
 from app.modules.photo_delivery.portal_router import router as photo_portal_router
 from app.modules.photo_delivery.router import router as photo_delivery_router
 from app.modules.photo_delivery.storage import create_photo_storage
+from app.modules.public_site.router import (
+    manage_router as public_site_manage_router,
+)
+from app.modules.public_site.router import (
+    public_router as public_site_read_router,
+)
 from app.modules.rbac.router import router as rbac_router
 from app.modules.rental.availability_router import router as availability_router
 from app.modules.rental.custody_router import router as custody_router
@@ -37,7 +43,7 @@ from app.modules.studio_services.router import (
 )
 from app.modules.tenancy.router import router as tenancy_router
 
-EXPECTED_ALEMBIC_HEAD = "20261228_0025"
+EXPECTED_ALEMBIC_HEAD = "20261228_0027"
 
 
 def _probe_notification_outbox(app: FastAPI) -> dict[str, int | bool]:
@@ -167,6 +173,8 @@ def create_app(
     app.include_router(portal_delivery_router)
     app.include_router(notifications_router)
     app.include_router(analytics_router)
+    app.include_router(public_site_manage_router)
+    app.include_router(public_site_read_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 

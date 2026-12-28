@@ -604,3 +604,69 @@ def test_v03_migration_0024_downgrade_and_upgrade_round_trip(
         idx_count = s.execute(idx_query).scalar_one()
         assert idx_count == 2
     engine.dispose()
+
+
+def test_c1_calendar_visible_range_over_200_bookings_completeness(
+    http_client: httpx.Client,
+    db_session_factory: sessionmaker[Session],
+) -> None:
+    """Section 9 regression: visible range >200 bookings paginates cleanly with limit=200."""
+    with db_session_factory() as db_session:
+        tenant_id, cust_id, owner_id = _seed_tenant(
+            db_session, name="High Volume Studio", prefix="cal200"
+        )
+    owner_h = _login(http_client, "cal200-owner@studioflow.vn", tenant_id)
+    pkg_id, ver_id = _create_published_package(http_client, owner_h, code="CAL-200-PKG")
+
+    with db_session_factory() as db_session:
+        expected_codes = set(
+            _bulk_insert_bookings(
+                db_session,
+                tenant_id=tenant_id,
+                customer_id=cust_id,
+                owner_user_id=owner_id,
+                package_id=UUID(pkg_id),
+                package_version_id=UUID(ver_id),
+                prefix="HV",
+                count=215,
+                base_start_utc=datetime(2027, 5, 3, 1, 0, tzinfo=UTC),
+                step_minutes=30,
+            )
+        )
+
+    page1 = http_client.get(
+        "/api/v1/studio/service-bookings",
+        headers=owner_h,
+        params={
+            "startsAt": "2027-05-03T00:00:00+07:00",
+            "endsAt": "2027-05-10T00:00:00+07:00",
+            "limit": 200,
+            "offset": 0,
+        },
+    )
+    assert page1.status_code == 200, page1.text
+    b1 = page1.json()
+    assert b1["total"] == 215
+    assert len(b1["items"]) == 200
+
+    page2 = http_client.get(
+        "/api/v1/studio/service-bookings",
+        headers=owner_h,
+        params={
+            "startsAt": "2027-05-03T00:00:00+07:00",
+            "endsAt": "2027-05-10T00:00:00+07:00",
+            "limit": 200,
+            "offset": 200,
+        },
+    )
+    assert page2.status_code == 200, page2.text
+    b2 = page2.json()
+    assert b2["total"] == 215
+    assert len(b2["items"]) == 15
+
+    all_codes = [item["bookingCode"] for item in b1["items"]] + [
+        item["bookingCode"] for item in b2["items"]
+    ]
+    assert len(all_codes) == 215
+    assert set(all_codes) == expected_codes
+

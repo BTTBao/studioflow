@@ -25,6 +25,7 @@ export type StudioViewId =
   | "packages"
   | "staff"
   | "branding"
+  | "website"
   | "sessions"
   | "catalog"
   | "calendar"
@@ -48,6 +49,7 @@ export const MVP_SCREEN_TIER: Record<StudioViewId, ScreenTier> = {
   packages: "supporting",
   staff: "supporting",
   branding: "supporting",
+  website: "supporting",
   sessions: "supporting",
 
   // Advanced — hidden from primary studio navigation by default (DressRent & Owner Finance)
