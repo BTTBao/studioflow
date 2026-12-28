@@ -17,11 +17,13 @@ from app.core.errors import (
     extract_pg_sqlstate,
 )
 from app.modules.photo_delivery.storage import PhotoStorageAdapter
+from app.modules.public_site.costume_service import count_published_costumes_for_tenant
 from app.modules.public_site.image_processor import (
     build_public_portfolio_storage_key,
     process_public_portfolio_image,
 )
 from app.modules.public_site.models import (
+    PublicCostumeListing,
     PublicPortfolioAsset,
     PublicServiceListing,
     PublicSiteStatus,
@@ -790,6 +792,23 @@ def delete_owner_portfolio_asset(
         )
         .values(cover_asset_id=None)
     )
+    db.execute(
+        update(PublicCostumeListing)
+        .where(
+            PublicCostumeListing.tenant_id == ctx.tenant_id,
+            PublicCostumeListing.cover_asset_id == asset_id,
+        )
+        .values(cover_asset_id=None)
+    )
+    asset_id_str = str(asset_id)
+    costume_rows = list(
+        db.scalars(
+            select(PublicCostumeListing).where(PublicCostumeListing.tenant_id == ctx.tenant_id)
+        )
+    )
+    for c_row in costume_rows:
+        if isinstance(c_row.gallery_asset_ids, list) and asset_id_str in c_row.gallery_asset_ids:
+            c_row.gallery_asset_ids = [x for x in c_row.gallery_asset_ids if x != asset_id_str]
     db.delete(asset)
     db.commit()
 
@@ -1167,6 +1186,7 @@ def get_published_studio_site_by_slug(
         slug=live_slug,
         is_preview=False,
     )
+    costume_count = count_published_costumes_for_tenant(db, tenant_id=profile.tenant_id)
 
     return PublicStudioSiteResponse(
         slug=live_slug,
@@ -1188,6 +1208,8 @@ def get_published_studio_site_by_slug(
         publishedAt=profile.published_at,
         portfolio=portfolio,
         services=services,
+        hasPublicCostumes=costume_count > 0,
+        publicCostumeCount=costume_count,
     )
 
 

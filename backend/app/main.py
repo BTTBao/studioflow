@@ -53,7 +53,7 @@ from app.modules.studio_services.router import (
 )
 from app.modules.tenancy.router import router as tenancy_router
 
-EXPECTED_ALEMBIC_HEAD = "20261228_0029"
+EXPECTED_ALEMBIC_HEAD = "20261228_0030"
 
 
 def _probe_notification_outbox(app: FastAPI) -> dict[str, int | bool]:

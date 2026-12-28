@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -411,6 +412,116 @@ class PublicBookingInquiry(Base):
         nullable=False,
         default=1,
         server_default=text("1"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class PublicCostumeListing(Base):
+    """Explicit owner website visibility overlay for DressRent catalog products (not assets)."""
+
+    __tablename__ = "public_costume_listings"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_pub_costume_listings_tenant_id"),
+        UniqueConstraint(
+            "tenant_id", "product_id", name="uq_pub_costume_listings_tenant_product"
+        ),
+        UniqueConstraint(
+            "tenant_id", "public_slug", name="uq_pub_costume_listings_tenant_slug"
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "product_id"],
+            ["rental_products.tenant_id", "rental_products.id"],
+            name="fk_pub_costume_listings_tenant_product",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "cover_asset_id"],
+            ["public_portfolio_assets.tenant_id", "public_portfolio_assets.id"],
+            name="fk_pub_costume_listings_tenant_cover",
+            ondelete="NO ACTION",
+        ),
+        CheckConstraint(
+            "public_slug ~ '^[a-z0-9][a-z0-9-]{0,78}[a-z0-9]$'",
+            name="ck_pub_costume_listings_slug_format",
+        ),
+        CheckConstraint(
+            "reference_price_vnd IS NULL OR reference_price_vnd >= 0",
+            name="ck_pub_costume_listings_price_nonneg",
+        ),
+        CheckConstraint(
+            "reference_price_unit IN ('per_day', 'per_session', 'per_event')",
+            name="ck_pub_costume_listings_price_unit",
+        ),
+        Index(
+            "ix_pub_costume_listings_tenant_pub_order",
+            "tenant_id",
+            "is_published",
+            "display_order",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    product_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    public_slug: Mapped[str] = mapped_column(String(80), nullable=False)
+    is_published: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    show_reference_price: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    reference_price_vnd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reference_price_unit: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="per_day",
+        server_default=text("'per_day'"),
+    )
+    public_title: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    public_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cover_asset_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    gallery_asset_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    display_order: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    search_text: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default=text("''"),
+    )
+    updated_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
