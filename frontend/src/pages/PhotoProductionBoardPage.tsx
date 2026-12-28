@@ -726,7 +726,8 @@ export function PhotoProductionBoardPage({
                       <div className="sf-wf-subhead">
                         <span>{locale === "vi" ? "Công việc hậu kỳ" : "Production Tasks"}</span>
                         <span className="sf-muted sf-num">
-                          {doneTasks}/{job.tasks.length} done
+                          {doneTasks}/{job.tasks.length}{" "}
+                          {locale === "vi" ? "hoàn thành" : "done"}
                           {remainingTasks > 0
                             ? ` (${remainingTasks} ${t("todayTasksLeft")})`
                             : ""}
@@ -900,7 +901,7 @@ export function PhotoProductionBoardPage({
                             </option>
                             {customerAlbums.map((a) => (
                               <option key={a.id} value={a.id}>
-                                {a.title} ({a.status})
+                                {a.title} ({statusLabel(a.status)})
                               </option>
                             ))}
                           </select>
