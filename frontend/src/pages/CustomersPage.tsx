@@ -167,12 +167,12 @@ export function CustomersPage({
 
   return (
     <section className="sf-stack" data-testid="customers-page">
-      <header className="sf-page-header">
-        <div className="sf-page-header-main">
+      <header className="sf-compact-page-bar">
+        <div className="sf-cal-heading-row">
           <h2>{t("custDirectoryTitle")}</h2>
-          <p className="sf-page-subtitle">{t("custDirectorySubtitle")}</p>
+          <span className="sf-count-pill">{totalCustomers}</span>
         </div>
-        <div className="sf-page-header-actions">
+        <div className="sf-compact-page-actions">
           <Button
             variant="ghost"
             size="sm"
@@ -210,7 +210,10 @@ export function CustomersPage({
             data-testid="create-customer-form"
           >
             <label>
-              {locale === "vi" ? "Họ và tên" : "Full name"}
+              <span>
+                {locale === "vi" ? "Họ và tên" : "Full name"}{" "}
+                <span className="sf-req" aria-hidden="true">*</span>
+              </span>
               <input
                 type="text"
                 name="customerFullName"
@@ -223,7 +226,10 @@ export function CustomersPage({
               />
             </label>
             <label>
-              {locale === "vi" ? "Số điện thoại" : "Phone number"}
+              <span>
+                {locale === "vi" ? "Số điện thoại" : "Phone number"}{" "}
+                <span className="sf-req" aria-hidden="true">*</span>
+              </span>
               <input
                 type="tel"
                 name="customerPhone"

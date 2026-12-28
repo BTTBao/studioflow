@@ -3416,7 +3416,7 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .sf-ev-card.is-narrow .sf-ev-customer {
@@ -3424,8 +3424,16 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
   line-height: 1.18;
 }
 
+.sf-ev-card.is-very-narrow {
+  padding: 0.18rem 0.2rem 0.18rem 0.25rem;
+}
+
+.sf-ev-card.is-very-narrow .sf-ev-time {
+  font-size: 0.62rem;
+}
+
 .sf-ev-card.is-very-narrow .sf-ev-customer {
-  font-size: 0.68rem;
+  font-size: 0.67rem;
   -webkit-line-clamp: 3;
 }
 

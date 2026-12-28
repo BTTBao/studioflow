@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   studioFlowClient,
   type PortalAlbumViewDTO,
@@ -158,9 +158,16 @@ export function CustomerPortalPage({ albumId }: Props) {
     ? displayedAssets.findIndex((a) => a.id === selectedAsset.id)
     : -1;
 
-  // Lightbox keyboard navigation (Escape, ArrowLeft, ArrowRight)
+  const lightboxReturnRef = useRef<HTMLElement | null>(null);
+
+  // Lightbox keyboard navigation (Escape, ArrowLeft, ArrowRight), scroll lock & return focus
   useEffect(() => {
     if (!selectedAsset) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    if (!lightboxReturnRef.current) {
+      lightboxReturnRef.current = document.activeElement as HTMLElement | null;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSelectedAsset(null);
@@ -171,8 +178,21 @@ export function CustomerPortalPage({ albumId }: Props) {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
   }, [displayedAssets, selectedAsset, selectedIndex]);
+
+  useEffect(() => {
+    if (selectedAsset === null && lightboxReturnRef.current) {
+      const target = lightboxReturnRef.current;
+      lightboxReturnRef.current = null;
+      if (target.isConnected && typeof target.focus === "function") {
+        target.focus();
+      }
+    }
+  }, [selectedAsset]);
 
   async function handleDownloadAsset(asset: PortalPhotoAssetDTO) {
     if (!asset.downloadUrl) return;
