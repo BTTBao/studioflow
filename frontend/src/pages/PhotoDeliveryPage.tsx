@@ -432,7 +432,10 @@ export function PhotoDeliveryPage({
           <form className="sf-stack" onSubmit={(e) => void handleCreateAlbum(e)}>
             <div className="sf-form-grid-3">
               <label>
-                {locale === "vi" ? "Khách hàng" : "Customer"}
+                <span>
+                  {locale === "vi" ? "Khách hàng" : "Customer"}{" "}
+                  <span className="sf-req" aria-hidden="true">*</span>
+                </span>
                 <select
                   aria-label="Album customer"
                   data-testid="album-customer-select"
@@ -451,7 +454,10 @@ export function PhotoDeliveryPage({
                 </select>
               </label>
               <label>
-                {locale === "vi" ? "Tên album" : "Album title"}
+                <span>
+                  {locale === "vi" ? "Tên album" : "Album title"}{" "}
+                  <span className="sf-req" aria-hidden="true">*</span>
+                </span>
                 <input
                   type="text"
                   placeholder={

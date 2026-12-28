@@ -151,9 +151,9 @@ export function CalendarEventCard({
                   <span className="sf-ev-conflict-badge" aria-hidden="true">
                     !
                   </span>
-                ) : (
+                ) : !isVeryNarrow ? (
                   <SfIcon name={eventStatusIcon(event.booking.status)} size={11} className="sf-ev-status-ico" />
-                )}
+                ) : null}
               </span>
             </div>
 
@@ -165,11 +165,12 @@ export function CalendarEventCard({
 
             {!isNarrow && heightPx >= 82 && (
               <div className="sf-ev-footer">
-                <span className="sf-ev-status-chip">{statusText}</span>
-                {hasConflict && (
+                {hasConflict ? (
                   <span className="sf-ev-conflict-text">
-                    {locale === "vi" ? "Xung đột" : "Conflict"}
+                    {locale === "vi" ? "Xung đột lịch" : "Conflict"}
                   </span>
+                ) : (
+                  <span className="sf-ev-status-chip">{statusText}</span>
                 )}
               </div>
             )}

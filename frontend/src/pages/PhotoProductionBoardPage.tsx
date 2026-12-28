@@ -400,7 +400,10 @@ export function PhotoProductionBoardPage({
           />
           <form className="sf-prod-create-grid" onSubmit={(e) => void handleCreateJob(e)}>
             <label>
-              {locale === "vi" ? "Lịch chụp đã xác nhận" : "Confirmed Booking"}
+              <span>
+                {locale === "vi" ? "Lịch chụp đã xác nhận" : "Confirmed Booking"}{" "}
+                <span className="sf-req" aria-hidden="true">*</span>
+              </span>
               <select
                 name="productionBookingId"
                 data-testid="prod-booking-select"
@@ -439,7 +442,13 @@ export function PhotoProductionBoardPage({
               data-testid="create-prod-job-btn"
               disabled={busyActionId === "create-job" || eligibleBookings.length === 0}
             >
-              {locale === "vi" ? "Tạo đơn hậu kỳ" : "Create Job"}
+              {busyActionId === "create-job"
+                ? locale === "vi"
+                  ? "Đang tạo…"
+                  : "Creating…"
+                : locale === "vi"
+                  ? "Tạo đơn hậu kỳ"
+                  : "Create Job"}
             </Button>
           </form>
         </Card>
@@ -489,7 +498,10 @@ export function PhotoProductionBoardPage({
           />
           <form className="sf-prod-reopen-form" onSubmit={(e) => void handleSubmitReopen(e)}>
             <label style={{ flex: 1 }}>
-              {locale === "vi" ? "Lý do mở lại chỉnh sửa" : "Revision reason"}
+              <span>
+                {locale === "vi" ? "Lý do mở lại chỉnh sửa" : "Revision reason"}{" "}
+                <span className="sf-req" aria-hidden="true">*</span>
+              </span>
               <input
                 type="text"
                 name="reopenReason"
