@@ -24,7 +24,14 @@ export type SfIconName =
   | "inbox"
   | "arrowRight"
   | "logOut"
-  | "layers";
+  | "layers"
+  | "heart"
+  | "heartFilled"
+  | "download"
+  | "upload"
+  | "lock"
+  | "eye"
+  | "copy";
 
 interface SfIconProps extends SVGProps<SVGSVGElement> {
   name: SfIconName;
@@ -214,6 +221,51 @@ export function SfIcon({
         <svg {...common}>
           <path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z" />
           <path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5" />
+        </svg>
+      );
+    case "heart":
+      return (
+        <svg {...common}>
+          <path d="M19.5 12.57 12 20l-7.5-7.43A5 5 0 1 1 12 6.01a5 5 0 1 1 7.5 6.56Z" />
+        </svg>
+      );
+    case "heartFilled":
+      return (
+        <svg {...common} fill="currentColor">
+          <path d="M19.5 12.57 12 20l-7.5-7.43A5 5 0 1 1 12 6.01a5 5 0 1 1 7.5 6.56Z" />
+        </svg>
+      );
+    case "download":
+      return (
+        <svg {...common}>
+          <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+        </svg>
+      );
+    case "upload":
+      return (
+        <svg {...common}>
+          <path d="M12 15V3m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+        </svg>
+      );
+    case "lock":
+      return (
+        <svg {...common}>
+          <rect x="4" y="11" width="16" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      );
+    case "eye":
+      return (
+        <svg {...common}>
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      );
+    case "copy":
+      return (
+        <svg {...common}>
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
         </svg>
       );
   }
