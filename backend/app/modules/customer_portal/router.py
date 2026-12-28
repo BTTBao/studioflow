@@ -22,16 +22,24 @@ from app.modules.customer_portal.access_service import (
     update_customer_preparation_notes,
     verify_live_journey_session,
 )
+from app.modules.customer_portal.read_service import (
+    get_customer_journey_overview,
+    open_journey_linked_album_session,
+    stream_journey_album_cover_thumbnail,
+)
 from app.modules.customer_portal.schemas import (
     BookingJourneyAccessOverviewResponse,
     CreatedJourneyAccessGrantResponse,
     CreateJourneyAccessGrantRequest,
+    CustomerJourneyOverviewResponse,
     JourneyAccessGrantResponse,
+    JourneyAlbumOpenSessionResponse,
     JourneySessionExchangeRequest,
     JourneySessionExchangeResponse,
     ReplaceJourneyAccessGrantRequest,
     UpdateCustomerPreparationRequest,
 )
+from app.modules.photo_delivery.storage import PhotoStorageAdapter
 from app.modules.rbac.constants import PermissionCode
 from app.modules.tenancy.context import TenantContext
 from app.modules.tenancy.dependencies import require_tenant_permission
@@ -255,3 +263,100 @@ def get_journey_session_status(
         journeyId=grant.id,
         expiresIn=settings.customer_journey_session_ttl_seconds,
     )
+
+
+@portal_router.get(
+    "/{journey_id}",
+    response_model=CustomerJourneyOverviewResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_journey_overview(
+    journey_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> CustomerJourneyOverviewResponse:
+    """Return strict allowlisted customer journey view for an active journey session."""
+    _apply_journey_rate_limit(request, "journey_view", fail_closed=False)
+    session = _extract_journey_session(request)
+    for k, v in _JOURNEY_SECURITY_HEADERS.items():
+        response.headers[k] = v
+    grant = verify_live_journey_session(
+        db,
+        session=session,
+        requested_journey_id=journey_id,
+        client_ip=_client_ip(request),
+    )
+    return get_customer_journey_overview(db, grant=grant, client_ip=_client_ip(request))
+
+
+@portal_router.post(
+    "/{journey_id}/albums/{album_id}/open-session",
+    response_model=JourneyAlbumOpenSessionResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_open_journey_album_session(
+    journey_id: UUID,
+    album_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> JourneyAlbumOpenSessionResponse:
+    """Bridge an authorized journey session to an explicitly linked & authorized album."""
+    _apply_journey_rate_limit(request, "journey_album_bridge", fail_closed=True)
+    session = _extract_journey_session(request)
+    settings: Settings = request.app.state.settings
+    for k, v in _JOURNEY_SECURITY_HEADERS.items():
+        response.headers[k] = v
+
+    grant = verify_live_journey_session(
+        db,
+        session=session,
+        requested_journey_id=journey_id,
+        client_ip=_client_ip(request),
+    )
+    portal_jwt, resolved_album_id, ttl, allow_download = open_journey_linked_album_session(
+        db,
+        grant=grant,
+        album_id=album_id,
+        settings=settings,
+        client_ip=_client_ip(request),
+    )
+    response.set_cookie(
+        key=settings.photo_portal_cookie_name,
+        value=portal_jwt,
+        max_age=ttl,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        path="/api/v1/portal",
+        domain=settings.auth_cookie_domain,
+    )
+    return JourneyAlbumOpenSessionResponse(
+        albumId=resolved_album_id,
+        expiresIn=ttl,
+        allowDownload=allow_download,
+    )
+
+
+@portal_router.get("/{journey_id}/albums/{album_id}/cover")
+def get_journey_album_cover(
+    journey_id: UUID,
+    album_id: UUID,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    """Stream EXIF-stripped thumbnail for an explicitly authorized linked album."""
+    _apply_journey_rate_limit(request, "journey_media", fail_closed=False)
+    session = _extract_journey_session(request)
+    grant = verify_live_journey_session(
+        db,
+        session=session,
+        requested_journey_id=journey_id,
+        client_ip=_client_ip(request),
+    )
+    storage: PhotoStorageAdapter = request.app.state.photo_storage
+    data, mime = stream_journey_album_cover_thumbnail(
+        db, grant=grant, album_id=album_id, storage=storage
+    )
+    return Response(content=data, media_type=mime, headers=_JOURNEY_SECURITY_HEADERS)
