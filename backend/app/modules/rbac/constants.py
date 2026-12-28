@@ -65,6 +65,8 @@ class PermissionCode(StrEnum):
     PUBLIC_INQUIRY_CONVERT = "public_inquiry:convert"
     CUSTOMER_JOURNEY_READ = "customer_journey:read"
     CUSTOMER_JOURNEY_MANAGE = "customer_journey:manage"
+    RENTAL_INQUIRY_READ = "rental.inquiry:read"
+    RENTAL_INQUIRY_MANAGE = "rental.inquiry:manage"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -213,6 +215,12 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.CUSTOMER_JOURNEY_MANAGE: (
         "Issue, replace, and revoke booking-scoped customer journey portal access links."
     ),
+    PermissionCode.RENTAL_INQUIRY_READ: (
+        "View incoming public DressRent costume rental inquiries."
+    ),
+    PermissionCode.RENTAL_INQUIRY_MANAGE: (
+        "Update, assign, reject, and convert DressRent rental inquiries to draft orders."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -274,6 +282,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PUBLIC_INQUIRY_CONVERT,
             PermissionCode.CUSTOMER_JOURNEY_READ,
             PermissionCode.CUSTOMER_JOURNEY_MANAGE,
+            PermissionCode.RENTAL_INQUIRY_READ,
+            PermissionCode.RENTAL_INQUIRY_MANAGE,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -329,6 +339,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PUBLIC_INQUIRY_CONVERT,
             PermissionCode.CUSTOMER_JOURNEY_READ,
             PermissionCode.CUSTOMER_JOURNEY_MANAGE,
+            PermissionCode.RENTAL_INQUIRY_READ,
+            PermissionCode.RENTAL_INQUIRY_MANAGE,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -362,6 +374,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PUBLIC_INQUIRY_MANAGE,
             PermissionCode.PUBLIC_INQUIRY_CONVERT,
             PermissionCode.CUSTOMER_JOURNEY_READ,
+            PermissionCode.RENTAL_INQUIRY_READ,
+            PermissionCode.RENTAL_INQUIRY_MANAGE,
         }
     ),
     RoleCode.CASHIER: frozenset(
