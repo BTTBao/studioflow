@@ -653,6 +653,7 @@ def create_service_booking_draft(
     *,
     payload: CreateServiceBookingRequest,
     idempotency_key: str | None = None,
+    auto_commit: bool = True,
 ) -> ServiceBookingResponse:
     fp = _fingerprint(payload.model_dump(mode="json"))
     cached = _check_idempotency(
@@ -842,6 +843,9 @@ def create_service_booking_draft(
         status_code=201,
         response=resp,
     )
+    if not auto_commit:
+        db.flush()
+        return resp
     try:
         db.commit()
     except IntegrityError as exc:

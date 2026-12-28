@@ -331,6 +331,13 @@ class Settings(BaseSettings):
         le=5000,
         alias="PUBLIC_SITE_RATE_LIMIT_PER_MINUTE",
     )
+    # Public booking inquiry submission rate limit (unauthenticated POST endpoint)
+    public_inquiry_rate_limit_per_minute: int = Field(
+        default=20,
+        ge=3,
+        le=1000,
+        alias="PUBLIC_INQUIRY_RATE_LIMIT_PER_MINUTE",
+    )
 
     @property
     def is_sandbox_confirmation_allowed(self) -> bool:

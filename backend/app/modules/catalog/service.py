@@ -132,6 +132,8 @@ def create_customer(
     db: Session,
     ctx: TenantContext,
     payload: CreateCustomerRequest,
+    *,
+    auto_commit: bool = True,
 ) -> Customer:
     ctx.require(PermissionCode.RENTAL_CUSTOMER_WRITE)
     clean_name = payload.full_name.strip()
@@ -148,12 +150,26 @@ def create_customer(
         phone_normalized=normalize_phone_digits(clean_phone),
     )
     db.add(customer)
-    _commit_or_map_conflict(
-        db,
-        conflict_msg="A customer with this phone number already exists for this tenant.",
-        fk_msg="Tenant not found.",
-    )
-    db.refresh(customer)
+    if auto_commit:
+        _commit_or_map_conflict(
+            db,
+            conflict_msg="A customer with this phone number already exists for this tenant.",
+            fk_msg="Tenant not found.",
+        )
+        db.refresh(customer)
+    else:
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            db.rollback()
+            sqlstate = extract_pg_sqlstate(exc.orig)
+            if sqlstate == PG_UNIQUE_VIOLATION:
+                raise ResourceConflictError(
+                    "A customer with this phone number already exists for this tenant."
+                ) from None
+            if sqlstate == PG_FOREIGN_KEY_VIOLATION:
+                raise ResourceNotFoundError("Tenant not found.") from None
+            raise
     return customer
 
 

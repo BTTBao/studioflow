@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -260,6 +261,156 @@ class PublicServiceListing(Base):
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="RESTRICT"),
         nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class BookingInquiryStatus(StrEnum):
+    NEW = "new"
+    CONTACTING = "contacting"
+    CONVERTED = "converted"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+class PublicBookingInquiry(Base):
+    """Tenant-scoped online booking inquiry submitted from a published public studio website.
+
+    An inquiry is NOT a confirmed booking, resource reservation, quote, or financial obligation.
+    """
+
+    __tablename__ = "public_booking_inquiries"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_public_inquiries_tenant_id"),
+        UniqueConstraint("tenant_id", "inquiry_code", name="uq_public_inquiries_tenant_code"),
+        ForeignKeyConstraint(
+            ["tenant_id", "package_id"],
+            ["studio_service_packages.tenant_id", "studio_service_packages.id"],
+            name="fk_public_inquiries_tenant_pkg",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "package_version_id"],
+            ["studio_service_package_versions.tenant_id", "studio_service_package_versions.id"],
+            name="fk_public_inquiries_tenant_pkg_ver",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "linked_customer_id"],
+            ["customers.tenant_id", "customers.id"],
+            name="fk_public_inquiries_tenant_customer",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "linked_service_booking_id"],
+            ["studio_service_bookings.tenant_id", "studio_service_bookings.id"],
+            name="fk_public_inquiries_tenant_svc_booking",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "status IN ('new', 'contacting', 'converted', 'rejected', 'cancelled')",
+            name="ck_public_inquiries_status",
+        ),
+        CheckConstraint("version >= 1", name="ck_public_inquiries_version_pos"),
+        CheckConstraint(
+            "request_source IN ('public_website')",
+            name="ck_public_inquiries_source",
+        ),
+        Index(
+            "uq_public_inquiries_tenant_idem",
+            "tenant_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+        Index(
+            "ix_public_inquiries_tenant_status_created",
+            "tenant_id",
+            "status",
+            "created_at",
+        ),
+        Index(
+            "ix_public_inquiries_tenant_dedupe_created",
+            "tenant_id",
+            "dedupe_hash",
+            "created_at",
+        ),
+        Index(
+            "ix_public_inquiries_tenant_phone",
+            "tenant_id",
+            "customer_phone_normalized",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    inquiry_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    public_service_listing_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    package_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    package_version_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    service_name_snapshot: Mapped[str | None] = mapped_column(String(180), nullable=True)
+
+    customer_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    customer_phone: Mapped[str] = mapped_column(String(40), nullable=False)
+    customer_phone_normalized: Mapped[str] = mapped_column(String(32), nullable=False)
+    customer_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    preferred_date: Mapped[date] = mapped_column(Date, nullable=False)
+    preferred_time_slot: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    customer_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_source: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="public_website",
+        server_default=text("'public_website'"),
+    )
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=BookingInquiryStatus.NEW.value,
+        server_default=text("'new'"),
+    )
+    assigned_staff_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    consultation_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    linked_customer_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    linked_service_booking_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    dedupe_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    conversion_idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    conversion_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    privacy_consent_accepted: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

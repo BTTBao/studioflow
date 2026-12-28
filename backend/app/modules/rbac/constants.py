@@ -60,6 +60,9 @@ class PermissionCode(StrEnum):
     NOTIFICATION_MANAGE = "notification:manage"
     ANALYTICS_READ = "analytics:read"
     PUBLIC_SITE_MANAGE = "public_site:manage"
+    PUBLIC_INQUIRY_READ = "public_inquiry:read"
+    PUBLIC_INQUIRY_MANAGE = "public_inquiry:manage"
+    PUBLIC_INQUIRY_CONVERT = "public_inquiry:convert"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -193,6 +196,15 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.PUBLIC_SITE_MANAGE: (
         "Configure, preview, publish, and unpublish the tenant's public studio website."
     ),
+    PermissionCode.PUBLIC_INQUIRY_READ: (
+        "View tenant-scoped incoming online booking inquiries from the public studio website."
+    ),
+    PermissionCode.PUBLIC_INQUIRY_MANAGE: (
+        "Update consultation notes, assignee, and status on online booking inquiries."
+    ),
+    PermissionCode.PUBLIC_INQUIRY_CONVERT: (
+        "Convert eligible online booking inquiries into draft studio service bookings."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -249,6 +261,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.NOTIFICATION_MANAGE,
             PermissionCode.ANALYTICS_READ,
             PermissionCode.PUBLIC_SITE_MANAGE,
+            PermissionCode.PUBLIC_INQUIRY_READ,
+            PermissionCode.PUBLIC_INQUIRY_MANAGE,
+            PermissionCode.PUBLIC_INQUIRY_CONVERT,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -299,6 +314,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.NOTIFICATION_READ,
             PermissionCode.NOTIFICATION_MANAGE,
             PermissionCode.ANALYTICS_READ,
+            PermissionCode.PUBLIC_INQUIRY_READ,
+            PermissionCode.PUBLIC_INQUIRY_MANAGE,
+            PermissionCode.PUBLIC_INQUIRY_CONVERT,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -328,6 +346,9 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PHOTO_PRODUCTION_READ,
             PermissionCode.PHOTO_PRODUCTION_MANAGE,
             PermissionCode.NOTIFICATION_READ,
+            PermissionCode.PUBLIC_INQUIRY_READ,
+            PermissionCode.PUBLIC_INQUIRY_MANAGE,
+            PermissionCode.PUBLIC_INQUIRY_CONVERT,
         }
     ),
     RoleCode.CASHIER: frozenset(
