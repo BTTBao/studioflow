@@ -54,7 +54,7 @@ export function PhotoDeliveryPage({
   onPrefillConsumed,
   onBackToProduction,
 }: Props) {
-  const { locale, t } = useI18n();
+  const { locale, t, statusLabel } = useI18n();
   const [albums, setAlbums] = useState<PhotoAlbumDTO[]>([]);
   const [customers, setCustomers] = useState<CustomerItem[]>([]);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string>("");
@@ -437,7 +437,6 @@ export function PhotoDeliveryPage({
                   <span className="sf-req" aria-hidden="true">*</span>
                 </span>
                 <select
-                  aria-label="Album customer"
                   data-testid="album-customer-select"
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
@@ -463,7 +462,6 @@ export function PhotoDeliveryPage({
                   placeholder={
                     locale === "vi" ? "VD: Album Cưới Minh Anh…" : "e.g. Bridal Shoot 2027…"
                   }
-                  aria-label="Album title"
                   data-testid="album-title-input"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
@@ -477,7 +475,6 @@ export function PhotoDeliveryPage({
                   placeholder={
                     locale === "vi" ? "VD: Bộ ảnh studio ánh sáng tự nhiên…" : "Optional description…"
                   }
-                  aria-label="Album description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
@@ -559,7 +556,9 @@ export function PhotoDeliveryPage({
                     </td>
                     <td>{alb.customerName}</td>
                     <td>
-                      <StatusBadge tone={statusTone(alb.status)}>{alb.status}</StatusBadge>
+                      <StatusBadge tone={statusTone(alb.status)} data-status={alb.status}>
+                        {statusLabel(alb.status)}
+                      </StatusBadge>
                     </td>
                     <td className="sf-num sf-hide-xs">{alb.assetCount}</td>
                     <td className="sf-num sf-hide-xs">{alb.activeGrantCount}</td>
@@ -593,8 +592,9 @@ export function PhotoDeliveryPage({
                 <StatusBadge
                   tone={statusTone(albumDetail.status)}
                   data-testid="album-status-badge"
+                  data-status={albumDetail.status}
                 >
-                  {albumDetail.status}
+                  {statusLabel(albumDetail.status)}
                 </StatusBadge>
               </div>
               <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
@@ -705,7 +705,6 @@ export function PhotoDeliveryPage({
                       type="file"
                       multiple
                       accept="image/jpeg,image/png,image/webp"
-                      aria-label="Select photo files"
                       data-testid="photo-file-input"
                       onChange={handleFileChange}
                       required
@@ -912,7 +911,6 @@ export function PhotoDeliveryPage({
                   <input
                     type="text"
                     placeholder="VD: Link giao ảnh khách hàng…"
-                    aria-label="Access link label"
                     value={linkLabel}
                     onChange={(e) => setLinkLabel(e.target.value)}
                   />
@@ -923,7 +921,6 @@ export function PhotoDeliveryPage({
                     type="number"
                     min={1}
                     max={2160}
-                    aria-label="Expires in hours"
                     value={linkHours}
                     onChange={(e) => setLinkHours(e.target.value)}
                   />

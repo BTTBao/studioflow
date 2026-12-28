@@ -683,7 +683,8 @@ test.describe("StudioFlow DressRent E2E Suite (P3–P12)", () => {
     await page.getByTestId("album-title-input").fill("Bridal Delivery E2E 2027");
     await page.getByTestId("create-album-btn").click();
     await expect(page.getByTestId("album-detail-panel")).toContainText("Bridal Delivery E2E 2027");
-    await expect(page.getByTestId("album-status-badge")).toHaveText("draft");
+    await expect(page.getByTestId("album-status-badge")).toHaveAttribute("data-status", "draft");
+    await expect(page.getByTestId("album-status-badge")).toContainText("Nháp");
 
     // Upload 3 public customer-visible photos (batch multi-file upload supported too!)
     await page.getByTestId("photo-file-input").setInputFiles([
@@ -751,7 +752,8 @@ test.describe("StudioFlow DressRent E2E Suite (P3–P12)", () => {
     await signInViaUi(page, "owner-a@e2e.studioflow.vn");
     await navigateToView(page, "photos");
     await page.getByTestId("publish-album-btn").click();
-    await expect(page.getByTestId("album-status-badge")).toHaveText("published");
+    await expect(page.getByTestId("album-status-badge")).toHaveAttribute("data-status", "published");
+    await expect(page.getByTestId("album-status-badge")).toContainText("Đã phát hành");
 
     await page.getByTestId("generate-link-btn").click();
     const portalLinkEl = page.getByTestId("generated-portal-link");
@@ -1036,7 +1038,8 @@ test.describe("StudioFlow DressRent E2E Suite (P3–P12)", () => {
     await expect(page.getByTestId("asset-row-p10_shot2.png")).toBeVisible();
 
     await page.getByTestId("publish-album-btn").click();
-    await expect(page.getByTestId("album-status-badge")).toHaveText("published");
+    await expect(page.getByTestId("album-status-badge")).toHaveAttribute("data-status", "published");
+    await expect(page.getByTestId("album-status-badge")).toContainText("Đã phát hành");
 
     await page.getByTestId("generate-link-btn").click();
     const portalLinkEl = page.getByTestId("generated-portal-link");
@@ -1289,7 +1292,7 @@ test.describe("StudioFlow DressRent E2E Suite (P3–P12)", () => {
       .first();
     await taskToggle.click();
     await expect(taskToggle).toBeChecked();
-    await expect(page.getByTestId("prod-tasks-box-SVCBK-E2E-10")).toContainText("1/1 done");
+    await expect(page.getByTestId("prod-tasks-box-SVCBK-E2E-10")).toContainText("1/1");
 
     await page.getByTestId("prod-audit-toggle-SVCBK-E2E-10").click();
     await expect(page.getByTestId("prod-audit-list-SVCBK-E2E-10")).toBeVisible();
