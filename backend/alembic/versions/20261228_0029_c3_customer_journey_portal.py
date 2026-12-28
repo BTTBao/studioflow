@@ -67,6 +67,11 @@ def upgrade() -> None:
             nullable=True,
         ),
         sa.Column(
+            "authorized_album_grant_id",
+            postgresql.UUID(as_uuid=True),
+            nullable=True,
+        ),
+        sa.Column(
             "created_by_user_id",
             postgresql.UUID(as_uuid=True),
             sa.ForeignKey("users.id", ondelete="RESTRICT"),
@@ -86,6 +91,12 @@ def upgrade() -> None:
             ["studio_service_bookings.tenant_id", "studio_service_bookings.id"],
             name="fk_cust_journey_grants_tenant_booking",
             ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["tenant_id", "authorized_album_grant_id"],
+            ["photo_album_access_tokens.tenant_id", "photo_album_access_tokens.id"],
+            name="fk_cust_journey_grants_tenant_album_grant",
+            ondelete="SET NULL",
         ),
     )
     op.create_index(
@@ -135,6 +146,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "event_type IN ('grant_issued', 'grant_replaced', 'grant_revoked', "
+            "'album_access_authorized', 'album_access_revoked', "
             "'session_exchanged', 'journey_viewed', 'album_bridge_issued', 'access_denied')",
             name="ck_cust_journey_events_type",
         ),

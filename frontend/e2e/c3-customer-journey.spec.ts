@@ -389,14 +389,21 @@ test.describe("Batch C3 — Customer Portal & Service Journey (13-step E2E)", ()
         ).ok(),
       ).toBeTruthy();
 
+      // Explicitly authorize album access for this specific customer journey grant
+      const journeyIdMatch = /\/portal\/journey\/([0-9a-fA-F-]+)/.exec(portalFullUrl);
+      expect(journeyIdMatch).not.toBeNull();
+      const journeyId = journeyIdMatch![1];
       expect(
         (
-          await request.post(`${API_URL}/api/v1/photo-albums/${album.id}/access-links`, {
-            headers: headersA,
-            data: { expiresInHours: 72, allowDownload: true },
-          })
-        ).status(),
-      ).toBe(201);
+          await request.post(
+            `${API_URL}/api/v1/studio/service-bookings/${booked!.id}/journey-access/${journeyId}/authorize-album`,
+            {
+              headers: headersA,
+              data: { allowDownload: true },
+            },
+          )
+        ).ok(),
+      ).toBeTruthy();
 
       // ---------------------------------------------------------------------
       // 11. Customer accesses gallery from Journey Portal, selects favorite & downloads

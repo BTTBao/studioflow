@@ -87,9 +87,12 @@ def _create_portal_jwt(
     tenant_id: UUID,
     album_id: UUID,
     access_token_id: UUID,
+    max_ttl_seconds: int | None = None,
 ) -> tuple[str, int]:
     now = datetime.now(UTC)
     ttl = settings.photo_portal_session_ttl_seconds
+    if max_ttl_seconds is not None:
+        ttl = max(1, min(ttl, max_ttl_seconds))
     exp = now + timedelta(seconds=ttl)
     payload = {
         "sub": str(access_token_id),
@@ -906,6 +909,89 @@ def exchange_access_token_for_portal_session(
     return portal_jwt, album.id, ttl, allow_dl
 
 
+def create_dedicated_album_grant_for_journey(
+    db: Session,
+    ctx: TenantContext,
+    *,
+    album_id: UUID,
+    expires_at: datetime,
+    allow_download: bool,
+    label: str,
+) -> PhotoAlbumAccessToken:
+    """Create a dedicated PhotoAlbumAccessToken bound exclusively to one journey grant.
+
+    Caller owns the outer DB transaction so authorization/revocation stays atomic.
+    """
+    album = _get_album_or_404(db, ctx.tenant_id, album_id)
+    if album.status != PhotoAlbumStatus.PUBLISHED.value:
+        raise InvalidStateTransitionError(
+            "Album must be published before authorizing customer journey access."
+        )
+    now = datetime.now(UTC)
+    if expires_at <= now:
+        raise InvalidStateTransitionError("Album authorization expiry must be in the future.")
+
+    raw_secret = secrets.token_urlsafe(32)
+    token = PhotoAlbumAccessToken(
+        id=uuid4(),
+        tenant_id=ctx.tenant_id,
+        album_id=album.id,
+        token_hash=hash_secret_token(raw_secret),
+        label=label[:120],
+        allow_download=bool(allow_download and album.allow_full_res_download),
+        expires_at=expires_at,
+        created_by_user_id=ctx.user_id,
+        created_at=now,
+    )
+    db.add(token)
+    db.flush()
+    _record_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        album_id=album.id,
+        access_token_id=token.id,
+        event_type=PhotoDeliveryEventType.ACCESS_GRANTED,
+        actor_type=PhotoEventActorType.STAFF,
+        actor_user_id=ctx.user_id,
+        details="Dedicated album grant explicitly authorized for customer journey.",
+    )
+    return token
+
+
+def revoke_album_grant_in_transaction(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    album_grant_id: UUID,
+    revoked_by_user_id: UUID,
+    now: datetime,
+    reason: str,
+) -> None:
+    """Revoke ONLY the specified PhotoAlbumAccessToken inside an existing transaction."""
+    token = db.scalar(
+        select(PhotoAlbumAccessToken)
+        .where(
+            PhotoAlbumAccessToken.tenant_id == tenant_id,
+            PhotoAlbumAccessToken.id == album_grant_id,
+        )
+        .with_for_update()
+    )
+    if token is None or token.revoked_at is not None:
+        return
+    token.revoked_at = now
+    token.revoked_by_user_id = revoked_by_user_id
+    _record_event(
+        db,
+        tenant_id=tenant_id,
+        album_id=token.album_id,
+        access_token_id=token.id,
+        event_type=PhotoDeliveryEventType.ACCESS_REVOKED,
+        actor_type=PhotoEventActorType.STAFF,
+        actor_user_id=revoked_by_user_id,
+        details=reason,
+    )
+
+
 def issue_portal_session_for_active_grant(
     db: Session,
     *,
@@ -914,11 +1000,12 @@ def issue_portal_session_for_active_grant(
     grant_id: UUID,
     settings: Settings,
     client_ip: str | None,
+    max_session_expires_at: datetime | None = None,
 ) -> tuple[str, UUID, int, bool]:
     """Issue a standard ADR-009 album-scoped portal JWT for a verified active album grant.
 
-    Used by the Customer Journey Portal bridge only after verifying explicit booking-album linkage
-    and live album publication + non-revoked/non-expired album grant state.
+    Used by the Customer Journey Portal bridge only after verifying explicit booking-album linkage,
+    explicit per-journey album authorization, and live album + grant validity.
     """
     now = datetime.now(UTC)
     album = db.scalar(
@@ -943,6 +1030,13 @@ def issue_portal_session_for_active_grant(
     ):
         raise PortalAccessDeniedError()
 
+    effective_end = grant.expires_at
+    if max_session_expires_at is not None and max_session_expires_at < effective_end:
+        effective_end = max_session_expires_at
+    remaining_seconds = int((effective_end - now).total_seconds())
+    if remaining_seconds <= 0:
+        raise PortalAccessDeniedError()
+
     grant.last_accessed_at = now
     _record_event(
         db,
@@ -961,6 +1055,7 @@ def issue_portal_session_for_active_grant(
         tenant_id=album.tenant_id,
         album_id=album.id,
         access_token_id=grant.id,
+        max_ttl_seconds=remaining_seconds,
     )
     allow_dl = bool(album.allow_full_res_download and grant.allow_download)
     return portal_jwt, album.id, ttl, allow_dl

@@ -12,6 +12,7 @@ from app.core.errors import JourneyAccessDeniedError, RateLimitExceededError
 from app.db.session import get_db
 from app.modules.customer_portal.access_service import (
     VerifiedJourneySession,
+    authorize_journey_album_access,
     create_journey_access_grant,
     decode_journey_jwt,
     exchange_journey_token_for_session,
@@ -19,6 +20,7 @@ from app.modules.customer_portal.access_service import (
     list_booking_journey_access,
     replace_journey_access_grant,
     revoke_journey_access_grant,
+    revoke_journey_album_access,
     update_customer_preparation_notes,
     verify_live_journey_session,
 )
@@ -28,6 +30,7 @@ from app.modules.customer_portal.read_service import (
     stream_journey_album_cover_thumbnail,
 )
 from app.modules.customer_portal.schemas import (
+    AuthorizeJourneyAlbumRequest,
     BookingJourneyAccessOverviewResponse,
     CreatedJourneyAccessGrantResponse,
     CreateJourneyAccessGrantRequest,
@@ -171,6 +174,45 @@ def post_replace_booking_journey_access(
 ) -> CreatedJourneyAccessGrantResponse:
     return replace_journey_access_grant(
         db, ctx, booking_id=booking_id, grant_id=grant_id, payload=payload
+    )
+
+
+@staff_router.post(
+    "/{booking_id}/journey-access/{grant_id}/authorize-album",
+    response_model=JourneyAccessGrantResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_authorize_journey_album_access(
+    booking_id: UUID,
+    grant_id: UUID,
+    payload: AuthorizeJourneyAlbumRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.CUSTOMER_JOURNEY_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> JourneyAccessGrantResponse:
+    return authorize_journey_album_access(
+        db, ctx, booking_id=booking_id, grant_id=grant_id, payload=payload
+    )
+
+
+@staff_router.post(
+    "/{booking_id}/journey-access/{grant_id}/revoke-album",
+    response_model=JourneyAccessGrantResponse,
+    status_code=status.HTTP_200_OK,
+)
+def post_revoke_journey_album_access(
+    booking_id: UUID,
+    grant_id: UUID,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.CUSTOMER_JOURNEY_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> JourneyAccessGrantResponse:
+    return revoke_journey_album_access(
+        db, ctx, booking_id=booking_id, grant_id=grant_id
     )
 
 

@@ -25,6 +25,8 @@ class JourneyEventType(StrEnum):
     GRANT_ISSUED = "grant_issued"
     GRANT_REPLACED = "grant_replaced"
     GRANT_REVOKED = "grant_revoked"
+    ALBUM_ACCESS_AUTHORIZED = "album_access_authorized"
+    ALBUM_ACCESS_REVOKED = "album_access_revoked"
     SESSION_EXCHANGED = "session_exchanged"
     JOURNEY_VIEWED = "journey_viewed"
     ALBUM_BRIDGE_ISSUED = "album_bridge_issued"
@@ -48,6 +50,12 @@ class CustomerJourneyAccessGrant(Base):
             ["studio_service_bookings.tenant_id", "studio_service_bookings.id"],
             name="fk_cust_journey_grants_tenant_booking",
             ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "authorized_album_grant_id"],
+            ["photo_album_access_tokens.tenant_id", "photo_album_access_tokens.id"],
+            name="fk_cust_journey_grants_tenant_album_grant",
+            ondelete="SET NULL",
         ),
         Index(
             "ix_cust_journey_grants_tenant_booking",
@@ -76,6 +84,10 @@ class CustomerJourneyAccessGrant(Base):
     replaced_by_grant_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("customer_journey_access_grants.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    authorized_album_grant_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
         nullable=True,
     )
     created_by_user_id: Mapped[UUID] = mapped_column(
@@ -113,6 +125,7 @@ class CustomerJourneyAccessEvent(Base):
         ),
         CheckConstraint(
             "event_type IN ('grant_issued', 'grant_replaced', 'grant_revoked', "
+            "'album_access_authorized', 'album_access_revoked', "
             "'session_exchanged', 'journey_viewed', 'album_bridge_issued', 'access_denied')",
             name="ck_cust_journey_events_type",
         ),

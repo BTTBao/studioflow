@@ -159,6 +159,38 @@ export function BookingDetailDrawer({
     }
   }
 
+  async function handleAuthorizeJourneyAlbum(grantId: string) {
+    if (!client || !canManageJourney) return;
+    setJourneyBusy(`auth-alb-${grantId}`);
+    setJourneyError(null);
+    try {
+      await client.authorizeJourneyAlbumAccess(booking.id, grantId, { allowDownload: true });
+      await loadJourneyAccess();
+    } catch (err) {
+      setJourneyError(
+        err instanceof Error ? err.message : "Không thể cấp quyền xem bộ ảnh cho liên kết này.",
+      );
+    } finally {
+      setJourneyBusy(null);
+    }
+  }
+
+  async function handleRevokeJourneyAlbum(grantId: string) {
+    if (!client || !canManageJourney) return;
+    setJourneyBusy(`rev-alb-${grantId}`);
+    setJourneyError(null);
+    try {
+      await client.revokeJourneyAlbumAccess(booking.id, grantId);
+      await loadJourneyAccess();
+    } catch (err) {
+      setJourneyError(
+        err instanceof Error ? err.message : "Không thể thu hồi quyền xem bộ ảnh.",
+      );
+    } finally {
+      setJourneyBusy(null);
+    }
+  }
+
   async function handleSavePrepNotes() {
     if (!client || !canManage) return;
     setJourneyBusy("prep");
@@ -589,9 +621,38 @@ export function BookingDetailDrawer({
                         {g.lastAccessedAt
                           ? `Khách truy cập gần nhất: ${formatTenantDisplayDateTime(g.lastAccessedAt)}`
                           : "Khách chưa mở liên kết này"}
+                        {" · "}
+                        {g.albumAccessAuthorized
+                          ? "Đã cấp quyền xem bộ ảnh"
+                          : "Chưa cấp quyền xem bộ ảnh"}
                       </div>
                       {canManageJourney && g.status === "active" && (
-                        <div className="sf-row" style={{ gap: "0.45rem", marginTop: "0.15rem" }}>
+                        <div
+                          className="sf-row"
+                          style={{ gap: "0.45rem", marginTop: "0.15rem", flexWrap: "wrap" }}
+                        >
+                          {journeyOverview?.linkedAlbumReadyToAuthorize &&
+                            (g.albumAccessAuthorized ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                data-testid={`journey-revoke-album-btn-${g.id}`}
+                                disabled={journeyBusy !== null}
+                                onClick={() => void handleRevokeJourneyAlbum(g.id)}
+                              >
+                                {locale === "vi" ? "Đóng quyền bộ ảnh" : "Revoke Album Access"}
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                data-testid={`journey-authorize-album-btn-${g.id}`}
+                                disabled={journeyBusy !== null}
+                                onClick={() => void handleAuthorizeJourneyAlbum(g.id)}
+                              >
+                                {locale === "vi" ? "Mở quyền bộ ảnh" : "Authorize Album"}
+                              </Button>
+                            ))}
                           <Button
                             variant="secondary"
                             size="sm"

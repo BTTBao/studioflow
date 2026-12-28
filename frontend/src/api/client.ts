@@ -2062,6 +2062,30 @@ export class StudioFlowClient {
       body: JSON.stringify({ customerPreparationNotes }),
     });
   }
+
+  authorizeJourneyAlbumAccess(
+    bookingId: string,
+    grantId: string,
+    payload: { allowDownload?: boolean; expiresInHours?: number } = {},
+  ): Promise<JourneyAccessGrantDTO> {
+    return this.request(
+      `/api/v1/studio/service-bookings/${bookingId}/journey-access/${grantId}/authorize-album`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  revokeJourneyAlbumAccess(
+    bookingId: string,
+    grantId: string,
+  ): Promise<JourneyAccessGrantDTO> {
+    return this.request(
+      `/api/v1/studio/service-bookings/${bookingId}/journey-access/${grantId}/revoke-album`,
+      { method: "POST" },
+    );
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -3135,6 +3159,8 @@ export interface JourneyAccessGrantDTO {
   expiresAt: string;
   revokedAt: string | null;
   replacedByGrantId: string | null;
+  authorizedAlbumGrantId?: string | null;
+  albumAccessAuthorized?: boolean;
   createdAt: string;
   lastAccessedAt: string | null;
 }
@@ -3149,6 +3175,8 @@ export interface BookingJourneyAccessOverviewDTO {
   serviceBookingId: string;
   bookingCode: string;
   customerPreparationNotes: string | null;
+  linkedAlbumReadyToAuthorize?: boolean;
+  linkedAlbumTitle?: string | null;
   grants: JourneyAccessGrantDTO[];
 }
 

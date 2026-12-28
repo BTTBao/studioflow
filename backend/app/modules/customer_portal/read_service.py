@@ -216,14 +216,19 @@ def _resolve_linked_album_and_active_grant(
     db: Session,
     *,
     tenant_id: UUID,
+    journey_grant: CustomerJourneyAccessGrant,
     job: PhotoProductionJob | None,
 ) -> tuple[AlbumAvailabilityState, PhotoAlbum | None, PhotoAlbumAccessToken | None]:
-    """Strictly check explicit production-job linkage + published status + active album grant."""
+    """Strictly verify explicit booking-album linkage AND explicit per-journey album authorization.
+
+    Never selects arbitrary standalone PhotoAlbumAccessToken rows on the album.
+    """
     if job is None or job.photo_album_id is None:
         if job is not None and job.status in (
             PhotoProductionStatus.NOT_STARTED.value,
             PhotoProductionStatus.IN_PROGRESS.value,
             PhotoProductionStatus.READY_FOR_REVIEW.value,
+            PhotoProductionStatus.READY_FOR_DELIVERY.value,
         ):
             return "preparing", None, None
         return "unavailable", None, None
@@ -241,24 +246,30 @@ def _resolve_linked_album_and_active_grant(
         return "preparing", album, None
 
     now = datetime.now(UTC)
-    active_grant = db.scalar(
-        select(PhotoAlbumAccessToken)
-        .where(
+    if journey_grant.revoked_at is not None or journey_grant.expires_at <= now:
+        return "access_revoked", album, None
+
+    # Album MUST be explicitly authorized for THIS specific journey grant
+    if journey_grant.authorized_album_grant_id is None:
+        return "preparing", album, None
+
+    dedicated_grant = db.scalar(
+        select(PhotoAlbumAccessToken).where(
             PhotoAlbumAccessToken.tenant_id == tenant_id,
             PhotoAlbumAccessToken.album_id == album.id,
-            PhotoAlbumAccessToken.revoked_at.is_(None),
-            PhotoAlbumAccessToken.expires_at > now,
+            PhotoAlbumAccessToken.id == journey_grant.authorized_album_grant_id,
         )
-        .order_by(PhotoAlbumAccessToken.created_at.desc())
     )
-    if active_grant is None:
-        # Album is published, but staff has not issued or has revoked all album access grants.
-        # Journey grant MUST NOT silently bypass album-specific access authorization!
+    if (
+        dedicated_grant is None
+        or dedicated_grant.revoked_at is not None
+        or dedicated_grant.expires_at <= now
+    ):
         return "access_revoked", album, None
 
     if job.status == PhotoProductionStatus.DELIVERED.value:
-        return "delivered", album, active_grant
-    return "ready", album, active_grant
+        return "delivered", album, dedicated_grant
+    return "ready", album, dedicated_grant
 
 
 def _project_journey_stage_and_timeline(
@@ -318,6 +329,7 @@ def _project_journey_stage_and_timeline(
         ServiceBookingStatus.COMPLETED.value,
     )
     job_status = job.status if job is not None else None
+    has_authorized_album = album_availability in ("ready", "delivered")
     is_delivered = (
         job_status == PhotoProductionStatus.DELIVERED.value
         or (
@@ -325,14 +337,17 @@ def _project_journey_stage_and_timeline(
             and album_availability == "delivered"
         )
     )
-    is_album_ready = (
-        album_availability in ("ready", "delivered")
-        or job_status == PhotoProductionStatus.READY_FOR_DELIVERY.value
+    # Never advertise review/favorite selection or album readiness before explicit album auth exists
+    is_review_available = (
+        job_status == PhotoProductionStatus.READY_FOR_REVIEW.value
+        and has_authorized_album
     )
-    is_review_available = job_status == PhotoProductionStatus.READY_FOR_REVIEW.value
+    is_album_ready = has_authorized_album and not is_review_available
     is_in_production = job is not None and job_status in (
         PhotoProductionStatus.NOT_STARTED.value,
         PhotoProductionStatus.IN_PROGRESS.value,
+        PhotoProductionStatus.READY_FOR_REVIEW.value,
+        PhotoProductionStatus.READY_FOR_DELIVERY.value,
     )
 
     if is_delivered:
@@ -514,9 +529,9 @@ def get_customer_journey_overview(
         deliveredAt=job.delivered_at if job is not None else None,
     )
 
-    # Strictly check explicitly linked album + published status + active album access grant
+    # Strictly check explicitly linked album + published status + explicit per-journey album auth
     album_availability, album, active_album_grant = _resolve_linked_album_and_active_grant(
-        db, tenant_id=grant.tenant_id, job=job
+        db, tenant_id=grant.tenant_id, journey_grant=grant, job=job
     )
     album_views: list[JourneyAlbumSummaryView] = []
     if album is not None and active_album_grant is not None and album_availability in (
@@ -657,7 +672,7 @@ def open_journey_linked_album_session(
         raise PortalAccessDeniedError()
 
     availability, album, active_album_grant = _resolve_linked_album_and_active_grant(
-        db, tenant_id=grant.tenant_id, job=job
+        db, tenant_id=grant.tenant_id, journey_grant=grant, job=job
     )
     if (
         album is None
@@ -673,6 +688,7 @@ def open_journey_linked_album_session(
         grant_id=active_album_grant.id,
         settings=settings,
         client_ip=client_ip,
+        max_session_expires_at=grant.expires_at,
     )
     record_journey_event(
         db,
@@ -706,7 +722,7 @@ def stream_journey_album_cover_thumbnail(
         raise PortalAccessDeniedError()
 
     availability, album, active_album_grant = _resolve_linked_album_and_active_grant(
-        db, tenant_id=grant.tenant_id, job=job
+        db, tenant_id=grant.tenant_id, journey_grant=grant, job=job
     )
     if (
         album is None

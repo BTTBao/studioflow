@@ -5,6 +5,7 @@ import re
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 
 import jwt
@@ -14,7 +15,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import (
+    AuthorizationError,
     InvalidPublicSiteDataError,
+    InvalidStateTransitionError,
     JourneyAccessDeniedError,
     JourneyAccessExpiredError,
     JourneyAccessRevokedError,
@@ -27,6 +30,7 @@ from app.modules.customer_portal.models import (
     JourneyEventType,
 )
 from app.modules.customer_portal.schemas import (
+    AuthorizeJourneyAlbumRequest,
     BookingJourneyAccessOverviewResponse,
     CreatedJourneyAccessGrantResponse,
     CreateJourneyAccessGrantRequest,
@@ -34,7 +38,17 @@ from app.modules.customer_portal.schemas import (
     ReplaceJourneyAccessGrantRequest,
     UpdateCustomerPreparationRequest,
 )
-from app.modules.studio_services.models import StudioServiceBooking
+from app.modules.photo_delivery.models import (
+    PhotoAlbum,
+    PhotoAlbumAccessToken,
+    PhotoAlbumStatus,
+)
+from app.modules.photo_delivery.service import (
+    create_dedicated_album_grant_for_journey,
+    revoke_album_grant_in_transaction,
+)
+from app.modules.rbac.constants import PermissionCode
+from app.modules.studio_services.models import PhotoProductionJob, StudioServiceBooking
 from app.modules.tenancy.context import TenantContext
 
 _HTML_TAG_RE = re.compile(r"<\s*/?\s*[a-zA-Z][^>]*>")
@@ -142,11 +156,17 @@ def record_journey_event(
     )
 
 
-def _to_grant_response(grant: CustomerJourneyAccessGrant) -> JourneyAccessGrantResponse:
-    now = datetime.now(UTC)
+def _to_grant_response(
+    grant: CustomerJourneyAccessGrant,
+    *,
+    now: datetime | None = None,
+    album_access_authorized: bool = False,
+) -> JourneyAccessGrantResponse:
+    ts = now or datetime.now(UTC)
+    grant_status: Literal["active", "expired", "revoked"]
     if grant.revoked_at is not None:
         grant_status = "revoked"
-    elif grant.expires_at <= now:
+    elif grant.expires_at <= ts:
         grant_status = "expired"
     else:
         grant_status = "active"
@@ -158,9 +178,64 @@ def _to_grant_response(grant: CustomerJourneyAccessGrant) -> JourneyAccessGrantR
         expiresAt=grant.expires_at,
         revokedAt=grant.revoked_at,
         replacedByGrantId=grant.replaced_by_grant_id,
+        authorizedAlbumGrantId=grant.authorized_album_grant_id,
+        albumAccessAuthorized=album_access_authorized and grant_status == "active",
         createdAt=grant.created_at,
         lastAccessedAt=grant.last_accessed_at,
     )
+
+
+def _get_published_linked_album(
+    db: Session,
+    tenant_id: UUID,
+    booking_id: UUID,
+) -> PhotoAlbum | None:
+    job = db.scalar(
+        select(PhotoProductionJob).where(
+            PhotoProductionJob.tenant_id == tenant_id,
+            PhotoProductionJob.service_booking_id == booking_id,
+        )
+    )
+    if job is None or job.photo_album_id is None:
+        return None
+    album = db.scalar(
+        select(PhotoAlbum).where(
+            PhotoAlbum.tenant_id == tenant_id,
+            PhotoAlbum.id == job.photo_album_id,
+        )
+    )
+    if album is None or album.status != PhotoAlbumStatus.PUBLISHED.value:
+        return None
+    return album
+
+
+def _active_album_grant_ids_for_booking(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    published_album: PhotoAlbum | None,
+    grants: list[CustomerJourneyAccessGrant],
+    now: datetime,
+) -> set[UUID]:
+    if published_album is None:
+        return set()
+    token_ids = [
+        g.authorized_album_grant_id
+        for g in grants
+        if g.authorized_album_grant_id is not None
+    ]
+    if not token_ids:
+        return set()
+    active_tokens = db.scalars(
+        select(PhotoAlbumAccessToken.id).where(
+            PhotoAlbumAccessToken.tenant_id == tenant_id,
+            PhotoAlbumAccessToken.album_id == published_album.id,
+            PhotoAlbumAccessToken.id.in_(token_ids),
+            PhotoAlbumAccessToken.revoked_at.is_(None),
+            PhotoAlbumAccessToken.expires_at > now,
+        )
+    )
+    return set(active_tokens)
 
 
 def _get_booking_or_404(
@@ -205,6 +280,7 @@ def list_booking_journey_access(
     booking_id: UUID,
 ) -> BookingJourneyAccessOverviewResponse:
     booking = _get_booking_or_404(db, ctx.tenant_id, booking_id)
+    now = datetime.now(UTC)
     grants = list(
         db.scalars(
             select(CustomerJourneyAccessGrant)
@@ -215,11 +291,31 @@ def list_booking_journey_access(
             .order_by(CustomerJourneyAccessGrant.created_at.desc())
         )
     )
+    published_album = _get_published_linked_album(db, ctx.tenant_id, booking.id)
+    active_alb_ids = _active_album_grant_ids_for_booking(
+        db,
+        tenant_id=ctx.tenant_id,
+        published_album=published_album,
+        grants=grants,
+        now=now,
+    )
     return BookingJourneyAccessOverviewResponse(
         serviceBookingId=booking.id,
         bookingCode=booking.booking_code,
         customerPreparationNotes=booking.customer_preparation_notes,
-        grants=[_to_grant_response(g) for g in grants],
+        linkedAlbumReadyToAuthorize=published_album is not None,
+        linkedAlbumTitle=published_album.title if published_album else None,
+        grants=[
+            _to_grant_response(
+                g,
+                now=now,
+                album_access_authorized=(
+                    g.authorized_album_grant_id is not None
+                    and g.authorized_album_grant_id in active_alb_ids
+                ),
+            )
+            for g in grants
+        ],
     )
 
 
@@ -268,6 +364,15 @@ def create_journey_access_grant(
             old_g.revoked_at = now
             old_g.revoked_by_user_id = ctx.user_id
             old_g.replaced_by_grant_id = new_grant.id
+            if old_g.authorized_album_grant_id is not None:
+                revoke_album_grant_in_transaction(
+                    db,
+                    tenant_id=ctx.tenant_id,
+                    album_grant_id=old_g.authorized_album_grant_id,
+                    revoked_by_user_id=ctx.user_id,
+                    now=now,
+                    reason="Journey grant replaced; dedicated journey album access revoked.",
+                )
             record_journey_event(
                 db,
                 tenant_id=ctx.tenant_id,
@@ -321,8 +426,18 @@ def revoke_journey_access_grant(
         raise ResourceNotFoundError("Customer journey access link was not found for this booking.")
 
     if grant.revoked_at is None:
-        grant.revoked_at = datetime.now(UTC)
+        now = datetime.now(UTC)
+        grant.revoked_at = now
         grant.revoked_by_user_id = ctx.user_id
+        if grant.authorized_album_grant_id is not None:
+            revoke_album_grant_in_transaction(
+                db,
+                tenant_id=ctx.tenant_id,
+                album_grant_id=grant.authorized_album_grant_id,
+                revoked_by_user_id=ctx.user_id,
+                now=now,
+                reason="Journey grant revoked; dedicated journey album access revoked.",
+            )
         record_journey_event(
             db,
             tenant_id=ctx.tenant_id,
@@ -334,7 +449,7 @@ def revoke_journey_access_grant(
         )
         db.commit()
 
-    return _to_grant_response(grant)
+    return _to_grant_response(grant, album_access_authorized=False)
 
 
 def replace_journey_access_grant(
@@ -379,6 +494,15 @@ def replace_journey_access_grant(
     if old_grant.revoked_at is None:
         old_grant.revoked_at = now
         old_grant.revoked_by_user_id = ctx.user_id
+    if old_grant.authorized_album_grant_id is not None:
+        revoke_album_grant_in_transaction(
+            db,
+            tenant_id=ctx.tenant_id,
+            album_grant_id=old_grant.authorized_album_grant_id,
+            revoked_by_user_id=ctx.user_id,
+            now=now,
+            reason="Journey grant replaced; dedicated journey album access revoked.",
+        )
     old_grant.replaced_by_grant_id = new_grant.id
 
     record_journey_event(
@@ -409,6 +533,134 @@ def replace_journey_access_grant(
         accessToken=raw_token,
         portalPath=portal_path,
     )
+
+
+def authorize_journey_album_access(
+    db: Session,
+    ctx: TenantContext,
+    *,
+    booking_id: UUID,
+    grant_id: UUID,
+    payload: AuthorizeJourneyAlbumRequest,
+) -> JourneyAccessGrantResponse:
+    """Explicitly authorize the booking's published linked album for one specific journey grant."""
+    if PermissionCode.PHOTO_ACCESS_MANAGE.value not in ctx.permissions:
+        raise AuthorizationError(
+            "Authorizing album access requires photo.access:manage permission."
+        )
+
+    booking = _get_booking_or_404(db, ctx.tenant_id, booking_id, for_update=True)
+    grant = db.scalar(
+        select(CustomerJourneyAccessGrant)
+        .where(
+            CustomerJourneyAccessGrant.tenant_id == ctx.tenant_id,
+            CustomerJourneyAccessGrant.service_booking_id == booking.id,
+            CustomerJourneyAccessGrant.id == grant_id,
+        )
+        .with_for_update()
+    )
+    if grant is None:
+        raise ResourceNotFoundError("Customer journey access link was not found for this booking.")
+
+    now = datetime.now(UTC)
+    if grant.revoked_at is not None or grant.expires_at <= now:
+        raise InvalidStateTransitionError(
+            "Cannot authorize album access for a revoked or expired customer journey link."
+        )
+
+    published_album = _get_published_linked_album(db, ctx.tenant_id, booking.id)
+    if published_album is None:
+        raise InvalidStateTransitionError(
+            "Booking has no published linked photo album ready for customer authorization."
+        )
+
+    target_expiry = grant.expires_at
+    if payload.expires_in_hours is not None:
+        requested = now + timedelta(hours=payload.expires_in_hours)
+        if requested < target_expiry:
+            target_expiry = requested
+
+    if grant.authorized_album_grant_id is not None:
+        revoke_album_grant_in_transaction(
+            db,
+            tenant_id=ctx.tenant_id,
+            album_grant_id=grant.authorized_album_grant_id,
+            revoked_by_user_id=ctx.user_id,
+            now=now,
+            reason="Replaced by newly authorized journey album grant.",
+        )
+
+    dedicated_token = create_dedicated_album_grant_for_journey(
+        db,
+        ctx,
+        album_id=published_album.id,
+        expires_at=target_expiry,
+        allow_download=payload.allow_download,
+        label=f"Journey {booking.booking_code} ({str(grant.id)[:8]})",
+    )
+    grant.authorized_album_grant_id = dedicated_token.id
+    record_journey_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        service_booking_id=booking.id,
+        grant_id=grant.id,
+        event_type=JourneyEventType.ALBUM_ACCESS_AUTHORIZED,
+        actor_type=JourneyActorType.STAFF,
+        actor_user_id=ctx.user_id,
+        details=f"Authorized dedicated album grant {dedicated_token.id}",
+    )
+    db.commit()
+    return _to_grant_response(grant, now=now, album_access_authorized=True)
+
+
+def revoke_journey_album_access(
+    db: Session,
+    ctx: TenantContext,
+    *,
+    booking_id: UUID,
+    grant_id: UUID,
+) -> JourneyAccessGrantResponse:
+    """Revoke ONLY this journey grant's dedicated album authorization."""
+    if PermissionCode.PHOTO_ACCESS_MANAGE.value not in ctx.permissions:
+        raise AuthorizationError(
+            "Revoking album access requires photo.access:manage permission."
+        )
+
+    booking = _get_booking_or_404(db, ctx.tenant_id, booking_id, for_update=True)
+    grant = db.scalar(
+        select(CustomerJourneyAccessGrant)
+        .where(
+            CustomerJourneyAccessGrant.tenant_id == ctx.tenant_id,
+            CustomerJourneyAccessGrant.service_booking_id == booking.id,
+            CustomerJourneyAccessGrant.id == grant_id,
+        )
+        .with_for_update()
+    )
+    if grant is None:
+        raise ResourceNotFoundError("Customer journey access link was not found for this booking.")
+
+    now = datetime.now(UTC)
+    if grant.authorized_album_grant_id is not None:
+        revoke_album_grant_in_transaction(
+            db,
+            tenant_id=ctx.tenant_id,
+            album_grant_id=grant.authorized_album_grant_id,
+            revoked_by_user_id=ctx.user_id,
+            now=now,
+            reason="Staff revoked journey-specific album authorization.",
+        )
+        record_journey_event(
+            db,
+            tenant_id=ctx.tenant_id,
+            service_booking_id=booking.id,
+            grant_id=grant.id,
+            event_type=JourneyEventType.ALBUM_ACCESS_REVOKED,
+            actor_type=JourneyActorType.STAFF,
+            actor_user_id=ctx.user_id,
+        )
+        db.commit()
+
+    return _to_grant_response(grant, now=now, album_access_authorized=False)
 
 
 def update_customer_preparation_notes(

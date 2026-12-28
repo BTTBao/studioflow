@@ -37,6 +37,13 @@ class UpdateCustomerPreparationRequest(_CamelModel):
     )
 
 
+class AuthorizeJourneyAlbumRequest(_CamelModel):
+    allow_download: bool = Field(default=True, alias="allowDownload")
+    expires_in_hours: int | None = Field(
+        default=None, ge=1, le=2160, alias="expiresInHours"
+    )
+
+
 class JourneyAccessGrantResponse(_CamelModel):
     id: UUID
     service_booking_id: UUID = Field(alias="serviceBookingId")
@@ -45,6 +52,10 @@ class JourneyAccessGrantResponse(_CamelModel):
     expires_at: datetime = Field(alias="expiresAt")
     revoked_at: datetime | None = Field(default=None, alias="revokedAt")
     replaced_by_grant_id: UUID | None = Field(default=None, alias="replacedByGrantId")
+    authorized_album_grant_id: UUID | None = Field(
+        default=None, alias="authorizedAlbumGrantId"
+    )
+    album_access_authorized: bool = Field(default=False, alias="albumAccessAuthorized")
     created_at: datetime = Field(alias="createdAt")
     last_accessed_at: datetime | None = Field(default=None, alias="lastAccessedAt")
 
@@ -61,6 +72,10 @@ class BookingJourneyAccessOverviewResponse(_CamelModel):
     customer_preparation_notes: str | None = Field(
         default=None, alias="customerPreparationNotes"
     )
+    linked_album_ready_to_authorize: bool = Field(
+        default=False, alias="linkedAlbumReadyToAuthorize"
+    )
+    linked_album_title: str | None = Field(default=None, alias="linkedAlbumTitle")
     grants: list[JourneyAccessGrantResponse]
 
 

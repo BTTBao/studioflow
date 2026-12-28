@@ -737,7 +737,8 @@ def test_c3_read_models_state_projection_multi_session_reschedule_and_album_isol
             assert v_prod.json()["journeyStage"] == "production_in_progress"
             assert v_prod.json()["albumAvailability"] == "preparing"
 
-            # Update edited count and move to ready_for_review
+            # Update edited count and move to ready_for_review WITHOUT album authorization yet:
+            # MUST NOT advertise customer_review_available or album_ready before real album auth!
             upd_job = client.patch(
                 f"/api/v1/studio/production-jobs/{job['id']}",
                 headers=owner_h,
@@ -752,10 +753,9 @@ def test_c3_read_models_state_projection_multi_session_reschedule_and_album_isol
             )
             assert tr2.status_code == 200
             job = tr2.json()
-            assert (
-                customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()["journeyStage"]
-                == "customer_review_available"
-            )
+            v_review_no_auth = customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()
+            assert v_review_no_auth["journeyStage"] == "production_in_progress"
+            assert v_review_no_auth["albumAvailability"] == "preparing"
 
             # Create & link DRAFT album -> still preparing, open-session rejected (403)
             linked_album = client.post(
@@ -768,11 +768,11 @@ def test_c3_read_models_state_projection_multi_session_reschedule_and_album_isol
                 headers=owner_h,
                 files={"file": ("p1.jpg", _make_tiny_jpeg_bytes(), "image/jpeg")},
             ).json()
-            client.post(
+            asset2 = client.post(
                 f"/api/v1/photo-albums/{linked_album['id']}/assets",
                 headers=owner_h,
                 files={"file": ("p2.jpg", _make_tiny_jpeg_bytes(), "image/jpeg")},
-            )
+            ).json()
             link_res = client.post(
                 f"/api/v1/studio/production-jobs/{job['id']}/link-album",
                 headers=owner_h,
@@ -788,16 +788,26 @@ def test_c3_read_models_state_projection_multi_session_reschedule_and_album_isol
                 == 403
             )
 
-            # Publish album WITHOUT album access grant -> access_revoked, open-session still 403!
+            # Publish album & issue an UNRELATED standalone album link:
+            # Journey MUST NOT silently hijack the standalone album grant!
             assert (
                 client.post(
                     f"/api/v1/photo-albums/{linked_album['id']}/publish", headers=owner_h
                 ).status_code
                 == 200
             )
-            v_no_grant = customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()
-            assert v_no_grant["albumAvailability"] == "access_revoked"
-            assert v_no_grant["albums"] == []
+            standalone_grant_res = client.post(
+                f"/api/v1/photo-albums/{linked_album['id']}/access-links",
+                headers=owner_h,
+                json={"expiresInHours": 72, "allowDownload": True},
+            )
+            assert standalone_grant_res.status_code == 201
+            standalone_token = standalone_grant_res.json()["accessToken"]
+
+            v_unauth_journey = customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()
+            assert v_unauth_journey["journeyStage"] == "production_in_progress"
+            assert v_unauth_journey["albumAvailability"] == "preparing"
+            assert v_unauth_journey["albums"] == []
             assert (
                 customer_client.post(
                     f"/api/v1/portal/journey/{journey_id}/albums/{linked_album['id']}/open-session"
@@ -805,36 +815,65 @@ def test_c3_read_models_state_projection_multi_session_reschedule_and_album_isol
                 == 403
             )
 
-            # Explicitly issue album grant -> album_ready + bridge + favorites & download work!
-            alb_grant_res = client.post(
-                f"/api/v1/photo-albums/{linked_album['id']}/access-links",
+            # Explicitly authorize album access FOR THIS SPECIFIC JOURNEY GRANT:
+            # Now job=ready_for_review + authorized album -> customer_review_available!
+            auth_alb_res = client.post(
+                f"/api/v1/studio/service-bookings/{bk_id}/journey-access/{journey_id}/authorize-album",
                 headers=owner_h,
-                json={"expiresInHours": 72, "allowDownload": True},
+                json={"allowDownload": True},
             )
-            assert alb_grant_res.status_code == 201
-            alb_grant_id = alb_grant_res.json()["grant"]["id"]
+            assert auth_alb_res.status_code == 200, auth_alb_res.text
+            dedicated_alb_grant_id = auth_alb_res.json()["authorizedAlbumGrantId"]
+            assert dedicated_alb_grant_id is not None
+            assert dedicated_alb_grant_id != standalone_grant_res.json()["grant"]["id"]
 
-            v_ready = customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()
-            assert v_ready["journeyStage"] == "album_ready"
-            assert v_ready["albumAvailability"] == "ready"
-            assert len(v_ready["albums"]) == 1
-            assert v_ready["albums"][0]["photoCount"] == 2
+            v_review_ready = customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()
+            assert v_review_ready["journeyStage"] == "customer_review_available"
+            assert v_review_ready["albumAvailability"] == "ready"
+            assert len(v_review_ready["albums"]) == 1
+            assert v_review_ready["albums"][0]["photoCount"] == 2
 
-            # Cover thumbnail streams cleanly
+            # A SECOND journey grant on the same booking does NOT inherit this album authorization!
+            g2 = client.post(
+                f"/api/v1/studio/service-bookings/{bk_id}/journey-access",
+                headers=owner_h,
+                json={"expiresInDays": 7},
+            ).json()
+            with TestClient(app) as second_journey_client:
+                assert (
+                    second_journey_client.post(
+                        f"/api/v1/portal/journey/{g2['grant']['id']}/exchange",
+                        json={"accessToken": g2["accessToken"]},
+                    ).status_code
+                    == 200
+                )
+                assert (
+                    second_journey_client.get(f"/api/v1/portal/journey/{g2['grant']['id']}").json()[
+                        "albums"
+                    ]
+                    == []
+                )
+                assert (
+                    second_journey_client.post(
+                        f"/api/v1/portal/journey/{g2['grant']['id']}/albums/{linked_album['id']}/open-session"
+                    ).status_code
+                    == 403
+                )
+
+            # Cover thumbnail streams cleanly for authorized journey
             cov = customer_client.get(
                 f"/api/v1/portal/journey/{journey_id}/albums/{linked_album['id']}/cover"
             )
             assert cov.status_code == 200
             assert cov.headers["content-type"] == "image/jpeg"
 
-            # Open album gallery session via journey bridge
+            # Open album gallery session via journey bridge & favorite asset1
             br = customer_client.post(
                 f"/api/v1/portal/journey/{journey_id}/albums/{linked_album['id']}/open-session"
             )
             assert br.status_code == 200, br.text
             assert br.cookies.get("sf_portal_session")
 
-            # Existing Photo Delivery APIs work with favorites & download
             alb_view = customer_client.get(f"/api/v1/portal/albums/{linked_album['id']}")
             assert alb_view.status_code == 200
             assert (
@@ -848,42 +887,80 @@ def test_c3_read_models_state_projection_multi_session_reschedule_and_album_isol
             )
             assert dl.status_code == 200
 
-            # Deliver production job -> delivered stage
-            tr3 = client.post(
-                f"/api/v1/studio/production-jobs/{job['id']}/transition",
-                headers=owner_h,
-                json={"expectedVersion": job["version"], "targetStatus": "ready_for_delivery"},
-            )
-            assert tr3.status_code == 200
-            job = tr3.json()
-            deliv = client.post(
-                f"/api/v1/studio/production-jobs/{job['id']}/deliver",
-                headers=owner_h,
-                json={"expectedVersion": job["version"]},
-            )
-            assert deliv.status_code == 200, deliv.text
-            v_deliv = customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()
-            assert v_deliv["journeyStage"] == "delivered"
-            assert v_deliv["albumAvailability"] == "delivered"
+            # Independent standalone album session favorites asset2 ONLY -> ZERO collision!
+            with TestClient(app) as standalone_client:
+                assert (
+                    standalone_client.post(
+                        "/api/v1/portal/photo-sessions/exchange",
+                        json={"accessToken": standalone_token},
+                    ).status_code
+                    == 200
+                )
+                st_before = standalone_client.get(
+                    f"/api/v1/portal/albums/{linked_album['id']}"
+                ).json()
+                assert st_before["favoriteCount"] == 0
+                assert (
+                    standalone_client.put(
+                        f"/api/v1/portal/albums/{linked_album['id']}/assets/{asset2['id']}/favorite"
+                    ).status_code
+                    == 200
+                )
 
-            # Revoke album grant -> immediately revokes album access even while journey grant active
-            assert (
-                client.post(
-                    f"/api/v1/photo-albums/{linked_album['id']}/access-links/{alb_grant_id}/revoke",
+                # Journey still sees only asset1 favorited (count == 1)
+                j_favs = customer_client.get(
+                    f"/api/v1/portal/albums/{linked_album['id']}/favorites"
+                ).json()
+                assert j_favs["assetIds"] == [asset1["id"]]
+                st_favs = standalone_client.get(
+                    f"/api/v1/portal/albums/{linked_album['id']}/favorites"
+                ).json()
+                assert st_favs["assetIds"] == [asset2["id"]]
+
+                # Transition to ready_for_delivery -> album_ready; deliver -> delivered
+                tr3 = client.post(
+                    f"/api/v1/studio/production-jobs/{job['id']}/transition",
                     headers=owner_h,
-                ).status_code
-                == 200
-            )
-            assert (
-                customer_client.get(f"/api/v1/portal/albums/{linked_album['id']}").status_code
-                == 403
-            )
-            assert (
-                customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()[
-                    "albumAvailability"
-                ]
-                == "access_revoked"
-            )
+                    json={"expectedVersion": job["version"], "targetStatus": "ready_for_delivery"},
+                )
+                assert tr3.status_code == 200
+                job = tr3.json()
+                assert (
+                    customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()[
+                        "journeyStage"
+                    ]
+                    == "album_ready"
+                )
+                deliv = client.post(
+                    f"/api/v1/studio/production-jobs/{job['id']}/deliver",
+                    headers=owner_h,
+                    json={"expectedVersion": job["version"]},
+                )
+                assert deliv.status_code == 200, deliv.text
+                v_deliv = customer_client.get(f"/api/v1/portal/journey/{journey_id}").json()
+                assert v_deliv["journeyStage"] == "delivered"
+                assert v_deliv["albumAvailability"] == "delivered"
+
+                # Revoking the JOURNEY GRANT immediately invalidates the journey-derived album
+                # session while leaving the unrelated standalone album grant 100% ACTIVE!
+                assert (
+                    client.post(
+                        f"/api/v1/studio/service-bookings/{bk_id}/journey-access/{journey_id}/revoke",
+                        headers=owner_h,
+                    ).status_code
+                    == 200
+                )
+                assert (
+                    customer_client.get(f"/api/v1/portal/journey/{journey_id}").status_code == 403
+                )
+                assert (
+                    customer_client.get(f"/api/v1/portal/albums/{linked_album['id']}").status_code
+                    == 403
+                )
+                # Standalone album session still works with its own independent favorite intact!
+                st_after = standalone_client.get(f"/api/v1/portal/albums/{linked_album['id']}")
+                assert st_after.status_code == 200
+                assert st_after.json()["favoriteCount"] == 1
 
         # 6. Verify cancelled booking projection
         bk_cancel = _create_draft_service_booking(
