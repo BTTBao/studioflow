@@ -963,6 +963,7 @@ export function PublicStudioRenderer({
           <PublicBookingInquiryForm
             site={site}
             initialServiceSlug={section.serviceSlug}
+            resolveMedia={resolveMedia}
             onBackToHome={() => navigateAndClose({ kind: "home" })}
           />
         )}

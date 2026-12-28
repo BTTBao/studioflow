@@ -1,6 +1,7 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   PublicInquirySubmitError,
+  resolvePublicApiUrl,
   submitPublicBookingInquiry,
   type PublicBookingInquiryReceiptDTO,
   type PublicStudioSiteDTO,
@@ -9,15 +10,24 @@ import {
 interface PublicBookingInquiryFormProps {
   site: PublicStudioSiteDTO;
   initialServiceSlug?: string | null;
+  resolveMedia?: (url: string | null) => string | null;
   onBackToHome: () => void;
 }
 
-const TIME_SLOT_OPTIONS = [
-  { value: "", label: "Linh hoạt — để studio tư vấn khung giờ phù hợp" },
-  { value: "Buổi sáng (09:00 - 12:00)", label: "Buổi sáng (09:00 - 12:00)" },
-  { value: "Buổi chiều (13:30 - 17:30)", label: "Buổi chiều (13:30 - 17:30)" },
-  { value: "Cuối ngày (17:30 - 20:00)", label: "Cuối ngày (17:30 - 20:00)" },
+const TIME_SLOT_OPTIONS: Array<{ value: string; title: string; detail: string }> = [
+  { value: "Buổi sáng (09:00 - 12:00)", title: "Buổi sáng", detail: "09:00 – 12:00" },
+  { value: "Buổi chiều (13:30 - 17:30)", title: "Buổi chiều", detail: "13:30 – 17:30" },
+  { value: "Cuối ngày (17:30 - 20:00)", title: "Cuối ngày", detail: "17:30 – 20:00" },
+  { value: "", title: "Linh hoạt", detail: "Studio tư vấn giờ" },
 ];
+
+const FIELD_ANCHOR_ID: Record<string, string> = {
+  preferredDate: "ps-inq-date",
+  customerName: "ps-inq-name",
+  customerPhone: "ps-inq-phone",
+  customerEmail: "ps-inq-email",
+  privacyConsent: "ps-inq-consent",
+};
 
 function getTodayVnYmd(): string {
   const fmt = new Intl.DateTimeFormat("en-CA", {
@@ -46,16 +56,40 @@ function makeIdempotencyKey(): string {
 }
 
 function formatVietnameseDate(ymd: string): string {
-  const parts = ymd.split("-");
-  if (parts.length !== 3) return ymd;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  const parts = ymd.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return ymd;
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  return new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(dt);
+}
+
+function formatVnd(amount: number): string {
+  return `${new Intl.NumberFormat("vi-VN").format(amount)}\u00A0₫`;
+}
+
+function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} phút`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m > 0 ? `${h} giờ ${m} phút` : `${h} giờ`;
 }
 
 export function PublicBookingInquiryForm({
   site,
   initialServiceSlug,
+  resolveMedia,
   onBackToHome,
 }: PublicBookingInquiryFormProps) {
+  const resolveSrc = (url: string | null | undefined): string | null => {
+    if (!url) return null;
+    if (resolveMedia) return resolveMedia(url);
+    return resolvePublicApiUrl(url);
+  };
+
   const todayVn = useMemo(() => getTodayVnYmd(), []);
   const maxDateVn = useMemo(() => addDaysYmd(todayVn, 365), [todayVn]);
   const defaultDateVn = useMemo(() => addDaysYmd(todayVn, 7), [todayVn]);
@@ -78,40 +112,156 @@ export function PublicBookingInquiryForm({
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => makeIdempotencyKey());
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<PublicBookingInquiryReceiptDTO | null>(null);
 
-  function validate(): Record<string, string> {
+  const errorSummaryRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedService = useMemo(
+    () => site.services.find((s) => s.slug === serviceSlug) ?? null,
+    [serviceSlug, site.services],
+  );
+
+  // Authorized studio photography: selected service cover -> hero -> first portfolio photo
+  const leadPhoto = useMemo(() => {
+    if (selectedService?.imageUrl) {
+      const src = resolveSrc(selectedService.imageUrl);
+      if (src) {
+        return {
+          src,
+          alt: selectedService.name,
+          caption: selectedService.name,
+        };
+      }
+    }
+    const heroSrc = resolveSrc(site.heroImageUrl);
+    if (heroSrc) {
+      return {
+        src: heroSrc,
+        alt: site.displayName,
+        caption: site.tagline || site.displayName,
+      };
+    }
+    const firstPort = site.portfolio[0];
+    if (firstPort) {
+      const portSrc = resolveSrc(firstPort.imageUrl) ?? resolveSrc(firstPort.thumbnailUrl);
+      if (portSrc) {
+        return {
+          src: portSrc,
+          alt: firstPort.altText || site.displayName,
+          caption: firstPort.title || site.tagline || site.displayName,
+        };
+      }
+    }
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedService, site.heroImageUrl, site.portfolio, site.displayName, site.tagline]);
+
+  // Up to 2 secondary authorized portfolio photographs distinct from the lead photo
+  const secondaryPhotos = useMemo(() => {
+    const assetKey = (url: string | null | undefined) =>
+      (url ?? "").split("?")[0].replace(/\/(thumbnail|image)$/, "");
+    const leadKey = assetKey(leadPhoto?.src);
+    const picks: Array<{ id: string; src: string; alt: string }> = [];
+    for (const item of site.portfolio) {
+      const src = resolveSrc(item.thumbnailUrl) ?? resolveSrc(item.imageUrl);
+      if (!src || assetKey(src) === leadKey) continue;
+      picks.push({ id: item.id, src, alt: item.altText || item.title || site.displayName });
+      if (picks.length >= 2) break;
+    }
+    return picks;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leadPhoto?.src, site.portfolio, site.displayName]);
+
+  const isDirty = Boolean(
+    !receipt &&
+      (customerName.trim() || customerPhone.trim() || customerEmail.trim() || customerMessage.trim()),
+  );
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  function validateField(name: string, nextVal?: string | boolean): string | null {
+    switch (name) {
+      case "customerName": {
+        const v = (typeof nextVal === "string" ? nextVal : customerName).trim();
+        return v.length < 2 ? "Nhập họ và tên của bạn (tối thiểu 2 ký tự)." : null;
+      }
+      case "customerPhone": {
+        const raw = typeof nextVal === "string" ? nextVal : customerPhone;
+        const digits = raw.replace(/[^0-9]/g, "");
+        return digits.length < 7 || digits.length > 15
+          ? "Nhập số điện thoại liên hệ hợp lệ (7–15 chữ số)."
+          : null;
+      }
+      case "customerEmail": {
+        const v = (typeof nextVal === "string" ? nextVal : customerEmail).trim();
+        return v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)
+          ? "Kiểm tra lại định dạng email (ví dụ: tenban@email.com)."
+          : null;
+      }
+      case "preferredDate": {
+        const v = typeof nextVal === "string" ? nextVal : preferredDate;
+        if (!v || v < todayVn) return "Chọn ngày chụp dự kiến từ hôm nay trở đi.";
+        if (v > maxDateVn) return "Chọn ngày chụp trong vòng 12 tháng tới.";
+        return null;
+      }
+      case "privacyConsent": {
+        const v = typeof nextVal === "boolean" ? nextVal : privacyConsent;
+        return !v ? "Đánh dấu đồng ý để studio có thể liên hệ tư vấn." : null;
+      }
+      default:
+        return null;
+    }
+  }
+
+  function validateAll(): Record<string, string> {
     const errs: Record<string, string> = {};
-    if (customerName.trim().length < 2) {
-      errs.customerName = "Vui lòng nhập họ và tên (tối thiểu 2 ký tự).";
-    }
-    const digits = customerPhone.replace(/[^0-9]/g, "");
-    if (digits.length < 7 || digits.length > 15) {
-      errs.customerPhone = "Vui lòng nhập số điện thoại liên hệ hợp lệ (7–15 chữ số).";
-    }
-    if (customerEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customerEmail.trim())) {
-      errs.customerEmail = "Địa chỉ email không đúng định dạng.";
-    }
-    if (!preferredDate || preferredDate < todayVn) {
-      errs.preferredDate = "Ngày chụp dự kiến cần từ hôm nay trở đi.";
-    } else if (preferredDate > maxDateVn) {
-      errs.preferredDate = "Ngày chụp dự kiến không vượt quá 12 tháng tới.";
-    }
-    if (!privacyConsent) {
-      errs.privacyConsent = "Vui lòng xác nhận đồng ý để studio liên hệ tư vấn.";
+    for (const key of [
+      "preferredDate",
+      "customerName",
+      "customerPhone",
+      "customerEmail",
+      "privacyConsent",
+    ]) {
+      const msg = validateField(key);
+      if (msg) errs[key] = msg;
     }
     return errs;
+  }
+
+  function handleBlur(field: string) {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    const msg = validateField(field);
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (msg) next[field] = msg;
+      else delete next[field];
+      return next;
+    });
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (site.isPreview || submitting) return;
 
-    const errs = validate();
+    const errs = validateAll();
     setFieldErrors(errs);
     setSubmitError(null);
-    if (Object.keys(errs).length > 0) return;
+    if (Object.keys(errs).length > 0) {
+      window.requestAnimationFrame(() => {
+        errorSummaryRef.current?.focus();
+      });
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -135,7 +285,7 @@ export function PublicBookingInquiryForm({
       if (err instanceof PublicInquirySubmitError) {
         if (err.code === "DUPLICATE_INQUIRY_SUBMISSION") {
           setSubmitError(
-            "Bạn vừa gửi một yêu cầu đặt lịch tương tự gần đây. Studio đã ghi nhận và sẽ sớm liên hệ lại.",
+            "Bạn vừa gửi một yêu cầu tương tự gần đây. Studio đã ghi nhận yêu cầu trước đó và sẽ liên hệ lại với bạn.",
           );
         } else if (err.status === 429 || err.code === "RATE_LIMIT_EXCEEDED") {
           setSubmitError(
@@ -146,7 +296,7 @@ export function PublicBookingInquiryForm({
         }
       } else {
         setSubmitError(
-          "Không thể kết nối đến máy chủ. Bạn có thể nhấn Gửi lại — hệ thống đảm bảo không tạo yêu cầu trùng lặp.",
+          "Không thể kết nối đến máy chủ. Hãy nhấn Gửi lại — hệ thống đảm bảo không tạo yêu cầu trùng lặp.",
         );
       }
     } finally {
@@ -158,6 +308,7 @@ export function PublicBookingInquiryForm({
     setReceipt(null);
     setSubmitError(null);
     setFieldErrors({});
+    setTouched({});
     setCustomerMessage("");
     setIdempotencyKey(makeIdempotencyKey());
   }
@@ -213,35 +364,133 @@ export function PublicBookingInquiryForm({
     );
   }
 
-  return (
-    <section className="ps-section" style={{ borderTop: "none" }} data-testid="public-inquiry-page">
-      <div className="ps-container">
-        <div className="ps-section-head">
-          <div>
-            <h1 className="ps-section-title">Gửi yêu cầu đặt lịch</h1>
-            <p className="ps-section-subtitle">
-              Để lại thông tin và ngày chụp mong muốn. Đội ngũ {site.displayName} sẽ kiểm tra lịch
-              trống và liên hệ xác nhận trực tiếp với bạn — không cần tạo tài khoản và không thu phí
-              trực tuyến.
-            </p>
-          </div>
-        </div>
+  const errorEntries = Object.entries(fieldErrors);
 
-        <div className="ps-inquiry-layout">
-          <div className="ps-inquiry-card">
+  return (
+    <section className="ps-book-section" data-testid="public-inquiry-page">
+      <div className="ps-container">
+        <div className="ps-book-grid">
+          {/* Left Column: Photography-Led Editorial Showcase */}
+          <aside className="ps-book-visual" aria-label={`Không gian ảnh ${site.displayName}`}>
+            {leadPhoto ? (
+              <figure className="ps-book-lead-figure">
+                <div className="ps-book-lead-frame">
+                  <img
+                    src={leadPhoto.src}
+                    alt={leadPhoto.alt}
+                    width={640}
+                    height={800}
+                    fetchPriority="high"
+                    className="ps-book-lead-img"
+                  />
+                </div>
+                {leadPhoto.caption && (
+                  <figcaption className="ps-book-lead-caption">{leadPhoto.caption}</figcaption>
+                )}
+              </figure>
+            ) : (
+              <div className="ps-book-monogram-panel">
+                <span className="ps-book-monogram-mark" aria-hidden="true">
+                  {(site.displayName.trim()[0] || "S").toUpperCase()}
+                </span>
+                <span className="ps-book-monogram-name" translate="no">
+                  {site.displayName}
+                </span>
+                {site.tagline && <p className="ps-book-monogram-tag">{site.tagline}</p>}
+              </div>
+            )}
+
+            {secondaryPhotos.length > 0 && (
+              <div
+                className={`ps-book-diptych${secondaryPhotos.length === 1 ? " is-single" : ""}`}
+                aria-label="Ảnh thực tế từ bộ sưu tập của studio"
+              >
+                {secondaryPhotos.map((photo) => (
+                  <div key={photo.id} className="ps-book-diptych-frame">
+                    <img
+                      src={photo.src}
+                      alt={photo.alt}
+                      width={360}
+                      height={270}
+                      loading="lazy"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(site.contact.businessAddress || site.contact.openingHours || site.contact.phone) && (
+              <div className="ps-book-studio-coords">
+                {site.contact.businessAddress && (
+                  <div className="ps-book-coord">
+                    <span className="ps-book-coord-label">Không gian studio</span>
+                    <span className="ps-book-coord-value">{site.contact.businessAddress}</span>
+                  </div>
+                )}
+                {site.contact.openingHours && (
+                  <div className="ps-book-coord">
+                    <span className="ps-book-coord-label">Giờ đón khách</span>
+                    <span className="ps-book-coord-value">{site.contact.openingHours}</span>
+                  </div>
+                )}
+                {site.contact.phone && (
+                  <div className="ps-book-coord">
+                    <span className="ps-book-coord-label">Trao đổi trực tiếp</span>
+                    <span className="ps-book-coord-value">
+                      <a href={`tel:${site.contact.phone.replace(/\s+/g, "")}`}>
+                        {site.contact.phone}
+                      </a>
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+
+          {/* Right Column: Refined Editorial Inquiry Canvas */}
+          <div className="ps-book-canvas">
+            <header className="ps-book-header">
+              <h1 className="ps-book-title">Đặt lịch tư vấn chụp ảnh</h1>
+              <p className="ps-book-intro">
+                Chia sẻ gói chụp và thời gian dự kiến — đội ngũ{" "}
+                <span translate="no">{site.displayName}</span> sẽ kiểm tra lịch trống và liên hệ xác
+                nhận trực tiếp cùng bạn.
+              </p>
+            </header>
+
             {submitError && (
               <div
                 className="ps-alert-error"
                 role="alert"
-                style={{ marginBottom: "1.25rem" }}
                 data-testid="public-inquiry-error"
               >
                 {submitError}
               </div>
             )}
 
+            {errorEntries.length > 0 && (
+              <div
+                ref={errorSummaryRef}
+                tabIndex={-1}
+                role="alert"
+                className="ps-error-summary"
+                data-testid="public-inquiry-error-summary"
+              >
+                <p className="ps-error-summary-title">
+                  Vui lòng hoàn thiện {errorEntries.length} mục trước khi gửi yêu cầu:
+                </p>
+                <ul>
+                  {errorEntries.map(([key, msg]) => (
+                    <li key={key}>
+                      <a href={`#${FIELD_ANCHOR_ID[key] ?? "ps-inq-name"}`}>{msg}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <form
-              className="ps-form"
+              className="ps-book-form"
               onSubmit={(e) => void handleSubmit(e)}
               noValidate
               data-testid="public-inquiry-form"
@@ -259,228 +508,376 @@ export function PublicBookingInquiryForm({
                 />
               </div>
 
-              <div className="ps-field">
-                <label htmlFor="ps-inq-service">Gói chụp bạn quan tâm</label>
-                <select
-                  id="ps-inq-service"
-                  className="ps-select"
-                  data-testid="public-inquiry-service-select"
-                  value={serviceSlug}
-                  onChange={(e) => setServiceSlug(e.target.value)}
+              {/* Synced native select for test/form compatibility */}
+              <select
+                id="ps-inq-service"
+                name="serviceSlug"
+                className="ps-sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                data-testid="public-inquiry-service-select"
+                value={serviceSlug}
+                onChange={(e) => setServiceSlug(e.target.value)}
+              >
+                <option value="">Tư vấn riêng / Chưa chọn gói cụ thể</option>
+                {site.services.map((svc) => (
+                  <option key={svc.slug} value={svc.slug}>
+                    {svc.name}
+                  </option>
+                ))}
+              </select>
+
+              {/* Group 1: Visual Service Picker */}
+              <fieldset className="ps-book-group">
+                <legend className="ps-book-group-title">
+                  Gói chụp quan tâm <span className="ps-opt-tag">(tùy chọn)</span>
+                </legend>
+                <div
+                  className="ps-svc-picker"
+                  role="radiogroup"
+                  aria-label="Chọn gói chụp bạn quan tâm"
                 >
-                  <option value="">Tư vấn chung / Chưa chọn gói cụ thể</option>
-                  {site.services.map((svc) => (
-                    <option key={svc.slug} value={svc.slug}>
-                      {svc.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  {site.services.map((svc) => {
+                    const checked = serviceSlug === svc.slug;
+                    const thumbSrc = resolveSrc(svc.imageUrl);
+                    return (
+                      <button
+                        key={svc.slug}
+                        type="button"
+                        role="radio"
+                        aria-checked={checked}
+                        data-testid={`public-inquiry-service-card-${svc.slug}`}
+                        className={`ps-svc-option${checked ? " is-selected" : ""}`}
+                        onClick={() => setServiceSlug(svc.slug)}
+                      >
+                        {thumbSrc ? (
+                          <img
+                            src={thumbSrc}
+                            alt=""
+                            aria-hidden="true"
+                            width={64}
+                            height={64}
+                            className="ps-svc-thumb"
+                          />
+                        ) : (
+                          <span className="ps-svc-thumb-fallback" aria-hidden="true">
+                            {(svc.name.trim()[0] || "G").toUpperCase()}
+                          </span>
+                        )}
+                        <span className="ps-svc-info">
+                          <span className="ps-svc-name">{svc.name}</span>
+                          <span className="ps-svc-meta">
+                            {formatDuration(svc.estimatedDurationMinutes)} ·{" "}
+                            {svc.deliverables.editedPhotosCount} ảnh chỉnh sửa
+                          </span>
+                        </span>
+                        <span className="ps-svc-right">
+                          <span className="ps-svc-price">
+                            {svc.referencePriceVnd !== null
+                              ? formatVnd(svc.referencePriceVnd)
+                              : "Liên hệ báo giá"}
+                          </span>
+                          <span className="ps-radio-dot" aria-hidden="true" />
+                        </span>
+                      </button>
+                    );
+                  })}
 
-              <div className="ps-form-row">
-                <div className="ps-field">
-                  <label htmlFor="ps-inq-date">
-                    Ngày chụp dự kiến <span className="ps-req" aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    id="ps-inq-date"
-                    type="date"
-                    className="ps-input"
-                    data-testid="public-inquiry-date-input"
-                    min={todayVn}
-                    max={maxDateVn}
-                    value={preferredDate}
-                    onChange={(e) => setPreferredDate(e.target.value)}
-                    aria-invalid={Boolean(fieldErrors.preferredDate)}
-                    aria-describedby={fieldErrors.preferredDate ? "ps-inq-date-err" : "ps-inq-date-hint"}
-                    required
-                  />
-                  {fieldErrors.preferredDate ? (
-                    <span id="ps-inq-date-err" className="ps-field-error">
-                      {fieldErrors.preferredDate}
-                    </span>
-                  ) : (
-                    <span id="ps-inq-date-hint" className="ps-field-hint">
-                      Thời gian dự kiến sẽ được studio kiểm tra và xác nhận lại.
-                    </span>
-                  )}
-                </div>
-
-                <div className="ps-field">
-                  <label htmlFor="ps-inq-time">Khung giờ mong muốn (tùy chọn)</label>
-                  <select
-                    id="ps-inq-time"
-                    className="ps-select"
-                    data-testid="public-inquiry-time-select"
-                    value={preferredTimeSlot}
-                    onChange={(e) => setPreferredTimeSlot(e.target.value)}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={serviceSlug === ""}
+                    data-testid="public-inquiry-service-card-custom"
+                    className={`ps-svc-option is-compact${serviceSlug === "" ? " is-selected" : ""}`}
+                    onClick={() => setServiceSlug("")}
                   >
-                    {TIME_SLOT_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    <span className="ps-svc-info">
+                      <span className="ps-svc-name">Tư vấn riêng — chưa chọn gói cụ thể</span>
+                      <span className="ps-svc-meta">
+                        Để studio gợi ý gói chụp phù hợp ý tưởng và ngân sách của bạn
+                      </span>
+                    </span>
+                    <span className="ps-svc-right">
+                      <span className="ps-radio-dot" aria-hidden="true" />
+                    </span>
+                  </button>
                 </div>
-              </div>
+              </fieldset>
 
-              <div className="ps-form-row">
+              {/* Group 2: Preferred Date & Time */}
+              <fieldset className="ps-book-group">
+                <legend className="ps-book-group-title">Thời gian dự kiến</legend>
+                <div className="ps-book-schedule-grid">
+                  <div className="ps-field">
+                    <label htmlFor="ps-inq-date">
+                      Ngày chụp mong muốn <span className="ps-req" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="ps-inq-date"
+                      name="preferredDate"
+                      type="date"
+                      className="ps-input"
+                      data-testid="public-inquiry-date-input"
+                      min={todayVn}
+                      max={maxDateVn}
+                      value={preferredDate}
+                      onChange={(e) => {
+                        setPreferredDate(e.target.value);
+                        if (touched.preferredDate) {
+                          const msg = validateField("preferredDate", e.target.value);
+                          setFieldErrors((prev) => {
+                            const next = { ...prev };
+                            if (msg) next.preferredDate = msg;
+                            else delete next.preferredDate;
+                            return next;
+                          });
+                        }
+                      }}
+                      onBlur={() => handleBlur("preferredDate")}
+                      aria-invalid={Boolean(fieldErrors.preferredDate)}
+                      aria-describedby={
+                        fieldErrors.preferredDate ? "ps-inq-date-err" : "ps-inq-date-hint"
+                      }
+                      required
+                    />
+                    {fieldErrors.preferredDate ? (
+                      <span id="ps-inq-date-err" className="ps-field-error">
+                        {fieldErrors.preferredDate}
+                      </span>
+                    ) : (
+                      <span id="ps-inq-date-hint" className="ps-field-hint">
+                        Ngày dự kiến sẽ được studio kiểm tra và xác nhận lại.
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="ps-field">
+                    <span id="ps-inq-time-label" className="ps-field-label-text">
+                      Khung giờ mong muốn <span className="ps-opt-tag">(tùy chọn)</span>
+                    </span>
+                    <div
+                      className="ps-slot-grid"
+                      role="radiogroup"
+                      aria-labelledby="ps-inq-time-label"
+                      data-testid="public-inquiry-time-select"
+                    >
+                      {TIME_SLOT_OPTIONS.map((opt) => {
+                        const active = preferredTimeSlot === opt.value;
+                        return (
+                          <button
+                            key={opt.value || "flexible"}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className={`ps-slot-pill${active ? " is-selected" : ""}`}
+                            onClick={() => setPreferredTimeSlot(opt.value)}
+                          >
+                            <span className="ps-slot-title">{opt.title}</span>
+                            <span className="ps-slot-detail">{opt.detail}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </fieldset>
+
+              {/* Group 3: Contact Information */}
+              <fieldset className="ps-book-group">
+                <legend className="ps-book-group-title">Thông tin liên hệ</legend>
+                <div className="ps-form-row">
+                  <div className="ps-field">
+                    <label htmlFor="ps-inq-name">
+                      Họ và tên <span className="ps-req" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="ps-inq-name"
+                      name="customerName"
+                      type="text"
+                      className="ps-input"
+                      data-testid="public-inquiry-name-input"
+                      autoComplete="name"
+                      maxLength={120}
+                      placeholder="VD: Nguyễn Minh Anh…"
+                      value={customerName}
+                      onChange={(e) => {
+                        setCustomerName(e.target.value);
+                        if (touched.customerName) {
+                          const msg = validateField("customerName", e.target.value);
+                          setFieldErrors((prev) => {
+                            const next = { ...prev };
+                            if (msg) next.customerName = msg;
+                            else delete next.customerName;
+                            return next;
+                          });
+                        }
+                      }}
+                      onBlur={() => handleBlur("customerName")}
+                      aria-invalid={Boolean(fieldErrors.customerName)}
+                      aria-describedby={fieldErrors.customerName ? "ps-inq-name-err" : undefined}
+                      required
+                    />
+                    {fieldErrors.customerName && (
+                      <span id="ps-inq-name-err" className="ps-field-error">
+                        {fieldErrors.customerName}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="ps-field">
+                    <label htmlFor="ps-inq-phone">
+                      Số điện thoại <span className="ps-req" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="ps-inq-phone"
+                      name="customerPhone"
+                      type="tel"
+                      inputMode="tel"
+                      className="ps-input"
+                      data-testid="public-inquiry-phone-input"
+                      autoComplete="tel"
+                      maxLength={40}
+                      placeholder="VD: 0901 234 567…"
+                      value={customerPhone}
+                      onChange={(e) => {
+                        setCustomerPhone(e.target.value);
+                        if (touched.customerPhone) {
+                          const msg = validateField("customerPhone", e.target.value);
+                          setFieldErrors((prev) => {
+                            const next = { ...prev };
+                            if (msg) next.customerPhone = msg;
+                            else delete next.customerPhone;
+                            return next;
+                          });
+                        }
+                      }}
+                      onBlur={() => handleBlur("customerPhone")}
+                      aria-invalid={Boolean(fieldErrors.customerPhone)}
+                      aria-describedby={fieldErrors.customerPhone ? "ps-inq-phone-err" : undefined}
+                      required
+                    />
+                    {fieldErrors.customerPhone && (
+                      <span id="ps-inq-phone-err" className="ps-field-error">
+                        {fieldErrors.customerPhone}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
                 <div className="ps-field">
-                  <label htmlFor="ps-inq-name">
-                    Họ và tên <span className="ps-req" aria-hidden="true">*</span>
+                  <label htmlFor="ps-inq-email">
+                    Email <span className="ps-opt-tag">(tùy chọn)</span>
                   </label>
                   <input
-                    id="ps-inq-name"
-                    type="text"
+                    id="ps-inq-email"
+                    name="customerEmail"
+                    type="email"
+                    spellCheck={false}
                     className="ps-input"
-                    data-testid="public-inquiry-name-input"
-                    autoComplete="name"
-                    maxLength={120}
-                    placeholder="VD: Nguyễn Minh Anh"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    aria-invalid={Boolean(fieldErrors.customerName)}
-                    aria-describedby={fieldErrors.customerName ? "ps-inq-name-err" : undefined}
-                    required
+                    data-testid="public-inquiry-email-input"
+                    autoComplete="email"
+                    maxLength={254}
+                    placeholder="tenban@email.com…"
+                    value={customerEmail}
+                    onChange={(e) => {
+                      setCustomerEmail(e.target.value);
+                      if (touched.customerEmail) {
+                        const msg = validateField("customerEmail", e.target.value);
+                        setFieldErrors((prev) => {
+                          const next = { ...prev };
+                          if (msg) next.customerEmail = msg;
+                          else delete next.customerEmail;
+                          return next;
+                        });
+                      }
+                    }}
+                    onBlur={() => handleBlur("customerEmail")}
+                    aria-invalid={Boolean(fieldErrors.customerEmail)}
+                    aria-describedby={fieldErrors.customerEmail ? "ps-inq-email-err" : undefined}
                   />
-                  {fieldErrors.customerName && (
-                    <span id="ps-inq-name-err" className="ps-field-error">
-                      {fieldErrors.customerName}
+                  {fieldErrors.customerEmail && (
+                    <span id="ps-inq-email-err" className="ps-field-error">
+                      {fieldErrors.customerEmail}
                     </span>
                   )}
                 </div>
 
                 <div className="ps-field">
-                  <label htmlFor="ps-inq-phone">
-                    Số điện thoại liên hệ <span className="ps-req" aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    id="ps-inq-phone"
-                    type="tel"
-                    className="ps-input"
-                    data-testid="public-inquiry-phone-input"
-                    autoComplete="tel"
-                    maxLength={40}
-                    placeholder="VD: 0901 234 567"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    aria-invalid={Boolean(fieldErrors.customerPhone)}
-                    aria-describedby={fieldErrors.customerPhone ? "ps-inq-phone-err" : undefined}
-                    required
+                  <div className="ps-field-head-inline">
+                    <label htmlFor="ps-inq-message">
+                      Ý tưởng &amp; ghi chú buổi chụp <span className="ps-opt-tag">(tùy chọn)</span>
+                    </label>
+                    <span className="ps-char-count">{customerMessage.length}/1500</span>
+                  </div>
+                  <textarea
+                    id="ps-inq-message"
+                    name="customerMessage"
+                    className="ps-textarea"
+                    data-testid="public-inquiry-message-input"
+                    rows={3}
+                    maxLength={1500}
+                    placeholder="Chia sẻ ngắn gọn phong cách chụp, số người tham gia hoặc câu hỏi bạn muốn studio tư vấn…"
+                    value={customerMessage}
+                    onChange={(e) => setCustomerMessage(e.target.value)}
                   />
-                  {fieldErrors.customerPhone && (
-                    <span id="ps-inq-phone-err" className="ps-field-error">
-                      {fieldErrors.customerPhone}
-                    </span>
-                  )}
                 </div>
-              </div>
+              </fieldset>
 
-              <div className="ps-field">
-                <label htmlFor="ps-inq-email">Email (tùy chọn)</label>
-                <input
-                  id="ps-inq-email"
-                  type="email"
-                  className="ps-input"
-                  data-testid="public-inquiry-email-input"
-                  autoComplete="email"
-                  maxLength={254}
-                  placeholder="tenban@email.com"
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  aria-invalid={Boolean(fieldErrors.customerEmail)}
-                  aria-describedby={fieldErrors.customerEmail ? "ps-inq-email-err" : undefined}
-                />
-                {fieldErrors.customerEmail && (
-                  <span id="ps-inq-email-err" className="ps-field-error">
-                    {fieldErrors.customerEmail}
-                  </span>
-                )}
-              </div>
-
-              <div className="ps-field">
-                <label htmlFor="ps-inq-message">Ghi chú & ý tưởng buổi chụp (tùy chọn)</label>
-                <textarea
-                  id="ps-inq-message"
-                  className="ps-textarea"
-                  data-testid="public-inquiry-message-input"
-                  rows={4}
-                  maxLength={1500}
-                  placeholder="Chia sẻ ngắn gọn phong cách chụp, số lượng người tham gia hoặc câu hỏi bạn muốn studio tư vấn..."
-                  value={customerMessage}
-                  onChange={(e) => setCustomerMessage(e.target.value)}
-                />
-                <span className="ps-field-hint">{customerMessage.length}/1500 ký tự</span>
-              </div>
-
-              <div className="ps-consent-box">
-                <label className="ps-consent-label">
+              {/* Privacy Consent & Single Prominent Submission Action */}
+              <div className="ps-book-submit-block">
+                <label className="ps-consent-row" htmlFor="ps-inq-consent">
                   <input
+                    id="ps-inq-consent"
                     type="checkbox"
                     data-testid="public-inquiry-consent-checkbox"
                     checked={privacyConsent}
-                    onChange={(e) => setPrivacyConsent(e.target.checked)}
+                    onChange={(e) => {
+                      setPrivacyConsent(e.target.checked);
+                      if (e.target.checked && fieldErrors.privacyConsent) {
+                        setFieldErrors((prev) => {
+                          const next = { ...prev };
+                          delete next.privacyConsent;
+                          return next;
+                        });
+                      }
+                    }}
                     aria-invalid={Boolean(fieldErrors.privacyConsent)}
+                    aria-describedby={fieldErrors.privacyConsent ? "ps-inq-consent-err" : undefined}
                   />
                   <span>
-                    Tôi đồng ý để <strong>{site.displayName}</strong> sử dụng thông tin liên hệ trên
-                    nhằm tư vấn và phản hồi yêu cầu đặt lịch này. Thông tin được bảo mật riêng cho
-                    studio và không dùng cho mục đích thanh toán trực tuyến.
+                    Tôi đồng ý để <strong translate="no">{site.displayName}</strong> sử dụng thông
+                    tin trên nhằm tư vấn và phản hồi yêu cầu đặt lịch này. Thông tin được bảo mật
+                    riêng cho studio và không dùng để thu phí trực tuyến.
                   </span>
                 </label>
                 {fieldErrors.privacyConsent && (
-                  <span className="ps-field-error">{fieldErrors.privacyConsent}</span>
+                  <span id="ps-inq-consent-err" className="ps-field-error">
+                    {fieldErrors.privacyConsent}
+                  </span>
                 )}
-              </div>
 
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center" }}>
                 <button
                   type="submit"
-                  className="ps-btn-primary"
+                  className="ps-btn-primary ps-book-submit-btn"
                   data-testid="public-inquiry-submit-btn"
                   disabled={submitting || site.isPreview}
                 >
-                  {site.isPreview
-                    ? "Bản xem trước — Không gửi yêu cầu thật"
-                    : submitting
-                      ? "Đang gửi yêu cầu…"
-                      : "Gửi yêu cầu đặt lịch"}
+                  {submitting && <span className="ps-spinner" aria-hidden="true" />}
+                  <span>
+                    {site.isPreview
+                      ? "Bản xem trước — Không gửi yêu cầu thật"
+                      : submitting
+                        ? "Đang gửi yêu cầu…"
+                        : "Gửi yêu cầu đặt lịch"}
+                  </span>
                 </button>
-                <span className="ps-field-hint">
+
+                <p className="ps-book-disclaimer">
                   Yêu cầu này chưa giữ chỗ hay xác nhận lịch tự động.
-                </span>
+                </p>
               </div>
             </form>
           </div>
-
-          <aside className="ps-info-panel" aria-label="Lưu ý quy trình đặt lịch">
-            <div className="ps-info-row">
-              <span className="ps-info-label">Quy trình tiếp nhận</span>
-              <span className="ps-info-value">
-                1. Bạn gửi yêu cầu với ngày dự kiến và gói chụp quan tâm.
-                <br />
-                2. Nhân sự {site.displayName} kiểm tra lịch phòng chụp & ekip thực tế.
-                <br />
-                3. Studio liên hệ lại qua điện thoại hoặc email để chốt lịch chính thức.
-              </span>
-            </div>
-            {site.contact.phone && (
-              <div className="ps-info-row">
-                <span className="ps-info-label">Cần trao đổi gấp?</span>
-                <span className="ps-info-value">
-                  <a href={`tel:${site.contact.phone.replace(/\s+/g, "")}`}>
-                    {site.contact.phone}
-                  </a>
-                </span>
-              </div>
-            )}
-            {site.contact.openingHours && (
-              <div className="ps-info-row">
-                <span className="ps-info-label">Giờ tư vấn</span>
-                <span className="ps-info-value">{site.contact.openingHours}</span>
-              </div>
-            )}
-          </aside>
         </div>
       </div>
     </section>

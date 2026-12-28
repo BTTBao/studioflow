@@ -310,7 +310,7 @@
   padding-top: 0.5rem;
 }
 
-.ps-site .ps-btn-primary,
+.ps-root .ps-btn-primary,
 .ps-btn-primary {
   display: inline-flex;
   align-items: center;
@@ -320,24 +320,25 @@
   color: var(--ps-primary-fg);
   border: 1px solid var(--ps-primary);
   border-radius: 999px;
-  padding: 0.78rem 1.65rem;
+  padding: 0.82rem 1.75rem;
   font-family: var(--ps-font-body);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 500;
   cursor: pointer;
   text-decoration: none;
-  transition: opacity 150ms ease;
+  touch-action: manipulation;
+  transition: opacity 150ms ease, background-color 150ms ease;
 }
 
-.ps-site .ps-btn-primary:hover:not(:disabled),
+.ps-root .ps-btn-primary:hover:not(:disabled),
 .ps-btn-primary:hover:not(:disabled) {
   background: var(--ps-primary);
   color: var(--ps-primary-fg);
   border-color: var(--ps-primary);
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
-.ps-site .ps-btn-outline,
+.ps-root .ps-btn-outline,
 .ps-btn-outline {
   display: inline-flex;
   align-items: center;
@@ -347,16 +348,17 @@
   color: var(--ps-ink);
   border: 1px solid var(--ps-border);
   border-radius: 999px;
-  padding: 0.78rem 1.5rem;
+  padding: 0.82rem 1.55rem;
   font-family: var(--ps-font-body);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 500;
   cursor: pointer;
   text-decoration: none;
+  touch-action: manipulation;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 
-.ps-site .ps-btn-outline:hover:not(:disabled),
+.ps-root .ps-btn-outline:hover:not(:disabled),
 .ps-btn-outline:hover:not(:disabled) {
   border-color: var(--ps-primary);
   color: var(--ps-ink);
@@ -886,37 +888,448 @@
   gap: 1rem;
 }
 
-/* Booking Inquiry Editorial Form (Batch C2) */
-.ps-inquiry-layout {
+/* ============================================================================
+   Batch C2 — Luxury Editorial Public Booking & Confirmation Experience
+   ============================================================================ */
+.ps-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ps-book-section {
+  padding: 2.75rem 0 4.5rem;
+}
+
+.ps-book-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
-  gap: 2.75rem;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: 3.5rem;
   align-items: start;
 }
 
-.ps-inquiry-card {
-  background: var(--ps-card);
-  border: 1px solid var(--ps-border-soft);
-  border-radius: 4px;
-  padding: 2.25rem;
-}
-
-.ps-form {
+/* Left Photography-Led Sticky Column */
+.ps-book-visual {
+  position: sticky;
+  top: 96px;
   display: flex;
   flex-direction: column;
-  gap: 1.2rem;
+  gap: 1.15rem;
 }
 
+.ps-book-lead-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.ps-book-lead-frame {
+  aspect-ratio: 4 / 5;
+  border-radius: 4px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ps-primary) 8%, #eae6df);
+  box-shadow: 0 22px 48px -28px rgba(24, 24, 28, 0.24);
+}
+
+.ps-book-lead-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ps-book-lead-caption {
+  font-family: var(--ps-font-display);
+  font-style: italic;
+  font-size: 1.02rem;
+  color: var(--ps-muted);
+  line-height: 1.35;
+}
+
+.ps-book-monogram-panel {
+  aspect-ratio: 4 / 4.2;
+  border-radius: 4px;
+  border: 1px solid var(--ps-border);
+  background: color-mix(in srgb, var(--ps-primary) 5%, var(--ps-card));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  padding: 2.25rem;
+  text-align: center;
+}
+
+.ps-book-monogram-mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--ps-primary);
+  color: var(--ps-primary-fg);
+  font-family: var(--ps-font-display);
+  font-size: 1.85rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ps-book-monogram-name {
+  font-family: var(--ps-font-display);
+  font-size: 1.75rem;
+  font-weight: 500;
+  color: var(--ps-ink);
+}
+
+.ps-book-monogram-tag {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ps-muted);
+  max-width: 28ch;
+}
+
+.ps-book-diptych {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.ps-book-diptych.is-single {
+  grid-template-columns: 1fr;
+}
+
+.ps-book-diptych-frame {
+  aspect-ratio: 4 / 3;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ps-primary) 6%, #eae6df);
+}
+
+.ps-book-diptych-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ps-book-studio-coords {
+  border-top: 1px solid var(--ps-border);
+  padding-top: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ps-book-coord {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.ps-book-coord-label {
+  font-size: 0.76rem;
+  color: var(--ps-muted);
+}
+
+.ps-book-coord-value {
+  font-size: 0.89rem;
+  color: var(--ps-ink);
+  line-height: 1.5;
+}
+
+.ps-book-coord-value a {
+  color: var(--ps-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ps-book-coord-value a:hover {
+  text-decoration: underline;
+}
+
+/* Right Editorial Inquiry Canvas */
+.ps-book-canvas {
+  background: var(--ps-card);
+  border: 1px solid var(--ps-border-soft);
+  border-radius: 6px;
+  padding: 2.5rem 2.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.ps-book-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.ps-book-title {
+  font-family: var(--ps-font-display);
+  font-size: clamp(2.1rem, 3.1vw, 2.75rem);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+  margin: 0;
+  color: var(--ps-ink);
+  text-wrap: balance;
+}
+
+.ps-book-intro {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--ps-muted);
+  line-height: 1.65;
+  max-width: 56ch;
+}
+
+.ps-book-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.85rem;
+}
+
+.ps-book-group {
+  border: none;
+  margin: 0;
+  padding: 1.55rem 0 0;
+  border-top: 1px solid var(--ps-border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+  min-width: 0;
+}
+
+.ps-book-group:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+
+.ps-book-group-title {
+  font-family: var(--ps-font-display);
+  font-size: 1.32rem;
+  font-weight: 600;
+  color: var(--ps-ink);
+  padding: 0;
+  margin: 0 0 0.25rem;
+  line-height: 1.25;
+}
+
+.ps-opt-tag {
+  font-family: var(--ps-font-body);
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--ps-muted);
+}
+
+/* Visual Editorial Service Picker */
+.ps-svc-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.ps-root .ps-svc-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: 6px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-card);
+  color: var(--ps-ink);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  touch-action: manipulation;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ps-root .ps-svc-option.is-compact {
+  padding: 0.78rem 0.95rem;
+}
+
+.ps-root .ps-svc-option:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ps-surface) 65%, #ffffff);
+  border-color: color-mix(in srgb, var(--ps-primary) 50%, transparent);
+  color: var(--ps-ink);
+}
+
+.ps-root .ps-svc-option.is-selected,
+.ps-root .ps-svc-option.is-selected:hover:not(:disabled) {
+  border-color: var(--ps-primary);
+  background: color-mix(in srgb, var(--ps-primary) 5%, #ffffff);
+  box-shadow: inset 0 0 0 1px var(--ps-primary);
+  color: var(--ps-ink);
+}
+
+.ps-svc-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+  display: block;
+}
+
+.ps-svc-thumb-fallback {
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ps-primary) 10%, var(--ps-surface));
+  color: var(--ps-primary);
+  font-family: var(--ps-font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ps-svc-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.ps-svc-name {
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: var(--ps-ink);
+  line-height: 1.35;
+}
+
+.ps-svc-meta {
+  font-size: 0.8rem;
+  color: var(--ps-muted);
+  line-height: 1.4;
+}
+
+.ps-svc-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.ps-svc-price {
+  font-size: 0.88rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ps-primary);
+  white-space: nowrap;
+}
+
+.ps-radio-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ps-border);
+  background: #ffffff;
+  position: relative;
+  flex-shrink: 0;
+  transition: border-color 140ms ease;
+}
+
+.ps-svc-option.is-selected .ps-radio-dot {
+  border-color: var(--ps-primary);
+}
+
+.ps-svc-option.is-selected .ps-radio-dot::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--ps-primary);
+}
+
+/* Schedule & Time Slot Pills */
+.ps-book-schedule-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+}
+
+.ps-field-label-text {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--ps-ink);
+}
+
+.ps-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.ps-root .ps-slot-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.1rem;
+  min-height: 48px;
+  padding: 0.58rem 0.85rem;
+  border-radius: 6px;
+  border: 1px solid var(--ps-border);
+  background: #ffffff;
+  color: var(--ps-ink);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  touch-action: manipulation;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ps-root .ps-slot-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ps-surface) 70%, #ffffff);
+  border-color: color-mix(in srgb, var(--ps-primary) 50%, transparent);
+  color: var(--ps-ink);
+}
+
+.ps-root .ps-slot-pill.is-selected,
+.ps-root .ps-slot-pill.is-selected:hover:not(:disabled) {
+  border-color: var(--ps-primary);
+  background: color-mix(in srgb, var(--ps-primary) 7%, #ffffff);
+  box-shadow: inset 0 0 0 1px var(--ps-primary);
+  color: var(--ps-ink);
+}
+
+.ps-slot-title {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ps-ink);
+}
+
+.ps-slot-detail {
+  font-size: 0.77rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ps-muted);
+}
+
+/* Form Controls */
 .ps-form-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.1rem;
+  gap: 1rem;
 }
 
 .ps-field {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.38rem;
+  min-width: 0;
 }
 
 .ps-field label {
@@ -925,12 +1338,24 @@
   color: var(--ps-ink);
 }
 
+.ps-field-head-inline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ps-char-count {
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ps-muted);
+}
+
 .ps-req {
   color: #b42318;
 }
 
 .ps-input,
-.ps-select,
 .ps-textarea {
   width: 100%;
   font-family: var(--ps-font-body);
@@ -938,62 +1363,131 @@
   color: var(--ps-ink);
   background: #ffffff;
   border: 1px solid var(--ps-border);
-  border-radius: 4px;
-  padding: 0.72rem 0.85rem;
+  border-radius: 5px;
+  padding: 0.72rem 0.88rem;
   line-height: 1.45;
-  transition: border-color 150ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.ps-input:focus,
-.ps-select:focus,
-.ps-textarea:focus {
+.ps-input {
+  min-height: 46px;
+}
+
+.ps-input:focus-visible,
+.ps-textarea:focus-visible {
   outline: none;
   border-color: var(--ps-primary);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ps-primary) 16%, transparent);
 }
 
 .ps-input[aria-invalid="true"],
-.ps-select[aria-invalid="true"],
 .ps-textarea[aria-invalid="true"] {
   border-color: #b42318;
 }
 
 .ps-field-hint {
-  font-size: 0.79rem;
+  font-size: 0.78rem;
   color: var(--ps-muted);
+  line-height: 1.45;
 }
 
 .ps-field-error {
   font-size: 0.8rem;
   color: #b42318;
+  line-height: 1.4;
 }
 
-.ps-consent-box {
-  background: color-mix(in srgb, var(--ps-surface) 80%, #ffffff);
-  border: 1px solid var(--ps-border-soft);
-  border-radius: 4px;
-  padding: 1rem 1.1rem;
+.ps-error-summary {
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  border-left: 3px solid #b42318;
+  border-radius: 5px;
+  padding: 0.95rem 1.1rem;
+  color: #7a271a;
+  font-size: 0.86rem;
+}
+
+.ps-error-summary:focus {
+  outline: 2px solid #b42318;
+  outline-offset: 2px;
+}
+
+.ps-error-summary-title {
+  margin: 0 0 0.45rem;
+  font-weight: 600;
+}
+
+.ps-error-summary ul {
+  margin: 0;
+  padding-left: 1.15rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.25rem;
 }
 
-.ps-consent-label {
+.ps-error-summary a {
+  color: #912018;
+  text-decoration: underline;
+}
+
+.ps-book-submit-block {
+  border-top: 1px solid var(--ps-border-soft);
+  padding-top: 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.ps-consent-row {
   display: flex;
   align-items: flex-start;
-  gap: 0.65rem;
-  font-size: 0.85rem;
+  gap: 0.68rem;
+  font-size: 0.84rem;
   line-height: 1.55;
-  color: var(--ps-ink);
+  color: var(--ps-muted);
   cursor: pointer;
 }
 
-.ps-consent-label input {
-  margin-top: 0.2rem;
+.ps-consent-row strong {
+  color: var(--ps-ink);
+  font-weight: 500;
+}
+
+.ps-consent-row input {
+  margin-top: 0.18rem;
   width: 18px;
   height: 18px;
   accent-color: var(--ps-primary);
   flex-shrink: 0;
+  cursor: pointer;
+}
+
+.ps-book-submit-btn {
+  width: 100%;
+  min-height: 50px;
+  font-size: 0.95rem;
+}
+
+.ps-book-disclaimer {
+  margin: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--ps-muted);
+}
+
+.ps-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--ps-primary-fg) 35%, transparent);
+  border-top-color: var(--ps-primary-fg);
+  animation: ps-spin 650ms linear infinite;
+}
+
+@keyframes ps-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .ps-honeypot {
@@ -1010,59 +1504,237 @@
   background: #fef3f2;
   border: 1px solid #fecdca;
   color: #912018;
-  border-radius: 4px;
+  border-radius: 5px;
   padding: 0.9rem 1rem;
   font-size: 0.88rem;
   line-height: 1.5;
 }
 
-.ps-receipt-card {
+/* B. Editorial Confirmation Experience */
+.ps-confirm-section {
+  padding: 3rem 0 5rem;
+}
+
+.ps-confirm-shell {
+  max-width: 680px;
+  margin: 0 auto;
   background: var(--ps-card);
-  border: 1px solid var(--ps-border);
-  border-radius: 4px;
-  padding: 2.5rem;
-  max-width: 720px;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
+  border: 1px solid var(--ps-border-soft);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 24px 52px -34px rgba(24, 24, 28, 0.22);
 }
 
-.ps-receipt-code-box {
-  background: color-mix(in srgb, var(--ps-primary) 7%, var(--ps-surface));
-  border: 1px solid color-mix(in srgb, var(--ps-primary) 24%, transparent);
-  border-radius: 4px;
-  padding: 1rem 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+.ps-confirm-banner {
+  aspect-ratio: 21 / 7;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ps-primary) 8%, #eae6df);
 }
 
-.ps-receipt-code {
-  font-family: var(--ps-font-body);
-  font-size: 1.35rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+.ps-confirm-banner-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+}
+
+.ps-confirm-body {
+  padding: 2.5rem 2.75rem 2.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+}
+
+.ps-confirm-mark {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ps-primary) 11%, #ffffff);
   color: var(--ps-primary);
+  border: 1px solid color-mix(in srgb, var(--ps-primary) 28%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.ps-receipt-disclaimer {
+.ps-confirm-title {
+  font-family: var(--ps-font-display);
+  font-size: clamp(2rem, 3.2vw, 2.55rem);
+  font-weight: 500;
+  line-height: 1.15;
   margin: 0;
-  padding: 0.95rem 1.1rem;
-  background: color-mix(in srgb, var(--ps-surface) 85%, #ffffff);
+  color: var(--ps-ink);
+  text-wrap: balance;
+}
+
+.ps-confirm-title:focus {
+  outline: none;
+}
+
+.ps-confirm-lead {
+  margin: 0;
+  font-size: 0.96rem;
+  color: var(--ps-muted);
+  line-height: 1.65;
+  max-width: 54ch;
+}
+
+.ps-confirm-lead strong {
+  color: var(--ps-ink);
+  font-weight: 500;
+}
+
+.ps-confirm-notice {
+  margin: 0;
+  padding: 0.9rem 1.05rem;
+  background: color-mix(in srgb, var(--ps-surface) 82%, #ffffff);
   border-left: 3px solid var(--ps-primary);
-  font-size: 0.9rem;
+  font-size: 0.89rem;
   color: var(--ps-ink);
   line-height: 1.6;
 }
 
+.ps-confirm-ref-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.15rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ps-primary) 6%, var(--ps-surface));
+  border: 1px solid color-mix(in srgb, var(--ps-primary) 22%, transparent);
+}
+
+.ps-confirm-ref-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.ps-confirm-ref-label {
+  font-size: 0.77rem;
+  color: var(--ps-muted);
+}
+
+.ps-confirm-ref-code {
+  font-family: var(--ps-font-body);
+  font-size: 1.28rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  color: var(--ps-primary);
+}
+
+.ps-root .ps-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 38px;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ps-primary) 35%, transparent);
+  background: #ffffff;
+  color: var(--ps-primary);
+  font-family: var(--ps-font-body);
+  font-size: 0.83rem;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: none;
+  touch-action: manipulation;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.ps-root .ps-copy-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ps-primary) 9%, #ffffff);
+  border-color: var(--ps-primary);
+  color: var(--ps-primary);
+}
+
+.ps-confirm-summary {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--ps-border-soft);
+}
+
+.ps-confirm-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 0.82rem 0;
+  border-bottom: 1px solid var(--ps-border-soft);
+}
+
+.ps-confirm-row dt {
+  font-size: 0.84rem;
+  color: var(--ps-muted);
+  flex-shrink: 0;
+}
+
+.ps-confirm-row dd {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--ps-ink);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-confirm-row dd a {
+  color: var(--ps-primary);
+  text-decoration: none;
+}
+
+.ps-confirm-row dd a:hover {
+  text-decoration: underline;
+}
+
+.ps-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+}
+
 /* Responsive Breakpoints */
-@media (max-width: 960px) {
+@media (max-width: 1023px) {
   .ps-hero-grid,
   .ps-detail-layout,
-  .ps-about-grid,
-  .ps-inquiry-layout {
+  .ps-about-grid {
     grid-template-columns: 1fr;
     gap: 2rem;
+  }
+
+  .ps-book-grid {
+    grid-template-columns: 1fr;
+    gap: 1.35rem;
+  }
+
+  .ps-book-visual {
+    position: static;
+    gap: 0.75rem;
+  }
+
+  /* Compact horizontal photography strip on mobile so booking form starts above the fold */
+  .ps-book-lead-frame {
+    aspect-ratio: auto;
+    height: 168px;
+  }
+
+  .ps-book-lead-img {
+    object-position: center 20%;
+  }
+
+  .ps-book-monogram-panel {
+    aspect-ratio: auto;
+    padding: 1.25rem;
+  }
+
+  .ps-book-diptych,
+  .ps-book-studio-coords {
+    display: none;
   }
 
   .ps-hero {
@@ -1092,6 +1764,11 @@
     padding: 3rem 0;
   }
 
+  .ps-book-section,
+  .ps-confirm-section {
+    padding: 1.35rem 0 3.25rem;
+  }
+
   .ps-gallery-grid {
     grid-template-columns: 1fr;
     gap: 1.25rem;
@@ -1106,13 +1783,55 @@
     align-items: stretch;
   }
 
-  .ps-form-row {
+  .ps-form-row,
+  .ps-slot-grid {
     grid-template-columns: 1fr;
   }
 
-  .ps-inquiry-card,
-  .ps-receipt-card {
-    padding: 1.4rem;
+  .ps-book-canvas {
+    padding: 1.5rem 1.2rem;
+  }
+
+  .ps-confirm-body {
+    padding: 1.65rem 1.3rem 1.85rem;
+  }
+
+  .ps-confirm-banner {
+    aspect-ratio: 16 / 7;
+  }
+
+  .ps-confirm-row {
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .ps-confirm-row dd {
+    text-align: left;
+  }
+
+  .ps-confirm-actions {
+    flex-direction: column;
+  }
+
+  .ps-confirm-actions .ps-btn-primary,
+  .ps-confirm-actions .ps-btn-outline {
+    width: 100%;
+  }
+
+  .ps-root .ps-svc-option {
+    flex-wrap: wrap;
+    gap: 0.7rem;
+  }
+
+  .ps-svc-right {
+    width: 100%;
+    justify-content: space-between;
+    padding-left: 4.2rem;
+  }
+
+  .ps-root .ps-svc-option.is-compact .ps-svc-right {
+    width: auto;
+    padding-left: 0;
   }
 }
 
@@ -1120,10 +1839,16 @@
   .ps-gallery-btn img,
   .ps-nav-link,
   .ps-btn-primary,
-  .ps-btn-outline {
+  .ps-btn-outline,
+  .ps-svc-option,
+  .ps-slot-pill,
+  .ps-copy-btn {
     transition: none;
   }
   .ps-gallery-btn:hover img {
     transform: none;
+  }
+  .ps-spinner {
+    animation: none;
   }
 }
