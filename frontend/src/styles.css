@@ -4315,6 +4315,19 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
   grid-column: 1 / -1;
 }
 
+.sf-inquiry-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .sf-inquiry-split {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 720px) {
   .sf-form-grid {
     grid-template-columns: 1fr;

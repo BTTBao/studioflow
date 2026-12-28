@@ -18,6 +18,7 @@ export type StudioViewId =
   | "my_work"
   | "notifications"
   | "service_bookings"
+  | "inquiries"
   | "studio"
   | "customers"
   | "production"
@@ -39,6 +40,7 @@ export const MVP_SCREEN_TIER: Record<StudioViewId, ScreenTier> = {
   analytics: "core_mvp",
   my_work: "core_mvp",
   service_bookings: "core_mvp",
+  inquiries: "core_mvp",
   customers: "core_mvp",
   production: "core_mvp",
   photos: "core_mvp",
