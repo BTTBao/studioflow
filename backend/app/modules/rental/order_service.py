@@ -267,6 +267,101 @@ def create_draft_order(
     return order, []
 
 
+def create_draft_order_with_items_in_transaction(
+    db: Session,
+    ctx: TenantContext,
+    *,
+    customer_id: UUID,
+    order_code: str,
+    starts_at: datetime,
+    ends_at: datetime,
+    asset_ids: list[UUID],
+    notes: str | None = None,
+) -> tuple[RentalOrder, list[RentalOrderItem]]:
+    """Atomically create a DressRent DRAFT order with manually chosen draft asset items.
+
+    Caller owns the outer DB commit. NEVER creates AssetReservations, confirms orders,
+    or posts financial ledger entries.
+    """
+    ctx.require(PermissionCode.RENTAL_ORDER_WRITE)
+    if ends_at <= starts_at:
+        raise InvalidReservationRangeError()
+
+    customer_exists = db.execute(
+        select(Customer.id).where(
+            Customer.id == customer_id,
+            Customer.tenant_id == ctx.tenant_id,
+        )
+    ).scalar_one_or_none()
+    if customer_exists is None:
+        raise ResourceNotFoundError("Customer was not found for the specified tenant.")
+
+    dedup_asset_ids: list[UUID] = []
+    seen_assets: set[UUID] = set()
+    for aid in asset_ids:
+        if aid not in seen_assets:
+            seen_assets.add(aid)
+            dedup_asset_ids.append(aid)
+
+    if dedup_asset_ids:
+        found = list(
+            db.scalars(
+                select(RentalAsset).where(
+                    RentalAsset.tenant_id == ctx.tenant_id,
+                    RentalAsset.id.in_(dedup_asset_ids),
+                )
+            )
+        )
+        by_id = {a.id: a for a in found}
+        if len(by_id) != len(dedup_asset_ids):
+            raise AssetNotFoundError()
+        for aid in dedup_asset_ids:
+            if by_id[aid].lifecycle_status in ("damaged", "lost", "retired"):
+                raise InvalidStateTransitionError(
+                    f"Asset '{by_id[aid].asset_code}' is '{by_id[aid].lifecycle_status}' "
+                    "and cannot be added to a draft order."
+                )
+
+    published_policy = get_current_published_policy(db, tenant_id=ctx.tenant_id)
+    order = RentalOrder(
+        id=uuid4(),
+        tenant_id=ctx.tenant_id,
+        customer_id=customer_id,
+        order_code=order_code.strip(),
+        status=RentalOrderStatus.DRAFT.value,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        notes=notes,
+        policy_version_id=published_policy.id if published_policy is not None else None,
+        policy_snapshot_json=(
+            build_policy_snapshot_dict(published_policy) if published_policy is not None else None
+        ),
+        version=1,
+        created_by_user_id=ctx.user_id,
+    )
+    db.add(order)
+    db.flush()
+
+    created_items: list[RentalOrderItem] = []
+    for aid in dedup_asset_ids:
+        item = RentalOrderItem(
+            id=uuid4(),
+            tenant_id=ctx.tenant_id,
+            order_id=order.id,
+            asset_id=aid,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            status=RentalOrderItemStatus.DRAFT.value,
+            unit_price_snapshot_amount=None,
+            price_snapshot_currency="VND",
+        )
+        db.add(item)
+        created_items.append(item)
+
+    db.flush()
+    return order, created_items
+
+
 def update_draft_order(
     db: Session,
     ctx: TenantContext,

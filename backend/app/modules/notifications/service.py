@@ -88,6 +88,12 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Studio vừa nhận yêu cầu đặt lịch {inquiryCode} cho dịch vụ {serviceName} "
         "(ngày dự kiến: {preferredDate}). Mở Hộp thư yêu cầu để tư vấn khách hàng.",
     ),
+    NotificationEventType.PUBLIC_RENTAL_INQUIRY_RECEIVED.value: (
+        "Yêu cầu thuê trang phục mới: {inquiryCode}",
+        "Studio vừa nhận yêu cầu thuê {itemCount} trang phục ({inquiryCode}, "
+        "từ {requestedStartDate} đến {requestedEndDate}). "
+        "Mở Hộp thư thuê trang phục để kiểm tra tồn kho thực tế.",
+    ),
 }
 
 

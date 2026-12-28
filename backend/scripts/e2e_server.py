@@ -84,7 +84,8 @@ def _seed_deterministic_data(settings: Settings) -> None:
             conn.execute(
                 text(
                     "TRUNCATE TABLE customer_journey_access_events, "
-                    "customer_journey_access_grants, public_costume_listings, "
+                    "customer_journey_access_grants, public_rental_inquiry_items, "
+                    "public_rental_inquiries, public_costume_listings, "
                     "public_booking_inquiries, "
                     "public_service_listings, "
                     "public_studio_profiles, public_portfolio_assets, "

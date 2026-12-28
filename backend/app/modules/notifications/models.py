@@ -36,6 +36,7 @@ class NotificationEventType(StrEnum):
     PHOTO_DELIVERY_COMPLETED = "photo_delivery_completed"
     RENTAL_RETURN_OVERDUE = "rental_return_overdue"
     PUBLIC_BOOKING_INQUIRY_RECEIVED = "public_booking_inquiry_received"
+    PUBLIC_RENTAL_INQUIRY_RECEIVED = "public_rental_inquiry_received"
 
 
 class NotificationChannel(StrEnum):
@@ -134,7 +135,7 @@ class NotificationOutboxEvent(Base):
             "'studio_booking_cancelled', 'photo_production_ready_for_delivery', "
             "'photo_album_access_link_issued', 'photo_album_access_expiring', "
             "'photo_delivery_completed', 'rental_return_overdue', "
-            "'public_booking_inquiry_received')",
+            "'public_booking_inquiry_received', 'public_rental_inquiry_received')",
             name="ck_notif_outbox_event_type",
         ),
         CheckConstraint(
