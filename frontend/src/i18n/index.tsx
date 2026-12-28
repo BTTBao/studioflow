@@ -75,6 +75,7 @@ const DICT = {
     tabFinance: "Sổ tài chính",
     tabStaff: "Nhân sự & Lời mời",
     tabBranding: "Thương hiệu",
+    tabWebsite: "Website studio",
     tabPolicy: "Chính sách thuê",
     tabSessions: "Phiên đăng nhập",
     // Customers Page
@@ -284,6 +285,7 @@ const DICT = {
     tabFinance: "Finance & Settlement",
     tabStaff: "Staff & Invites",
     tabBranding: "Studio Branding",
+    tabWebsite: "Public Website",
     tabPolicy: "Rental Policy",
     tabSessions: "Sessions",
     custDirectoryTitle: "Studio Customers",

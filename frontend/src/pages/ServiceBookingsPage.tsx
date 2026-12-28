@@ -128,6 +128,7 @@ export function ServiceBookingsPage({
   const [totalBookings, setTotalBookings] = useState(0);
   const [loadingMoreList, setLoadingMoreList] = useState(false);
   const [calendarBookings, setCalendarBookings] = useState<ServiceBookingDTO[]>([]);
+  const [calendarTruncatedTotal, setCalendarTruncatedTotal] = useState<number | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [packages, setPackages] = useState<ServicePackageDTO[]>([]);
@@ -258,6 +259,7 @@ export function ServiceBookingsPage({
 
       if (!controller.signal.aborted && reqSeq === calendarReqSeqRef.current) {
         setCalendarBookings(collected);
+        setCalendarTruncatedTotal(total > collected.length ? total : null);
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -713,6 +715,17 @@ export function ServiceBookingsPage({
       )}
       {notice && (
         <AlertBanner tone="success" message={notice} testId="service-bookings-notice" />
+      )}
+      {calendarTruncatedTotal !== null && (
+        <AlertBanner
+          tone="warning"
+          testId="calendar-incomplete-warning"
+          message={
+            locale === "vi"
+              ? `Lịch đang hiển thị ${calendarBookings.length} / ${calendarTruncatedTotal} lịch chụp trong khung thời gian này (đạt giới hạn hiển thị 2.000 lịch). Vui lòng chuyển sang xem Ngày/Tuần hoặc lọc theo trạng thái để xem đầy đủ.`
+              : `Calendar is showing ${calendarBookings.length} of ${calendarTruncatedTotal} bookings in this date range (reached the 2,000-record view cap). Narrow to Day/Week view or filter by status to view all bookings.`
+          }
+        />
       )}
 
       {/* Destructive Action Confirmation Panel (Cancel Booking) */}

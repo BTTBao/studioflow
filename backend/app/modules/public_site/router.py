@@ -56,7 +56,7 @@ _PREVIEW_SECURITY_HEADERS: dict[str, str] = {
 }
 
 _PUBLIC_SECURITY_HEADERS: dict[str, str] = {
-    "Cache-Control": "public, max-age=30, must-revalidate",
+    "Cache-Control": "no-cache, must-revalidate",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
 }
