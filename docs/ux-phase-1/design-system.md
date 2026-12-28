@@ -123,9 +123,15 @@ Elevation (restrained — hairline borders first, minimal shadow):
 
 ## 6. Cards, Status Badges, Tables & Layout Containers
 
-### Cards (`Card`, `SectionHeader`)
+### Cards (`Card`, `SectionHeader`) & Anti-Double-Boxing Rule
 - White surface (`--sf-surface-elevated`), `1px solid var(--sf-border)`, `--sf-radius-lg`, `--sf-shadow-xs`, padding `1.25rem` (`1rem` on mobile `< 640px`).
-- Distinct quiet variant (`sf-card-subtle`) for informational disclaimers or collapsed advanced panels.
+- **Editorial List Discipline (No Card-Inside-Card):** Items inside a card (bookings, alerts, production jobs, notifications) use quiet `1px solid var(--sf-divider)` horizontal dividers and soft hover washes rather than nested bordered rectangles. Use a restrained `3px` semantic left accent bar only when differentiating urgency (`today`, `draft`, `unread`).
+- **Unified Metric Bar (`.sf-metric-bar`):** Daily summary counts live inside a single cohesive segmented container separated by vertical hairlines rather than 4 disconnected mini-cards, with interactive click-through to the underlying workflow.
+- **Single Primary CTA Rule:** Every screen surfaces at most ONE solid `--sf-primary` primary button (`Đặt lịch chụp mới` or `Hậu kỳ ảnh`); contextual high-signal secondary actions (e.g., `Xem & xác nhận` on a draft booking) use the soft tinted `accent-soft` variant.
+- Distinct quiet footer surface (`sf-analytics-footer`) for demoted operational reporting.
+
+### Checkbox & Inline Form Controls
+- Column label stacking applies strictly to text/select/date controls (`label:not(:has(input[type="checkbox"], input[type="radio"]))`), preserving inline horizontal alignment for all checkbox and radio labels across every page including Customer Portal and Photo Delivery.
 
 ### Status Badges (`StatusBadge`)
 - Single-line (`white-space: nowrap`), `0.75rem`, `font-weight: 600`, semantic color pair + small `6px` status dot (never relying on color alone — always paired with explicit Vietnamese status text).

@@ -38,7 +38,7 @@ export function MyWorkHomePage({
   userId,
   onNavigateView,
 }: MyWorkHomePageProps) {
-  const { locale, t, statusLabel } = useI18n();
+  const { locale, t, statusLabel, notificationEventLabel } = useI18n();
   const canReadProduction = permissions.includes("photo.production:read");
   const canReadBookings = permissions.includes("studio.service_booking:read");
   const canReadNotifications = permissions.includes("notification:read");
@@ -131,43 +131,33 @@ export function MyWorkHomePage({
   function renderShootRow(b: ServiceBookingDTO, isToday: boolean) {
     const currentSession = b.sessions.find((s) => s.isCurrent) ?? b.sessions[0];
     const sb = currentSession?.studioBooking;
+    const crewNames = sb?.assignments.map((a) => a.resourceName) ?? [];
 
     return (
-      <li
-        key={b.id}
-        className={`sf-schedule-item${isToday ? " sf-schedule-item-today" : ""}`}
-      >
-        <div className="sf-schedule-top">
-          <div className="sf-schedule-info">
-            <div className="sf-schedule-title-line">
-              <span className="sf-schedule-customer">{b.customerName}</span>
-              <span className="sf-schedule-code" translate="no">
-                {b.bookingCode}
-              </span>
-              <StatusBadge tone={statusTone(b.status)}>{statusLabel(b.status)}</StatusBadge>
-            </div>
-            <div className="sf-schedule-meta">
-              {sb && (
-                <span className="sf-time-chip">
-                  <SfIcon name="clock" size={14} />
-                  <span>
-                    {!isToday && `${formatTenantShortDate(sb.startsAt)} · `}
-                    {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
-                  </span>
-                </span>
-              )}
-              {b.packageSnapshot.packageName && <span>{b.packageSnapshot.packageName}</span>}
-            </div>
-            {sb && sb.assignments.length > 0 && (
-              <div className="sf-resource-tags">
-                {sb.assignments.map((a) => (
-                  <span key={a.id} className="sf-resource-tag">
-                    {a.resourceName}
-                  </span>
-                ))}
-              </div>
-            )}
+      <li key={b.id} className={`sf-ed-row${isToday ? " sf-ed-row-today" : ""}`}>
+        <div className="sf-ed-row-main">
+          <div className="sf-schedule-title-line">
+            <span className="sf-schedule-customer">{b.customerName}</span>
+            <span className="sf-schedule-code" translate="no">
+              {b.bookingCode}
+            </span>
+            <StatusBadge tone={statusTone(b.status)}>{statusLabel(b.status)}</StatusBadge>
           </div>
+          <div className="sf-schedule-meta">
+            {sb && (
+              <span className="sf-time-chip">
+                <SfIcon name="clock" size={14} />
+                <span>
+                  {!isToday && `${formatTenantShortDate(sb.startsAt)} · `}
+                  {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
+                </span>
+              </span>
+            )}
+            {b.packageSnapshot.packageName && <span>{b.packageSnapshot.packageName}</span>}
+          </div>
+          {crewNames.length > 0 && <div className="sf-crew-line">{crewNames.join(" · ")}</div>}
+        </div>
+        <div className="sf-ed-row-action">
           <Button
             variant="secondary"
             size="sm"
@@ -182,42 +172,14 @@ export function MyWorkHomePage({
 
   return (
     <section className="sf-stack" data-testid="my-work-home-page">
-      {/* 1. Calm Staff Today Header + Primary Action */}
+      {/* 1. Single-Focus Staff Today Header */}
       <header className="sf-page-header">
         <div className="sf-page-header-main">
           <p className="sf-page-date">{todayDateLabel}</p>
           <h2>{t("myWorkTitle")}</h2>
           <p className="sf-page-subtitle">{t("myWorkSubtitle")}</p>
         </div>
-        <div className="sf-page-header-actions" data-testid="my-work-quick-actions">
-          {canReadProduction && (
-            <Button
-              variant="primary"
-              icon="camera"
-              onClick={() => onNavigateView("production")}
-            >
-              {t("qaProduction")}
-            </Button>
-          )}
-          {canReadBookings && (
-            <Button
-              variant={canReadProduction ? "secondary" : "primary"}
-              icon="calendar"
-              onClick={() => onNavigateView("service_bookings")}
-            >
-              {t("hubBookings")}
-            </Button>
-          )}
-          {canReadPhotos && (
-            <Button variant="secondary" onClick={() => onNavigateView("photos")}>
-              {t("qaPhotoDelivery")}
-            </Button>
-          )}
-          {canReadCustomers && (
-            <Button variant="secondary" icon="users" onClick={() => onNavigateView("customers")}>
-              {t("hubCustomers")}
-            </Button>
-          )}
+        <div className="sf-page-header-actions">
           <Button
             variant="ghost"
             size="sm"
@@ -227,8 +189,59 @@ export function MyWorkHomePage({
           >
             {t("refresh")}
           </Button>
+          {canReadProduction ? (
+            <Button
+              variant="primary"
+              icon="camera"
+              onClick={() => onNavigateView("production")}
+            >
+              {t("qaProduction")}
+            </Button>
+          ) : canReadBookings ? (
+            <Button
+              variant="primary"
+              icon="calendar"
+              onClick={() => onNavigateView("service_bookings")}
+            >
+              {t("hubBookings")}
+            </Button>
+          ) : null}
         </div>
       </header>
+
+      {/* Whisper-quiet quick workflow shortcuts */}
+      <div className="sf-shortcut-row" data-testid="my-work-quick-actions">
+        {canReadBookings && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateView("service_bookings")}
+          >
+            <SfIcon name="calendar" size={15} />
+            <span>{t("hubBookings")}</span>
+          </button>
+        )}
+        {canReadPhotos && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateView("photos")}
+          >
+            <SfIcon name="arrowRight" size={15} />
+            <span>{t("qaPhotoDelivery")}</span>
+          </button>
+        )}
+        {canReadCustomers && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateView("customers")}
+          >
+            <SfIcon name="users" size={15} />
+            <span>{t("hubCustomers")}</span>
+          </button>
+        )}
+      </div>
 
       {error && (
         <AlertBanner
@@ -242,29 +255,41 @@ export function MyWorkHomePage({
         />
       )}
 
-      {/* 2. Compact 3-Tile Personal Summary Strip */}
-      <div className="sf-stat-strip sf-stat-strip-3">
-        <div className="sf-stat-tile">
-          <span className="sf-stat-label">{t("myWorkUpcomingShoots")}</span>
-          <span className="sf-stat-value">{upcomingBookings.length}</span>
-          <span className="sf-stat-meta">
+      {/* 2. Unified 3-Segment Personal Summary Bar */}
+      <div className="sf-metric-bar sf-metric-bar-3">
+        <button
+          type="button"
+          className="sf-metric-cell"
+          onClick={() => canReadBookings && onNavigateView("service_bookings")}
+        >
+          <span className="sf-metric-label">{t("myWorkUpcomingShoots")}</span>
+          <span className="sf-metric-value">{upcomingBookings.length}</span>
+          <span className="sf-metric-meta">
             {t("todayGroupNow")}: {todayShoots.length}
           </span>
-        </div>
+        </button>
 
-        <div className="sf-stat-tile">
-          <span className="sf-stat-label">{t("myWorkOpenJobs")}</span>
-          <span className="sf-stat-value">{jobs.length}</span>
-          <span className="sf-stat-meta">
+        <button
+          type="button"
+          className="sf-metric-cell"
+          onClick={() => canReadProduction && onNavigateView("production")}
+        >
+          <span className="sf-metric-label">{t("myWorkOpenJobs")}</span>
+          <span className="sf-metric-value">{jobs.length}</span>
+          <span className="sf-metric-meta">
             {totalPendingTasks} {t("todayTasksLeft")}
           </span>
-        </div>
+        </button>
 
-        <div className="sf-stat-tile">
-          <span className="sf-stat-label">{t("myWorkUnreadNotifs")}</span>
-          <span className="sf-stat-value">{unreadNotifs.length}</span>
-          <span className="sf-stat-meta">{t("kpiUnread")}</span>
-        </div>
+        <button
+          type="button"
+          className="sf-metric-cell"
+          onClick={() => canReadNotifications && onNavigateView("notifications")}
+        >
+          <span className="sf-metric-label">{t("myWorkUnreadNotifs")}</span>
+          <span className="sf-metric-value">{unreadNotifs.length}</span>
+          <span className="sf-metric-meta">{t("kpiUnread")}</span>
+        </button>
       </div>
 
       {/* 3. Main Actionable Two-Column Workspace */}
@@ -298,7 +323,7 @@ export function MyWorkHomePage({
                       <span>{t("todayGroupNow")}</span>{" "}
                       <span className="sf-count-pill">{todayShoots.length}</span>
                     </h4>
-                    <ul className="sf-item-list">
+                    <ul className="sf-ed-list">
                       {todayShoots.slice(0, 4).map((b) => renderShootRow(b, true))}
                     </ul>
                   </>
@@ -309,7 +334,7 @@ export function MyWorkHomePage({
                       <span>{t("todayGroupUpcoming")}</span>{" "}
                       <span className="sf-count-pill">{laterShoots.length}</span>
                     </h4>
-                    <ul className="sf-item-list">
+                    <ul className="sf-ed-list">
                       {laterShoots.slice(0, 5).map((b) => renderShootRow(b, false))}
                     </ul>
                   </>
@@ -322,7 +347,7 @@ export function MyWorkHomePage({
         <div className="sf-today-col">
           <Card data-testid="my-work-jobs-card">
             <SectionHeader
-              title={t("myWorkOpenJobs")}
+              title={t("todayProductionSection")}
               count={jobs.length}
               action={
                 canReadProduction && (
@@ -345,7 +370,7 @@ export function MyWorkHomePage({
                 description={t("myWorkNoJobsDesc")}
               />
             ) : (
-              <ul className="sf-item-list">
+              <ul className="sf-ed-list">
                 {jobs.map((job) => {
                   const pendingTasks = job.tasks.filter((tk) => tk.status !== "done");
                   const isMine =
@@ -358,9 +383,9 @@ export function MyWorkHomePage({
                     Math.round((job.editedPhotosCompletedCount / target) * 100),
                   );
                   return (
-                    <li key={job.id} className="sf-job-item">
-                      <div className="sf-job-header">
-                        <div className="sf-schedule-info">
+                    <li key={job.id} className="sf-ed-row sf-job-row">
+                      <div className="sf-job-top">
+                        <div className="sf-ed-row-main">
                           <div className="sf-schedule-title-line">
                             <span className="sf-schedule-customer">{job.customerName}</span>
                             <span className="sf-schedule-code" translate="no">
@@ -385,13 +410,15 @@ export function MyWorkHomePage({
                             </span>
                           </div>
                         </div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => onNavigateView("production")}
-                        >
-                          {t("openWorkflow")}
-                        </Button>
+                        <div className="sf-ed-row-action">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => onNavigateView("production")}
+                          >
+                            {t("openWorkflow")}
+                          </Button>
+                        </div>
                       </div>
 
                       <div
@@ -446,25 +473,32 @@ export function MyWorkHomePage({
             description={t("myWorkNoUnreadDesc")}
           />
         ) : (
-          <ul className="sf-item-list">
+          <ul className="sf-ed-list">
             {unreadNotifs.map((n) => (
-              <li key={n.id} className="sf-notif-row">
-                <div className="sf-notif-body">
-                  <div className="sf-notif-title">{n.subject}</div>
-                  <div className="sf-notif-desc">{n.body}</div>
+              <li key={n.id} className="sf-ed-row sf-ed-row-unread">
+                <div className="sf-ed-row-main">
+                  <div className="sf-attention-header">
+                    <StatusBadge tone="info" dot={false}>
+                      {notificationEventLabel(n.eventType)}
+                    </StatusBadge>
+                    <span className="sf-attention-category">{n.subject}</span>
+                  </div>
+                  <div className="sf-attention-detail">{n.body}</div>
                   {n.createdAt && (
-                    <div className="sf-notif-desc sf-num">
+                    <div className="sf-attention-detail sf-num">
                       {formatTenantDisplayDateTime(n.createdAt)}
                     </div>
                   )}
                 </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void handleQuickMarkRead(n.id)}
-                >
-                  {t("markReadShort")}
-                </Button>
+                <div className="sf-ed-row-action">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleQuickMarkRead(n.id)}
+                  >
+                    {t("markReadShort")}
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>

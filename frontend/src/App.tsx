@@ -581,7 +581,7 @@ function StudioFlowShell() {
         <div className="sf-topbar-actions">
           <button
             type="button"
-            className="sf-icon-btn"
+            className="sf-icon-btn sf-topbar-lang"
             data-testid="lang-toggle-btn"
             onClick={toggleLocale}
             title="Switch Vietnamese / English"
@@ -603,6 +603,7 @@ function StudioFlowShell() {
           )}
           {tenantCtx && (
             <>
+              <span className="sf-topbar-divider sf-hide-xs" aria-hidden="true" />
               <span
                 className="sf-role-pill sf-hide-xs"
                 data-testid="session-role-badge"
@@ -617,7 +618,7 @@ function StudioFlowShell() {
                 onClick={() => void handleSignOut()}
               >
                 <SfIcon name="logOut" size={15} className="sf-hide-xs" />
-                <span>{t("signOutBtn")}</span>
+                <span className="sf-signout-label">{t("signOutBtn")}</span>
               </button>
             </>
           )}
@@ -692,18 +693,9 @@ function StudioFlowShell() {
               onSubmit={handleLogin}
               data-testid="login-form"
             >
-              <div className="sf-login-brand">
-                <span className="sf-brand-mark" aria-hidden="true" translate="no">
-                  SF
-                </span>
-                <div>
-                  <h2 data-testid="login-heading" style={{ fontSize: "1.25rem" }}>
-                    {t("signInTitle")}
-                  </h2>
-                  <p className="sf-muted" style={{ fontSize: "0.82rem" }}>
-                    {t("appSubtitle")}
-                  </p>
-                </div>
+              <div className="sf-login-header">
+                <h2 data-testid="login-heading">{t("signInTitle")}</h2>
+                <p className="sf-muted">{t("appSubtitle")}</p>
               </div>
               {loginError && (
                 <div className="sf-alert" role="alert">

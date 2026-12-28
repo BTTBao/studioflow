@@ -37,7 +37,7 @@ export function OperationsDashboardPage({
   userId,
   onNavigateTab,
 }: OperationsDashboardPageProps) {
-  const { locale, t, statusLabel, resourceTypeLabel } = useI18n();
+  const { locale, t, statusLabel, resourceTypeLabel, attentionCategoryLabel } = useI18n();
   const canReadBookings =
     permissions.length === 0 || permissions.includes("studio.service_booking:read");
   const canReadProduction =
@@ -45,6 +45,7 @@ export function OperationsDashboardPage({
   const canReadCustomers =
     permissions.length === 0 || permissions.includes("rental.customer:read");
   const canReadPhotos = permissions.length === 0 || permissions.includes("photo.album:read");
+  const canReadNotifs = permissions.length === 0 || permissions.includes("notification:read");
 
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -151,45 +152,38 @@ export function OperationsDashboardPage({
     const sb = currentSession?.studioBooking;
     const isToday = variant === "today";
     const isDraft = variant === "draft";
+    const crewNames = sb?.assignments.map((a) => a.resourceName) ?? [];
 
     return (
       <li
         key={b.id}
-        className={`sf-schedule-item${isToday ? " sf-schedule-item-today" : ""}${isDraft ? " sf-schedule-item-draft" : ""}`}
+        className={`sf-ed-row${isToday ? " sf-ed-row-today" : ""}${isDraft ? " sf-ed-row-draft" : ""}`}
       >
-        <div className="sf-schedule-top">
-          <div className="sf-schedule-info">
-            <div className="sf-schedule-title-line">
-              <span className="sf-schedule-customer">{b.customerName}</span>
-              <span className="sf-schedule-code" translate="no">
-                {b.bookingCode}
-              </span>
-              <StatusBadge tone={statusTone(b.status)}>{statusLabel(b.status)}</StatusBadge>
-            </div>
-            <div className="sf-schedule-meta">
-              {sb && (
-                <span className="sf-time-chip">
-                  <SfIcon name="clock" size={14} />
-                  <span>
-                    {!isToday && `${formatTenantShortDate(sb.startsAt)} · `}
-                    {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
-                  </span>
-                </span>
-              )}
-              {b.packageSnapshot.packageName && <span>{b.packageSnapshot.packageName}</span>}
-            </div>
-            {sb && sb.assignments.length > 0 && (
-              <div className="sf-resource-tags">
-                {sb.assignments.map((a) => (
-                  <span key={a.id} className="sf-resource-tag">
-                    {a.resourceName}
-                  </span>
-                ))}
-              </div>
-            )}
+        <div className="sf-ed-row-main">
+          <div className="sf-schedule-title-line">
+            <span className="sf-schedule-customer">{b.customerName}</span>
+            <span className="sf-schedule-code" translate="no">
+              {b.bookingCode}
+            </span>
+            <StatusBadge tone={statusTone(b.status)}>{statusLabel(b.status)}</StatusBadge>
           </div>
+          <div className="sf-schedule-meta">
+            {sb && (
+              <span className="sf-time-chip">
+                <SfIcon name="clock" size={14} />
+                <span>
+                  {!isToday && `${formatTenantShortDate(sb.startsAt)} · `}
+                  {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
+                </span>
+              </span>
+            )}
+            {b.packageSnapshot.packageName && <span>{b.packageSnapshot.packageName}</span>}
+          </div>
+          {crewNames.length > 0 && <div className="sf-crew-line">{crewNames.join(" · ")}</div>}
+        </div>
+        <div className="sf-ed-row-action">
           <Button
-            variant={isDraft ? "primary" : "secondary"}
+            variant={isDraft ? "accent" : "secondary"}
             size="sm"
             onClick={() => onNavigateTab("service_bookings")}
           >
@@ -200,48 +194,21 @@ export function OperationsDashboardPage({
     );
   }
 
+  const hasRentalAttention =
+    Boolean(overview) &&
+    (overview!.rentalHealth.overdueReturnsCount > 0 ||
+      overview!.rentalHealth.openBlockingIncidentsCount > 0);
+
   return (
     <section className="sf-stack" data-testid="operations-dashboard-page">
-      {/* 1. Calm Today Page Header + Primary Action */}
+      {/* 1. Single-Focus Editorial Page Header */}
       <header className="sf-page-header">
         <div className="sf-page-header-main">
           <p className="sf-page-date">{todayDateLabel}</p>
           <h2>{t("dashTitle")}</h2>
           <p className="sf-page-subtitle">{t("dashSubtitle")}</p>
         </div>
-        <div className="sf-page-header-actions" data-testid="dashboard-quick-actions">
-          {canReadBookings && (
-            <Button
-              variant="primary"
-              icon="plus"
-              onClick={() => onNavigateTab("service_bookings")}
-            >
-              {t("qaNewBooking")}
-            </Button>
-          )}
-          {canReadCustomers && (
-            <Button
-              variant="secondary"
-              icon="users"
-              onClick={() => onNavigateTab("customers")}
-            >
-              {t("hubCustomers")}
-            </Button>
-          )}
-          {canReadProduction && (
-            <Button
-              variant="secondary"
-              icon="camera"
-              onClick={() => onNavigateTab("production")}
-            >
-              {t("qaProduction")}
-            </Button>
-          )}
-          {canReadPhotos && (
-            <Button variant="secondary" onClick={() => onNavigateTab("photos")}>
-              {t("qaPhotoDelivery")}
-            </Button>
-          )}
+        <div className="sf-page-header-actions">
           <Button
             variant="ghost"
             size="sm"
@@ -252,8 +219,51 @@ export function OperationsDashboardPage({
           >
             {t("refresh")}
           </Button>
+          {canReadBookings && (
+            <Button
+              variant="primary"
+              icon="plus"
+              onClick={() => onNavigateTab("service_bookings")}
+            >
+              {t("qaNewBooking")}
+            </Button>
+          )}
         </div>
       </header>
+
+      {/* Quiet secondary shortcuts (low visual weight, zero button competition) */}
+      <div className="sf-shortcut-row" data-testid="dashboard-quick-actions">
+        {canReadCustomers && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateTab("customers")}
+          >
+            <SfIcon name="users" size={15} />
+            <span>{t("hubCustomers")}</span>
+          </button>
+        )}
+        {canReadProduction && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateTab("production")}
+          >
+            <SfIcon name="camera" size={15} />
+            <span>{t("qaProduction")}</span>
+          </button>
+        )}
+        {canReadPhotos && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateTab("photos")}
+          >
+            <SfIcon name="arrowRight" size={15} />
+            <span>{t("qaPhotoDelivery")}</span>
+          </button>
+        )}
+      </div>
 
       {error && (
         <AlertBanner
@@ -267,69 +277,81 @@ export function OperationsDashboardPage({
         />
       )}
 
-      {/* 2. Compact Daily Pulse Strip */}
+      {/* 2. Unified Interactive Metric Bar */}
       {loading && !overview ? (
         <Card>
           <SkeletonLines rows={2} label={t("loadingMetrics")} />
         </Card>
       ) : overview ? (
-        <div className="sf-stat-strip" data-testid="analytics-kpi-grid">
-          <div className="sf-stat-tile">
-            <span className="sf-stat-label">{t("kpiUpcoming7d")}</span>
-            <span className="sf-stat-value" data-testid="kpi-upcoming-sessions">
+        <div className="sf-metric-bar" data-testid="analytics-kpi-grid">
+          <button
+            type="button"
+            className="sf-metric-cell"
+            onClick={() => canReadBookings && onNavigateTab("service_bookings")}
+          >
+            <span className="sf-metric-label">{t("kpiUpcoming7d")}</span>
+            <span className="sf-metric-value" data-testid="kpi-upcoming-sessions">
               {overview.scheduling.upcomingConfirmedNext7d}
             </span>
-            <span className="sf-stat-meta">
+            <span className="sf-metric-meta">
               {t("kpiDistinctServiceBookings")}: {overview.scheduling.distinctServiceBookingsCount}
             </span>
-          </div>
+          </button>
 
-          <div className="sf-stat-tile">
-            <span className="sf-stat-label">{t("kpiActiveProd")}</span>
-            <span className="sf-stat-value" data-testid="kpi-active-production">
+          <button
+            type="button"
+            className="sf-metric-cell"
+            onClick={() => canReadProduction && onNavigateTab("production")}
+          >
+            <span className="sf-metric-label">{t("kpiActiveProd")}</span>
+            <span className="sf-metric-value" data-testid="kpi-active-production">
               {overview.production.activeJobsCount}
             </span>
-            <span className="sf-stat-meta">
+            <span className="sf-metric-meta">
               {t("kpiReadyForDelivery")}: {overview.production.waitingForDeliveryCount}
               {overview.production.averageTurnaroundHours !== null
                 ? ` · ${t("kpiAvgTurnaround")}: ${overview.production.averageTurnaroundHours}h`
                 : ""}
             </span>
-          </div>
+          </button>
 
-          <div
-            className={`sf-stat-tile${
-              overview.rentalHealth.overdueReturnsCount > 0 ||
-              overview.rentalHealth.openBlockingIncidentsCount > 0
-                ? " sf-stat-tile-warn"
-                : ""
-            }`}
+          <button
+            type="button"
+            className={`sf-metric-cell${hasRentalAttention ? " sf-metric-cell-warn" : ""}`}
+            onClick={() => onNavigateTab("custody")}
           >
-            <span className="sf-stat-label">{t("kpiOverdueReturns")}</span>
-            <span className="sf-stat-value" data-testid="kpi-overdue-returns">
+            <span className="sf-metric-label">
+              {hasRentalAttention && <span className="sf-metric-warn-dot" aria-hidden="true" />}
+              <span>{t("kpiOverdueReturns")}</span>
+            </span>
+            <span className="sf-metric-value" data-testid="kpi-overdue-returns">
               {overview.rentalHealth.overdueReturnsCount}
             </span>
-            <span className="sf-stat-meta">
+            <span className="sf-metric-meta">
               {t("kpiOpenIncidents")}: {overview.rentalHealth.openBlockingIncidentsCount}
             </span>
-          </div>
+          </button>
 
-          <div className="sf-stat-tile">
-            <span className="sf-stat-label">{t("kpiNotifHealth")}</span>
-            <span className="sf-stat-value" data-testid="kpi-unread-notifications">
+          <button
+            type="button"
+            className="sf-metric-cell"
+            onClick={() => canReadNotifs && onNavigateTab("notifications")}
+          >
+            <span className="sf-metric-label">{t("kpiNotifHealth")}</span>
+            <span className="sf-metric-value" data-testid="kpi-unread-notifications">
               {overview.notificationHealth.unreadInAppCount}
             </span>
-            <span className="sf-stat-meta">
+            <span className="sf-metric-meta">
               {t("kpiUnread")}
               {overview.notificationHealth.deadLetterCount > 0
                 ? ` · ${t("kpiDeadLetter")}: ${overview.notificationHealth.deadLetterCount}`
                 : ""}
             </span>
-          </div>
+          </button>
         </div>
       ) : null}
 
-      {/* 3. Main Actionable Daily Workspace (7:5 desktop split) */}
+      {/* 3. Main Actionable Daily Workspace (7:5 desktop split, hairline-divided rows) */}
       <div className="sf-today-grid">
         {/* Left Column: Today's Schedule & Bookings Needing Confirmation */}
         <div className="sf-today-col">
@@ -361,7 +383,7 @@ export function OperationsDashboardPage({
                 action={
                   canReadBookings ? (
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       size="sm"
                       icon="plus"
                       onClick={() => onNavigateTab("service_bookings")}
@@ -379,7 +401,7 @@ export function OperationsDashboardPage({
                       <span>{t("todayGroupNow")}</span>{" "}
                       <span className="sf-count-pill">{todayBookings.length}</span>
                     </h4>
-                    <ul className="sf-item-list">
+                    <ul className="sf-ed-list">
                       {todayBookings.slice(0, 6).map((b) => renderBookingRow(b, "today"))}
                     </ul>
                   </>
@@ -391,7 +413,7 @@ export function OperationsDashboardPage({
                       <span>{t("todayGroupDrafts")}</span>{" "}
                       <span className="sf-count-pill">{draftBookings.length}</span>
                     </h4>
-                    <ul className="sf-item-list">
+                    <ul className="sf-ed-list">
                       {draftBookings.slice(0, 4).map((b) => renderBookingRow(b, "draft"))}
                     </ul>
                   </>
@@ -403,7 +425,7 @@ export function OperationsDashboardPage({
                       <span>{t("todayGroupUpcoming")}</span>{" "}
                       <span className="sf-count-pill">{upcomingBookings.length}</span>
                     </h4>
-                    <ul className="sf-item-list">
+                    <ul className="sf-ed-list">
                       {upcomingBookings.slice(0, 5).map((b) => renderBookingRow(b, "upcoming"))}
                     </ul>
                   </>
@@ -430,25 +452,31 @@ export function OperationsDashboardPage({
                 description={t("noUrgentAlertsDesc")}
               />
             ) : (
-              <ul className="sf-item-list">
+              <ul className="sf-ed-list">
                 {overview.attentionItemsPreview.map((item) => (
-                  <li key={`${item.category}-${item.entityId}`} className="sf-attention-item">
-                    <div className="sf-attention-body">
-                      <div>
+                  <li key={`${item.category}-${item.entityId}`} className="sf-ed-row">
+                    <div className="sf-ed-row-main">
+                      <div className="sf-attention-header">
                         <StatusBadge tone={statusTone(item.severity)}>
                           {severityLabel(item.severity)}
                         </StatusBadge>
+                        <span className="sf-attention-category">
+                          {attentionCategoryLabel(item.category)}
+                        </span>
                       </div>
-                      <span className="sf-attention-title">{item.title}</span>
-                      <span className="sf-attention-detail">{item.detail}</span>
+                      <span className="sf-attention-detail">
+                        {item.title} — {item.detail}
+                      </span>
                     </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onNavigateTab(item.targetTab)}
-                    >
-                      {t("inspectBtn")}
-                    </Button>
+                    <div className="sf-ed-row-action">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onNavigateTab(item.targetTab)}
+                      >
+                        {t("inspectBtn")}
+                      </Button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -481,7 +509,7 @@ export function OperationsDashboardPage({
                   description={t("todayNoProdDesc")}
                 />
               ) : (
-                <ul className="sf-item-list">
+                <ul className="sf-ed-list">
                   {jobs.slice(0, 5).map((job) => {
                     const pendingTasks = job.tasks.filter((tk) => tk.status !== "done");
                     const isMine =
@@ -494,9 +522,9 @@ export function OperationsDashboardPage({
                       Math.round((job.editedPhotosCompletedCount / target) * 100),
                     );
                     return (
-                      <li key={job.id} className="sf-job-item">
-                        <div className="sf-job-header">
-                          <div className="sf-schedule-info">
+                      <li key={job.id} className="sf-ed-row sf-job-row">
+                        <div className="sf-job-top">
+                          <div className="sf-ed-row-main">
                             <div className="sf-schedule-title-line">
                               <span className="sf-schedule-customer">{job.customerName}</span>
                               <span className="sf-schedule-code" translate="no">
@@ -523,17 +551,19 @@ export function OperationsDashboardPage({
                               )}
                             </div>
                           </div>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() =>
-                              onNavigateTab(
-                                job.status === "ready_for_delivery" ? "photos" : "production",
-                              )
-                            }
-                          >
-                            {t("openWorkflow")}
-                          </Button>
+                          <div className="sf-ed-row-action">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                onNavigateTab(
+                                  job.status === "ready_for_delivery" ? "photos" : "production",
+                                )
+                              }
+                            >
+                              {t("openWorkflow")}
+                            </Button>
+                          </div>
                         </div>
 
                         <div
@@ -567,14 +597,16 @@ export function OperationsDashboardPage({
         </div>
       </div>
 
-      {/* 4. Demoted Operational Analytics & Filters (kept out of default daily flow) */}
-      <Card subtle className="sf-analytics-panel">
-        <SectionHeader
-          title={t("todayAnalyticsTitle")}
-          subtitle={
-            overview ? `${overview.meta.startDate} – ${overview.meta.endDate}` : undefined
-          }
-        />
+      {/* 4. Whisper-Quiet Operational Analytics Footer (kept out of daily flow) */}
+      <section className="sf-analytics-footer" aria-label={t("todayAnalyticsTitle")}>
+        <div className="sf-analytics-footer-head">
+          <h3 className="sf-analytics-footer-title">{t("todayAnalyticsTitle")}</h3>
+          {overview && (
+            <span className="sf-analytics-footer-range">
+              {overview.meta.startDate} – {overview.meta.endDate}
+            </span>
+          )}
+        </div>
 
         <div className="sf-filter-grid">
           <label>
@@ -623,11 +655,9 @@ export function OperationsDashboardPage({
           </Button>
         </div>
 
-        <AlertBanner
-          tone="info"
-          message={t("dashDisclaimer")}
-          testId="analytics-financial-disclaimer"
-        />
+        <p className="sf-footnote" data-testid="analytics-financial-disclaimer">
+          {t("dashDisclaimer")}
+        </p>
 
         {overview && (
           <details
@@ -730,7 +760,7 @@ export function OperationsDashboardPage({
             </div>
           </details>
         )}
-      </Card>
+      </section>
     </section>
   );
 }

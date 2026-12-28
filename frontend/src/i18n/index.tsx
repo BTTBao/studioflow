@@ -41,7 +41,7 @@ const DICT = {
     expandSidebar: "Mở rộng thanh bên",
     notificationsShortcut: "Thông báo",
     // Sidebar section headings (MVP v0.1 Photography Studio)
-    secOperations: "Hôm nay",
+    secOperations: "Không gian làm việc",
     secStudioPhoto: "Quy trình chụp & ảnh",
     secDressRent: "Nâng cao (DressRent)",
     secAdmin: "Quản lý",
@@ -127,8 +127,8 @@ const DICT = {
     todayNoShootsDesc: "Tạo lịch chụp mới để giữ phòng chụp và phân công nhiếp ảnh gia.",
     todayOpenBooking: "Mở lịch",
     todayReviewDraft: "Xem & xác nhận",
-    todayProductionSection: "Hậu kỳ & Giao ảnh đang chạy",
-    todayProductionSubtitle: "Tiến độ chỉnh sửa, việc cần làm và trạng thái sẵn sàng giao khách.",
+    todayProductionSection: "Hậu kỳ đang chạy",
+    todayProductionSubtitle: "Tiến độ chỉnh ảnh và trạng thái sẵn sàng giao khách.",
     todayNoProdTitle: "Không có đơn hậu kỳ nào đang chờ",
     todayNoProdDesc: "Khi buổi chụp hoàn thành, đơn hậu kỳ mới sẽ xuất hiện tại đây.",
     todayTasksLeft: "việc còn lại",
@@ -252,7 +252,7 @@ const DICT = {
     collapseSidebar: "Collapse sidebar",
     expandSidebar: "Expand sidebar",
     notificationsShortcut: "Notifications",
-    secOperations: "Today",
+    secOperations: "Workspace",
     secStudioPhoto: "Photo Workflow",
     secDressRent: "Advanced (DressRent)",
     secAdmin: "Studio",
@@ -332,8 +332,8 @@ const DICT = {
     todayNoShootsDesc: "Create a booking to reserve rooms and assign your photo crew.",
     todayOpenBooking: "Open booking",
     todayReviewDraft: "Review & confirm",
-    todayProductionSection: "Active Post-Production & Delivery",
-    todayProductionSubtitle: "Editing progress, open tasks, and delivery readiness.",
+    todayProductionSection: "Active Post-Production",
+    todayProductionSubtitle: "Editing progress and delivery readiness.",
     todayNoProdTitle: "No open post-production jobs",
     todayNoProdDesc: "Completed photo sessions will appear here once production begins.",
     todayTasksLeft: "tasks left",
@@ -561,6 +561,64 @@ const RESOURCE_TYPE_LABELS: Record<Locale, Record<string, string>> = {
   },
 };
 
+const ATTENTION_CATEGORY_LABELS: Record<Locale, Record<string, string>> = {
+  vi: {
+    overdue_rental_return: "Trả trang phục quá hạn",
+    overdue_return: "Trả trang phục quá hạn",
+    blocking_incident: "Sự cố ảnh hưởng lịch",
+    open_incident: "Sự cố cần xử lý",
+    maintenance_conflict: "Xung đột lịch bảo trì",
+    scheduling_conflict: "Xung đột lịch chụp",
+    production_waiting_delivery: "Chờ giao ảnh khách",
+    production_ready: "Sẵn sàng giao ảnh",
+    expiring_album_link: "Link nhận ảnh sắp hết hạn",
+    notification_dead_letter: "Lỗi gửi thông báo",
+  },
+  en: {
+    overdue_rental_return: "Overdue Rental Return",
+    overdue_return: "Overdue Rental Return",
+    blocking_incident: "Blocking Incident",
+    open_incident: "Open Incident",
+    maintenance_conflict: "Maintenance Conflict",
+    scheduling_conflict: "Scheduling Conflict",
+    production_waiting_delivery: "Ready for Photo Delivery",
+    production_ready: "Ready for Delivery",
+    expiring_album_link: "Expiring Album Link",
+    notification_dead_letter: "Notification Delivery Error",
+  },
+};
+
+const NOTIFICATION_EVENT_LABELS: Record<Locale, Record<string, string>> = {
+  vi: {
+    studio_booking_confirmed: "Đã xác nhận lịch chụp",
+    studio_booking_rescheduled: "Đã đổi giờ chụp",
+    studio_booking_cancelled: "Đã hủy lịch chụp",
+    photo_production_ready_for_delivery: "Ảnh sẵn sàng giao khách",
+    photo_album_access_link_issued: "Đã tạo link giao ảnh",
+    photo_album_access_expiring: "Link giao ảnh sắp hết hạn",
+    photo_delivery_completed: "Hoàn tất giao ảnh",
+    rental_return_overdue: "Nhắc trả trang phục quá hạn",
+  },
+  en: {
+    studio_booking_confirmed: "Booking Confirmed",
+    studio_booking_rescheduled: "Booking Rescheduled",
+    studio_booking_cancelled: "Booking Cancelled",
+    photo_production_ready_for_delivery: "Ready for Delivery",
+    photo_album_access_link_issued: "Album Link Issued",
+    photo_album_access_expiring: "Album Link Expiring",
+    photo_delivery_completed: "Delivery Completed",
+    rental_return_overdue: "Overdue Return Reminder",
+  },
+};
+
+export function formatAttentionCategoryLabel(category: string, locale: Locale): string {
+  return ATTENTION_CATEGORY_LABELS[locale][category.toLowerCase()] ?? category;
+}
+
+export function formatNotificationEventLabel(eventType: string, locale: Locale): string {
+  return NOTIFICATION_EVENT_LABELS[locale][eventType.toLowerCase()] ?? eventType;
+}
+
 export function formatRoleLabel(role: string, locale: Locale): string {
   return ROLE_LABELS[locale][role.toLowerCase()] ?? role;
 }
@@ -581,6 +639,8 @@ interface I18nContextValue {
   roleLabel: (role: string) => string;
   statusLabel: (status: string) => string;
   resourceTypeLabel: (type: string) => string;
+  attentionCategoryLabel: (category: string) => string;
+  notificationEventLabel: (eventType: string) => string;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -614,6 +674,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       roleLabel: (role) => formatRoleLabel(role, locale),
       statusLabel: (status) => formatStatusLabel(status, locale),
       resourceTypeLabel: (type) => formatResourceTypeLabel(type, locale),
+      attentionCategoryLabel: (cat) => formatAttentionCategoryLabel(cat, locale),
+      notificationEventLabel: (ev) => formatNotificationEventLabel(ev, locale),
     }),
     [locale, setLocale, toggleLocale],
   );
