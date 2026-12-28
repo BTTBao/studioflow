@@ -201,3 +201,34 @@ def validate_social_links(raw_links: dict[str, str | None] | None) -> dict[str, 
             continue
         sanitized[key] = validate_public_url(raw_val, key=key)
     return sanitized
+
+
+_SERVICE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,78}[a-z0-9]$")
+
+
+def validate_service_slug(raw_slug: str) -> str:
+    slug = raw_slug.strip().lower()
+    if "--" in slug or not _SERVICE_SLUG_RE.match(slug):
+        raise InvalidPublicSiteDataError(
+            "Service slug must be 2-80 characters using lowercase letters, digits, "
+            "and single hyphens."
+        )
+    return slug
+
+
+def generate_service_slug(name_or_code: str, fallback_suffix: str) -> str:
+    folded = (
+        unicodedata.normalize("NFKD", name_or_code)
+        .replace("đ", "d")
+        .replace("Đ", "d")
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .lower()
+    )
+    cleaned = re.sub(r"[^a-z0-9]+", "-", folded).strip("-")
+    cleaned = re.sub(r"-{2,}", "-", cleaned)[:68].strip("-")
+    if len(cleaned) >= 2 and _SERVICE_SLUG_RE.match(cleaned):
+        return cleaned
+    suffix = re.sub(r"[^a-z0-9]", "", fallback_suffix.lower())[:8] or "pkg"
+    return f"service-{suffix}"
+

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -73,6 +72,110 @@ class OwnerPublicStudioProfileResponse(_CamelModel):
     updated_at: datetime | None = Field(default=None, alias="updatedAt")
 
 
+class OwnerPortfolioAssetResponse(_CamelModel):
+    """Owner management view of an uploaded public portfolio image (never leaks storage keys)."""
+
+    id: UUID
+    title: str | None = None
+    caption: str | None = None
+    category: str | None = None
+    alt_text: str = Field(alias="altText")
+    mime_type: str = Field(alias="mimeType")
+    width: int
+    height: int
+    byte_size: int = Field(alias="byteSize")
+    is_published: bool = Field(alias="isPublished")
+    display_order: int = Field(alias="displayOrder")
+    preview_url: str = Field(alias="previewUrl")
+    thumbnail_url: str = Field(alias="thumbnailUrl")
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+
+
+class UpdatePortfolioAssetRequest(_CamelModel):
+    title: str | None = Field(default=None, max_length=160)
+    caption: str | None = Field(default=None, max_length=400)
+    category: str | None = Field(default=None, max_length=64)
+    alt_text: str | None = Field(default=None, alias="altText", max_length=240)
+    is_published: bool | None = Field(default=None, alias="isPublished")
+    display_order: int | None = Field(default=None, alias="displayOrder", ge=0, le=9999)
+
+
+class PublicPortfolioItemView(_CamelModel):
+    """Strict allowlist customer-facing portfolio photo view (zero storage keys or internal IDs)."""
+
+    id: UUID
+    title: str | None = None
+    caption: str | None = None
+    category: str | None = None
+    alt_text: str = Field(alias="altText")
+    width: int
+    height: int
+    image_url: str = Field(alias="imageUrl")
+    thumbnail_url: str = Field(alias="thumbnailUrl")
+    display_order: int = Field(alias="displayOrder")
+
+
+class PublicServiceDeliverablesView(_CamelModel):
+    """Strict allowlist of customer-facing deliverables (excludes internal resources & notes)."""
+
+    edited_photos_count: int = Field(alias="editedPhotosCount")
+    delivered_photos_count: int = Field(alias="deliveredPhotosCount")
+    includes_makeup: bool = Field(alias="includesMakeup")
+    includes_costume_rental: bool = Field(alias="includesCostumeRental")
+    costume_allowance_count: int = Field(alias="costumeAllowanceCount")
+    highlights: list[str] = Field(default_factory=list)
+
+
+class PublicServicePackageView(_CamelModel):
+    """Strict allowlist customer-facing service package view."""
+
+    slug: str
+    name: str
+    category: str
+    description: str | None = None
+    image_url: str | None = Field(default=None, alias="imageUrl")
+    reference_price_vnd: int | None = Field(default=None, alias="referencePriceVnd")
+    currency: str | None = None
+    estimated_duration_minutes: int = Field(alias="estimatedDurationMinutes")
+    sessions_count: int = Field(alias="sessionsCount")
+    deliverables: PublicServiceDeliverablesView
+
+
+class OwnerPublicServiceListingResponse(_CamelModel):
+    """Owner website-visibility configuration row paired with an existing service package."""
+
+    package_id: UUID = Field(alias="packageId")
+    package_code: str = Field(alias="packageCode")
+    package_name: str = Field(alias="packageName")
+    package_status: str = Field(alias="packageStatus")
+    category: str
+    has_published_version: bool = Field(alias="hasPublishedVersion")
+    can_publish_to_website: bool = Field(alias="canPublishToWebsite")
+    published_version_number: int | None = Field(default=None, alias="publishedVersionNumber")
+    reference_price_vnd: int | None = Field(default=None, alias="referencePriceVnd")
+    estimated_duration_minutes: int | None = Field(
+        default=None, alias="estimatedDurationMinutes"
+    )
+    public_slug: str = Field(alias="publicSlug")
+    is_published: bool = Field(alias="isPublished")
+    show_reference_price: bool = Field(alias="showReferencePrice")
+    public_title: str | None = Field(default=None, alias="publicTitle")
+    public_description: str | None = Field(default=None, alias="publicDescription")
+    cover_asset_id: UUID | None = Field(default=None, alias="coverAssetId")
+    display_order: int = Field(alias="displayOrder")
+
+
+class UpsertPublicServiceListingRequest(_CamelModel):
+    public_slug: str | None = Field(default=None, alias="publicSlug", min_length=2, max_length=80)
+    is_published: bool = Field(alias="isPublished")
+    show_reference_price: bool = Field(default=False, alias="showReferencePrice")
+    public_title: str | None = Field(default=None, alias="publicTitle", max_length=160)
+    public_description: str | None = Field(default=None, alias="publicDescription", max_length=4000)
+    cover_asset_id: UUID | None = Field(default=None, alias="coverAssetId")
+    display_order: int = Field(default=0, alias="displayOrder", ge=0, le=9999)
+
+
 class PublicStudioSiteResponse(_CamelModel):
     """Strict allowlist customer-facing response for GET /api/v1/public/studios/{slug}."""
 
@@ -87,5 +190,5 @@ class PublicStudioSiteResponse(_CamelModel):
     hero_image_url: str | None = Field(default=None, alias="heroImageUrl")
     publication_version: int = Field(alias="publicationVersion")
     published_at: datetime | None = Field(default=None, alias="publishedAt")
-    portfolio: list[dict[str, Any]] = Field(default_factory=list)
-    services: list[dict[str, Any]] = Field(default_factory=list)
+    portfolio: list[PublicPortfolioItemView] = Field(default_factory=list)
+    services: list[PublicServicePackageView] = Field(default_factory=list)
