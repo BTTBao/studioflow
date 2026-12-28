@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { studioFlowClient, type TenantContextInfo } from "./api/client";
 import { SfIcon, type SfIconName } from "./components/ui/Icons";
 import {
@@ -21,6 +21,7 @@ import { NotificationsPage } from "./pages/NotificationsPage";
 import { OperationsDashboardPage } from "./pages/OperationsDashboardPage";
 import { PhotoDeliveryPage } from "./pages/PhotoDeliveryPage";
 import { PhotoProductionBoardPage } from "./pages/PhotoProductionBoardPage";
+import { PublicWebsiteSettingsPage } from "./pages/PublicWebsiteSettingsPage";
 import { RentalPolicyPage } from "./pages/RentalPolicyPage";
 import { ServiceBookingsPage } from "./pages/ServiceBookingsPage";
 import { ServicePackagesPage } from "./pages/ServicePackagesPage";
@@ -188,6 +189,7 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     adminViews.push({ id: "packages", labelKey: "tabPackages" });
   }
   if (has("tenant.branding:manage")) adminViews.push({ id: "branding", labelKey: "tabBranding" });
+  if (has("public_site:manage")) adminViews.push({ id: "website", labelKey: "tabWebsite" });
   if (adminViews.length > 0) {
     adminViews.push({ id: "sessions", labelKey: "tabSessions" });
     hubs.push({
@@ -866,6 +868,8 @@ function StudioFlowShell() {
                 <StaffManagementPage client={client} permissions={tenantCtx.permissions} />
               ) : activeView === "branding" ? (
                 <BrandingSettingsPage client={client} permissions={tenantCtx.permissions} />
+              ) : activeView === "website" ? (
+                <PublicWebsiteSettingsPage client={client} permissions={tenantCtx.permissions} />
               ) : activeView === "policy" ? (
                 <RentalPolicyPage client={client} permissions={tenantCtx.permissions} />
               ) : (
@@ -882,10 +886,28 @@ function StudioFlowShell() {
   );
 }
 
+const LazyPublicStudioSite = lazy(() => import("./pages/public/PublicStudioSite"));
+
 const PORTAL_ALBUM_PATH_RE = /^\/portal\/albums\/([0-9a-fA-F-]+)\/?$/;
 const ACCEPT_INVITE_PATH_RE = /^\/accept-invite\/?$/;
+const PUBLIC_STUDIO_PATH_RE = /^\/s\/([a-zA-Z0-9-]+)(?:\/.*)?$/;
 
 export function App() {
+  const publicStudioMatch = PUBLIC_STUDIO_PATH_RE.exec(window.location.pathname);
+  if (publicStudioMatch) {
+    return (
+      <Suspense
+        fallback={
+          <div style={{ padding: "4rem 1.5rem", textAlign: "center", fontFamily: "sans-serif" }}>
+            Đang tải website studio…
+          </div>
+        }
+      >
+        <LazyPublicStudioSite slug={publicStudioMatch[1].toLowerCase()} />
+      </Suspense>
+    );
+  }
+
   const portalMatch = PORTAL_ALBUM_PATH_RE.exec(window.location.pathname);
   const isAcceptInvite = ACCEPT_INVITE_PATH_RE.test(window.location.pathname);
 

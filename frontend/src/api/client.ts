@@ -1812,6 +1812,148 @@ export class StudioFlowClient {
     const qs = params.toString();
     return this.request(`/api/v1/analytics/overview${qs ? `?${qs}` : ""}`);
   }
+
+  // Batch C1: Owner Public Studio Website Management
+  getPublicSiteProfile(): Promise<OwnerPublicStudioProfileDTO> {
+    return this.request("/api/v1/public-site/profile");
+  }
+
+  updatePublicSiteProfile(
+    payload: UpdatePublicStudioProfilePayload,
+  ): Promise<OwnerPublicStudioProfileDTO> {
+    return this.request("/api/v1/public-site/profile", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  publishPublicSite(): Promise<OwnerPublicStudioProfileDTO> {
+    return this.request("/api/v1/public-site/publish", { method: "POST" });
+  }
+
+  unpublishPublicSite(): Promise<OwnerPublicStudioProfileDTO> {
+    return this.request("/api/v1/public-site/unpublish", { method: "POST" });
+  }
+
+  getPublicSitePreview(): Promise<PublicStudioSiteDTO> {
+    return this.request("/api/v1/public-site/preview");
+  }
+
+  listPublicPortfolioAssets(): Promise<OwnerPortfolioAssetDTO[]> {
+    return this.request("/api/v1/public-site/assets");
+  }
+
+  async uploadPublicPortfolioAsset(
+    file: File,
+    options: {
+      title?: string;
+      caption?: string;
+      category?: string;
+      altText?: string;
+      isPublished?: boolean;
+      displayOrder?: number;
+    } = {},
+  ): Promise<OwnerPortfolioAssetDTO> {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (options.title) formData.append("title", options.title);
+    if (options.caption) formData.append("caption", options.caption);
+    if (options.category) formData.append("category", options.category);
+    if (options.altText) formData.append("altText", options.altText);
+    formData.append("isPublished", String(options.isPublished ?? false));
+    formData.append("displayOrder", String(options.displayOrder ?? 0));
+
+    const headers: Record<string, string> = {};
+    if (this.accessToken) {
+      headers.Authorization = `Bearer ${this.accessToken}`;
+    }
+    if (this.tenantIdHeader) {
+      headers["X-Tenant-Id"] = this.tenantIdHeader;
+    }
+    const res = await fetch(`${this.baseUrl}/api/v1/public-site/assets`, {
+      method: "POST",
+      headers,
+      credentials: "include",
+      body: formData,
+    });
+    if (!res.ok) {
+      let message = `Upload failed (${res.status})`;
+      try {
+        const errBody = (await res.json()) as ApiErrorBody;
+        if (errBody.error?.message) message = errBody.error.message;
+      } catch {
+        // Ignore non-JSON body
+      }
+      throw new Error(message);
+    }
+    return (await res.json()) as OwnerPortfolioAssetDTO;
+  }
+
+  updatePublicPortfolioAsset(
+    assetId: string,
+    payload: {
+      title?: string | null;
+      caption?: string | null;
+      category?: string | null;
+      altText?: string;
+      isPublished?: boolean;
+      displayOrder?: number;
+    },
+  ): Promise<OwnerPortfolioAssetDTO> {
+    return this.request(`/api/v1/public-site/assets/${assetId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deletePublicPortfolioAsset(assetId: string): Promise<void> {
+    return this.request(`/api/v1/public-site/assets/${assetId}`, {
+      method: "DELETE",
+    });
+  }
+
+  async fetchOwnerPortfolioImageBlobUrl(relativeUrl: string): Promise<string> {
+    const url = relativeUrl.startsWith("http") ? relativeUrl : `${this.baseUrl}${relativeUrl}`;
+    const headers: Record<string, string> = {};
+    if (this.accessToken) {
+      headers.Authorization = `Bearer ${this.accessToken}`;
+    }
+    if (this.tenantIdHeader) {
+      headers["X-Tenant-Id"] = this.tenantIdHeader;
+    }
+    const res = await fetch(url, {
+      method: "GET",
+      headers,
+      credentials: "include",
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to load preview image (${res.status})`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  }
+
+  listOwnerPublicServices(): Promise<OwnerPublicServiceListingDTO[]> {
+    return this.request("/api/v1/public-site/services");
+  }
+
+  upsertOwnerPublicService(
+    packageId: string,
+    payload: {
+      publicSlug?: string;
+      isPublished: boolean;
+      showReferencePrice: boolean;
+      publicTitle?: string | null;
+      publicDescription?: string | null;
+      coverAssetId?: string | null;
+      displayOrder?: number;
+    },
+  ): Promise<OwnerPublicServiceListingDTO> {
+    return this.request(`/api/v1/public-site/services/${packageId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -2556,3 +2698,189 @@ export interface OperationsOverviewDTO {
 }
 
 export const studioFlowClient = new StudioFlowClient();
+
+// ---------------------------------------------------------------------------
+// Batch C1: Public Studio Website DTOs & Unauthenticated Public Fetch Helpers
+// ---------------------------------------------------------------------------
+
+export interface PublicBrandingDTO {
+  studioName: string;
+  logoUrl: string | null;
+  primaryColor: string;
+  accentColor: string;
+  surfaceColor: string;
+  primaryForegroundColor: string;
+  accentForegroundColor: string;
+  surfaceForegroundColor: string;
+}
+
+export interface PublicContactDTO {
+  phone: string | null;
+  email: string | null;
+  businessAddress: string | null;
+  openingHours: string | null;
+  socialLinks: Record<string, string>;
+}
+
+export interface PublicProfileContentDTO {
+  displayName: string;
+  tagline: string | null;
+  description: string | null;
+  aboutStory: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  businessAddress: string | null;
+  openingHours: string | null;
+  socialLinks: Record<string, string>;
+  heroAssetId: string | null;
+}
+
+export interface UpdatePublicStudioProfilePayload {
+  slug: string;
+  displayName: string;
+  tagline?: string | null;
+  description?: string | null;
+  aboutStory?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  businessAddress?: string | null;
+  openingHours?: string | null;
+  socialLinks: Record<string, string | null>;
+  heroAssetId?: string | null;
+}
+
+export interface OwnerPublicStudioProfileDTO {
+  configured: boolean;
+  slug: string;
+  publicUrlPath: string;
+  status: "draft" | "published" | "unpublished";
+  publicationVersion: number;
+  hasUnpublishedChanges: boolean;
+  draft: PublicProfileContentDTO;
+  publishedSnapshot: PublicProfileContentDTO | null;
+  branding: PublicBrandingDTO;
+  publishedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface OwnerPortfolioAssetDTO {
+  id: string;
+  title: string | null;
+  caption: string | null;
+  category: string | null;
+  altText: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  byteSize: number;
+  isPublished: boolean;
+  displayOrder: number;
+  previewUrl: string;
+  thumbnailUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicPortfolioItemDTO {
+  id: string;
+  title: string | null;
+  caption: string | null;
+  category: string | null;
+  altText: string;
+  width: number;
+  height: number;
+  imageUrl: string;
+  thumbnailUrl: string;
+  displayOrder: number;
+}
+
+export interface PublicServiceDeliverablesDTO {
+  editedPhotosCount: number;
+  deliveredPhotosCount: number;
+  includesMakeup: boolean;
+  includesCostumeRental: boolean;
+  costumeAllowanceCount: number;
+  highlights: string[];
+}
+
+export interface PublicServicePackageDTO {
+  slug: string;
+  name: string;
+  category: string;
+  description: string | null;
+  imageUrl: string | null;
+  referencePriceVnd: number | null;
+  currency: string | null;
+  estimatedDurationMinutes: number;
+  sessionsCount: number;
+  deliverables: PublicServiceDeliverablesDTO;
+}
+
+export interface OwnerPublicServiceListingDTO {
+  packageId: string;
+  packageCode: string;
+  packageName: string;
+  packageStatus: string;
+  category: string;
+  hasPublishedVersion: boolean;
+  canPublishToWebsite: boolean;
+  publishedVersionNumber: number | null;
+  referencePriceVnd: number | null;
+  estimatedDurationMinutes: number | null;
+  publicSlug: string;
+  isPublished: boolean;
+  showReferencePrice: boolean;
+  publicTitle: string | null;
+  publicDescription: string | null;
+  coverAssetId: string | null;
+  displayOrder: number;
+}
+
+export interface PublicStudioSiteDTO {
+  slug: string;
+  isPreview: boolean;
+  displayName: string;
+  tagline: string | null;
+  description: string | null;
+  aboutStory: string | null;
+  contact: PublicContactDTO;
+  branding: PublicBrandingDTO;
+  heroImageUrl: string | null;
+  publicationVersion: number;
+  publishedAt: string | null;
+  portfolio: PublicPortfolioItemDTO[];
+  services: PublicServicePackageDTO[];
+}
+
+export function resolvePublicApiUrl(relativePath: string): string {
+  if (!relativePath || relativePath.startsWith("http") || relativePath.startsWith("blob:")) {
+    return relativePath;
+  }
+  return `${studioFlowClient.getApiBaseUrl()}${relativePath}`;
+}
+
+/**
+ * Strictly unauthenticated public fetch — NEVER sends staff cookies, Authorization, or X-Tenant-Id.
+ */
+export async function fetchPublicStudioSite(
+  slug: string,
+  signal?: AbortSignal,
+): Promise<PublicStudioSiteDTO | null> {
+  const res = await fetch(
+    `${studioFlowClient.getApiBaseUrl()}/api/v1/public/studios/${encodeURIComponent(slug)}`,
+    {
+      method: "GET",
+      credentials: "omit",
+      cache: "no-cache",
+      headers: { Accept: "application/json" },
+      signal,
+    },
+  );
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    throw new Error(`Không thể tải trang studio (${res.status})`);
+  }
+  return (await res.json()) as PublicStudioSiteDTO;
+}
