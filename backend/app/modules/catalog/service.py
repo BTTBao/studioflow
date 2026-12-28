@@ -1,7 +1,9 @@
+import re
+import unicodedata
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -36,6 +38,31 @@ def _commit_or_map_conflict(db: Session, *, conflict_msg: str, fk_msg: str) -> N
         raise
 
 
+_WHITESPACE_RE = re.compile(r"\s+")
+_NON_DIGIT_RE = re.compile(r"[^0-9]")
+
+
+def normalize_vn_search_text(raw: str | None) -> str:
+    """Fold Vietnamese diacritics (including đ/Đ), lowercase, and collapse whitespace."""
+    if not raw:
+        return ""
+    replaced = raw.replace("đ", "d").replace("Đ", "d")
+    decomposed = unicodedata.normalize("NFKD", replaced)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return _WHITESPACE_RE.sub(" ", stripped.lower()).strip()
+
+
+def normalize_phone_digits(raw: str | None) -> str:
+    """Extract numeric digits for format-independent phone matching."""
+    if not raw:
+        return ""
+    return _NON_DIGIT_RE.sub("", raw)
+
+
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def list_customers(
     db: Session,
     ctx: TenantContext,
@@ -47,15 +74,44 @@ def list_customers(
     ctx.require(PermissionCode.RENTAL_CUSTOMER_READ)
     base_stmt = select(Customer).where(Customer.tenant_id == ctx.tenant_id)
     count_stmt = select(func.count(Customer.id)).where(Customer.tenant_id == ctx.tenant_id)
-    if search and search.strip():
-        pattern = f"%{search.strip()}%"
-        cond = Customer.full_name.ilike(pattern) | Customer.phone.ilike(pattern)
-        base_stmt = base_stmt.where(cond)
-        count_stmt = count_stmt.where(cond)
+
+    raw_query = (search or "").strip()
+    if raw_query:
+        norm_text = normalize_vn_search_text(raw_query)
+        tokens = [t for t in norm_text.split(" ") if t][:6]
+        digits = normalize_phone_digits(raw_query)
+
+        or_branches = []
+        if tokens:
+            token_clauses = [
+                Customer.search_text.like(f"%{_escape_like(tok)}%", escape="\\")
+                for tok in tokens
+            ]
+            or_branches.append(and_(*token_clauses))
+
+        if len(digits) >= 2:
+            phone_variants = {digits}
+            if digits.startswith("84") and len(digits) >= 4:
+                phone_variants.add(f"0{digits[2:]}")
+            elif digits.startswith("0") and len(digits) >= 4:
+                phone_variants.add(f"84{digits[1:]}")
+            for variant in phone_variants:
+                or_branches.append(
+                    Customer.phone_normalized.like(f"%{_escape_like(variant)}%", escape="\\")
+                )
+
+        if or_branches:
+            cond = or_(*or_branches)
+            base_stmt = base_stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
 
     total = int(db.execute(count_stmt).scalar_one())
     items = list(
-        db.execute(base_stmt.order_by(Customer.full_name).limit(limit).offset(offset))
+        db.execute(
+            base_stmt.order_by(Customer.full_name.asc(), Customer.id.asc())
+            .limit(limit)
+            .offset(offset)
+        )
         .scalars()
         .all()
     )
@@ -78,13 +134,18 @@ def create_customer(
     payload: CreateCustomerRequest,
 ) -> Customer:
     ctx.require(PermissionCode.RENTAL_CUSTOMER_WRITE)
+    clean_name = payload.full_name.strip()
+    clean_phone = payload.phone.strip()
+    clean_email = str(payload.email).strip().lower() if payload.email else None
     customer = Customer(
         id=uuid4(),
         tenant_id=ctx.tenant_id,
-        full_name=payload.full_name.strip(),
-        phone=payload.phone.strip(),
-        email=str(payload.email).strip().lower() if payload.email else None,
+        full_name=clean_name,
+        phone=clean_phone,
+        email=clean_email,
         notes=payload.notes,
+        search_text=normalize_vn_search_text(f"{clean_name} {clean_email or ''}"),
+        phone_normalized=normalize_phone_digits(clean_phone),
     )
     db.add(customer)
     _commit_or_map_conflict(
@@ -119,6 +180,10 @@ def update_customer(
         customer.notes = payload.notes
     if payload.is_active is not None:
         customer.is_active = payload.is_active
+    customer.search_text = normalize_vn_search_text(
+        f"{customer.full_name} {customer.email or ''}"
+    )
+    customer.phone_normalized = normalize_phone_digits(customer.phone)
     customer.updated_at = datetime.now(UTC)
 
     _commit_or_map_conflict(

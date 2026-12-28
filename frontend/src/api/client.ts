@@ -767,8 +767,21 @@ export class StudioFlowClient {
     });
   }
 
-  listCustomers(limit = 50, offset = 0): Promise<PaginatedResponse<CustomerItem>> {
-    return this.request(`/api/v1/customers?limit=${limit}&offset=${offset}`);
+  listCustomers(
+    limit = 50,
+    offset = 0,
+    search?: string,
+    signal?: AbortSignal,
+  ): Promise<PaginatedResponse<CustomerItem>> {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const trimmed = search?.trim();
+    if (trimmed) {
+      params.set("search", trimmed);
+    }
+    return this.request(`/api/v1/customers?${params.toString()}`, { signal });
   }
 
   createCustomer(payload: { fullName: string; phone: string; email?: string }): Promise<CustomerItem> {

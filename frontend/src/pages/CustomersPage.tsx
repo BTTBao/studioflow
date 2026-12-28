@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type {
   CustomerItem,
   PhotoAlbumDTO,
@@ -43,22 +43,32 @@ export function CustomersPage({
   const [albums, setAlbums] = useState<PhotoAlbumDTO[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchReqSeqRef = useRef(0);
 
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  // Debounce server-side customer search (250ms)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const loadAuxiliaryCounts = useCallback(async () => {
     try {
-      const [custRes, bookingRes, albumRes] = await Promise.all([
-        client.listCustomers(PAGE_SIZE, 0),
+      const [bookingRes, albumRes] = await Promise.all([
         canReadBookings
           ? client.listServiceBookings({ limit: 50, offset: 0 })
           : Promise.resolve({ items: [], total: 0, limit: 50, offset: 0 }),
@@ -66,26 +76,71 @@ export function CustomersPage({
           ? client.listPhotoAlbums(50, 0)
           : Promise.resolve({ items: [], total: 0, limit: 50, offset: 0 }),
       ]);
-      setCustomers(custRes.items);
-      setTotalCustomers(custRes.total);
       setBookings(bookingRes.items);
       setAlbums(albumRes.items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải danh sách khách hàng.");
-    } finally {
-      setLoading(false);
+    } catch {
+      // Auxiliary counts are non-blocking for customer directory search
     }
   }, [canReadAlbums, canReadBookings, client]);
 
+  const loadCustomersPage = useCallback(
+    async (queryText: string) => {
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      const reqSeq = ++searchReqSeqRef.current;
+
+      setSearching(true);
+      setError(null);
+      try {
+        const custRes = await client.listCustomers(
+          PAGE_SIZE,
+          0,
+          queryText || undefined,
+          controller.signal,
+        );
+        if (controller.signal.aborted || reqSeq !== searchReqSeqRef.current) return;
+        setCustomers(custRes.items);
+        setTotalCustomers(custRes.total);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (reqSeq === searchReqSeqRef.current) {
+          setError(err instanceof Error ? err.message : "Không thể tải danh sách khách hàng.");
+        }
+      } finally {
+        if (!controller.signal.aborted && reqSeq === searchReqSeqRef.current) {
+          setLoading(false);
+          setSearching(false);
+        }
+      }
+    },
+    [client],
+  );
+
+  const loadData = useCallback(async () => {
+    await Promise.all([loadCustomersPage(debouncedSearch), loadAuxiliaryCounts()]);
+  }, [debouncedSearch, loadAuxiliaryCounts, loadCustomersPage]);
+
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadAuxiliaryCounts();
+  }, [loadAuxiliaryCounts]);
+
+  useEffect(() => {
+    void loadCustomersPage(debouncedSearch);
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, [debouncedSearch, loadCustomersPage]);
 
   async function handleLoadMore() {
     setLoadingMore(true);
     setError(null);
     try {
-      const next = await client.listCustomers(PAGE_SIZE, customers.length);
+      const next = await client.listCustomers(
+        PAGE_SIZE,
+        customers.length,
+        debouncedSearch || undefined,
+      );
       setCustomers((prev) => {
         const seen = new Set(prev.map((c) => c.id));
         const merged = [...prev];
@@ -146,17 +201,6 @@ export function CustomersPage({
     }
     return map;
   }, [albums]);
-
-  const filteredCustomers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
-        c.fullName.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q) ||
-        (c.email ?? "").toLowerCase().includes(q),
-    );
-  }, [customers, search]);
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.id === selectedCustomerId) ?? null,
@@ -281,44 +325,75 @@ export function CustomersPage({
             title={t("custListHeading")}
             count={totalCustomers}
             subtitle={
-              hasMoreCustomers
+              debouncedSearch
                 ? locale === "vi"
-                  ? `Đang hiển thị ${customers.length} / ${totalCustomers} khách hàng đã tải (bộ lọc tìm trên các mục đã tải).`
-                  : `Loaded ${customers.length} of ${totalCustomers} customers (filter applies to loaded rows).`
-                : undefined
+                  ? `Tìm thấy ${totalCustomers} khách hàng trên toàn studio khớp "${debouncedSearch}".`
+                  : `Found ${totalCustomers} matching customer(s) across the studio for "${debouncedSearch}".`
+                : hasMoreCustomers
+                  ? locale === "vi"
+                    ? `Đang hiển thị ${customers.length} / ${totalCustomers} khách hàng (tìm kiếm áp dụng trên toàn bộ danh sách).`
+                    : `Showing ${customers.length} of ${totalCustomers} customers (search queries all records).`
+                  : undefined
             }
           />
 
           <div className="sf-search-field">
             <label>
-              {locale === "vi" ? "Lọc khách hàng theo tên, SĐT hoặc email" : "Filter loaded customers"}
+              <span>
+                {locale === "vi"
+                  ? "Tìm khách hàng theo tên (có/không dấu), SĐT hoặc email"
+                  : "Search all customers by name, phone, or email"}
+              </span>
               <input
                 type="search"
                 name="customerSearch"
+                maxLength={100}
                 data-testid="customer-search-input"
                 placeholder={t("custSearchPlaceholder")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
+            {searching && (
+              <span
+                className="sf-muted"
+                style={{ fontSize: "var(--sf-text-xs)" }}
+                aria-live="polite"
+                data-testid="customer-searching-indicator"
+              >
+                {locale === "vi" ? "Đang tìm khách hàng…" : "Searching customers…"}
+              </span>
+            )}
           </div>
 
           {loading && customers.length === 0 ? (
             <SkeletonLines rows={3} label={t("loadingMetrics")} />
-          ) : filteredCustomers.length === 0 ? (
+          ) : customers.length === 0 ? (
             <EmptyState
               icon="users"
               title={
-                search.trim()
+                debouncedSearch
                   ? locale === "vi"
-                    ? "Không tìm thấy khách hàng khớp từ khóa"
-                    : "No customers match your filter"
+                    ? `Không tìm thấy khách hàng khớp "${debouncedSearch}"`
+                    : `No customers found for "${debouncedSearch}"`
                   : t("custEmpty")
+              }
+              description={
+                debouncedSearch
+                  ? locale === "vi"
+                    ? "Thử tìm bằng họ tên không dấu, 4–6 số cuối điện thoại hoặc địa chỉ email."
+                    : "Try searching by name, last digits of phone number, or email."
+                  : undefined
               }
               action={
                 search.trim() ? (
-                  <Button variant="secondary" size="sm" onClick={() => setSearch("")}>
-                    {locale === "vi" ? "Xóa từ khóa lọc" : "Clear filter"}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="customer-clear-search-btn"
+                    onClick={() => setSearch("")}
+                  >
+                    {locale === "vi" ? "Xóa từ khóa tìm kiếm" : "Clear search"}
                   </Button>
                 ) : undefined
               }
@@ -337,7 +412,7 @@ export function CustomersPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredCustomers.map((c) => {
+                  {customers.map((c) => {
                     const bCount = bookingsByCust.get(c.id)?.length ?? 0;
                     const aCount = albumsByCust.get(c.id)?.length ?? 0;
                     const isSelected = selectedCustomerId === c.id;

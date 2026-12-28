@@ -55,8 +55,10 @@ def get_customers(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     search: Annotated[str | None, Query(max_length=100)] = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> PaginatedResponse[CustomerResponse]:
-    items, total = list_customers(db, ctx, limit=limit, offset=offset, search=search)
+    effective_search = search if search is not None else q
+    items, total = list_customers(db, ctx, limit=limit, offset=offset, search=effective_search)
     return PaginatedResponse(
         items=[CustomerResponse.model_validate(item) for item in items],
         total=total,
