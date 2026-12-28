@@ -62,7 +62,7 @@ _PUBLIC_SECURITY_HEADERS: dict[str, str] = {
 }
 
 _PUBLIC_MEDIA_HEADERS: dict[str, str] = {
-    "Cache-Control": "public, max-age=300",
+    "Cache-Control": "public, max-age=60, must-revalidate",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
 }

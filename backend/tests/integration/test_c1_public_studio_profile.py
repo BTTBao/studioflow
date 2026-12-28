@@ -150,12 +150,12 @@ def test_c1_profile_draft_publish_unpublish_and_isolation(
     assert live_body["contact"]["phone"] == "0901 234 567"
     assert "tenantId" not in live_body
 
-    # Draft edits MUST NOT alter the live published website until re-published
+    # Draft edits (including draft slug change!) MUST NOT alter live website routing until publish
     edited_draft = http_client.put(
         "/api/v1/public-site/profile",
         headers=owner_a,
         json={
-            "slug": "maison-lua-wedding",
+            "slug": "maison-lua-draft-rename",
             "displayName": "DRAFT UNPUBLISHED TITLE",
             "tagline": "Draft tagline not live yet",
             "description": "Draft description",
@@ -164,24 +164,43 @@ def test_c1_profile_draft_publish_unpublish_and_isolation(
     )
     assert edited_draft.status_code == 200, edited_draft.text
     assert edited_draft.json()["hasUnpublishedChanges"] is True
+    assert edited_draft.json()["slug"] == "maison-lua-draft-rename"
+    assert edited_draft.json()["publishedSlug"] == "maison-lua-wedding"
 
+    # Old published slug continues serving v1; new draft slug returns 404 until published!
     live_still_v1 = http_client.get("/api/v1/public/studios/maison-lua-wedding")
     assert live_still_v1.status_code == 200
     assert live_still_v1.json()["displayName"] == "Maison Lụa Wedding Atelier"
     assert live_still_v1.json()["publicationVersion"] == 1
+    assert http_client.get("/api/v1/public/studios/maison-lua-draft-rename").status_code == 404
 
-    # Tenant B cannot hijack Tenant A's globally unique slug
-    conflict_b = http_client.put(
-        "/api/v1/public-site/profile",
-        headers=owner_b,
-        json={
-            "slug": "maison-lua-wedding",
-            "displayName": "Hijack Attempt",
-            "socialLinks": {},
-        },
+    # Tenant B cannot hijack Tenant A's active published slug OR reserved draft slug
+    for taken_slug in ("maison-lua-wedding", "maison-lua-draft-rename"):
+        conflict_b = http_client.put(
+            "/api/v1/public-site/profile",
+            headers=owner_b,
+            json={
+                "slug": taken_slug,
+                "displayName": "Hijack Attempt",
+                "socialLinks": {},
+            },
+        )
+        assert conflict_b.status_code == 409
+        assert conflict_b.json()["error"]["code"] == "PUBLIC_SLUG_CONFLICT"
+
+    # Restore Tenant A draft slug back to maison-lua-wedding for remaining checks
+    assert (
+        http_client.put(
+            "/api/v1/public-site/profile",
+            headers=owner_a,
+            json={
+                "slug": "maison-lua-wedding",
+                "displayName": "DRAFT UNPUBLISHED TITLE",
+                "socialLinks": {},
+            },
+        ).status_code
+        == 200
     )
-    assert conflict_b.status_code == 409
-    assert conflict_b.json()["error"]["code"] == "PUBLIC_SLUG_CONFLICT"
 
     # Tenant B publishes its own isolated website
     assert (

@@ -39,6 +39,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("slug", sa.String(length=64), nullable=False),
+        sa.Column("published_slug", sa.String(length=64), nullable=True),
         sa.Column("draft_display_name", sa.String(length=120), nullable=False),
         sa.Column("draft_tagline", sa.String(length=220), nullable=True),
         sa.Column("draft_description", sa.Text(), nullable=True),
@@ -97,9 +98,14 @@ def upgrade() -> None:
             server_default=sa.func.now(),
         ),
         sa.UniqueConstraint("slug", name="uq_public_studio_profiles_slug"),
+        sa.UniqueConstraint("published_slug", name="uq_public_studio_profiles_published_slug"),
         sa.CheckConstraint(
             "slug ~ '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'",
             name="ck_public_studio_profiles_slug_format",
+        ),
+        sa.CheckConstraint(
+            "published_slug IS NULL OR published_slug ~ '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'",
+            name="ck_public_studio_profiles_pub_slug_format",
         ),
         sa.CheckConstraint(
             "status IN ('draft', 'published', 'unpublished')",
@@ -114,6 +120,11 @@ def upgrade() -> None:
         "ix_public_studio_profiles_slug_status",
         "public_studio_profiles",
         ["slug", "status"],
+    )
+    op.create_index(
+        "ix_public_studio_profiles_pub_slug_status",
+        "public_studio_profiles",
+        ["published_slug", "status"],
     )
 
     conn = op.get_bind()
@@ -153,5 +164,6 @@ def downgrade() -> None:
         sa.text("DELETE FROM permissions WHERE code = ANY(:codes)"),
         {"codes": perm_codes},
     )
+    op.drop_index("ix_public_studio_profiles_pub_slug_status", table_name="public_studio_profiles")
     op.drop_index("ix_public_studio_profiles_slug_status", table_name="public_studio_profiles")
     op.drop_table("public_studio_profiles")

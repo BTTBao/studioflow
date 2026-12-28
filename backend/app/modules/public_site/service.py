@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -213,6 +213,7 @@ def _to_owner_response(
         return OwnerPublicStudioProfileResponse(
             configured=False,
             slug=default_slug,
+            publishedSlug=None,
             publicUrlPath=f"/s/{default_slug}",
             status=PublicSiteStatus.DRAFT.value,
             publicationVersion=0,
@@ -244,12 +245,15 @@ def _to_owner_response(
     has_unpublished = (
         profile.status != PublicSiteStatus.PUBLISHED.value
         or profile.published_snapshot is None
+        or profile.published_slug != profile.slug
         or profile.published_snapshot != draft_dict
     )
+    live_or_draft_slug = profile.published_slug or profile.slug
     return OwnerPublicStudioProfileResponse(
         configured=True,
         slug=profile.slug,
-        publicUrlPath=f"/s/{profile.slug}",
+        publishedSlug=profile.published_slug,
+        publicUrlPath=f"/s/{live_or_draft_slug}",
         status=profile.status,
         publicationVersion=profile.publication_version,
         hasUnpublishedChanges=has_unpublished,
@@ -453,7 +457,10 @@ def upsert_owner_public_profile(
 
     existing_slug_owner = db.execute(
         select(PublicStudioProfile.tenant_id).where(
-            PublicStudioProfile.slug == slug,
+            or_(
+                PublicStudioProfile.slug == slug,
+                PublicStudioProfile.published_slug == slug,
+            ),
             PublicStudioProfile.tenant_id != ctx.tenant_id,
         )
     ).scalar_one_or_none()
@@ -542,6 +549,7 @@ def publish_public_profile(
     )
 
     now = datetime.now(UTC)
+    profile.published_slug = profile.slug
     profile.published_snapshot = _draft_to_snapshot_dict(profile)
     profile.status = PublicSiteStatus.PUBLISHED.value
     profile.publication_version += 1
@@ -550,7 +558,13 @@ def publish_public_profile(
     profile.updated_by_user_id = ctx.user_id
     profile.updated_at = now
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if extract_pg_sqlstate(exc.orig) == "23505":
+            raise PublicSlugConflictError() from None
+        raise InvalidPublicSiteDataError("Failed to publish public studio profile.") from None
     db.refresh(profile)
     return _to_owner_response(db, tenant_id=ctx.tenant_id, profile=profile)
 
@@ -1101,11 +1115,11 @@ def _get_published_profile_by_slug(db: Session, raw_slug: str) -> PublicStudioPr
 
     profile = db.execute(
         select(PublicStudioProfile).where(
-            PublicStudioProfile.slug == cleaned,
+            PublicStudioProfile.published_slug == cleaned,
             PublicStudioProfile.status == PublicSiteStatus.PUBLISHED.value,
         )
     ).scalar_one_or_none()
-    if profile is None or profile.published_snapshot is None:
+    if profile is None or profile.published_snapshot is None or profile.published_slug is None:
         raise PublicStudioNotFoundError()
     return profile
 
@@ -1115,9 +1129,11 @@ def get_published_studio_site_by_slug(
     *,
     raw_slug: str,
 ) -> PublicStudioSiteResponse:
-    """Resolve a live published studio website strictly by globally unique slug."""
+    """Resolve a live published studio website strictly by globally unique published slug."""
     profile = _get_published_profile_by_slug(db, raw_slug)
     assert profile.published_snapshot is not None
+    assert profile.published_slug is not None
+    live_slug = profile.published_slug
     snap = _snapshot_dict_to_content(profile.published_snapshot)
     branding = _branding_view(db, profile.tenant_id)
 
@@ -1140,20 +1156,20 @@ def get_published_studio_site_by_slug(
 
     hero_url: str | None = None
     if snap.hero_asset_id is not None and snap.hero_asset_id in pub_asset_ids:
-        hero_url = _public_asset_url(profile.slug, snap.hero_asset_id, variant="display")
+        hero_url = _public_asset_url(live_slug, snap.hero_asset_id, variant="display")
 
     portfolio = [
-        _to_public_portfolio_item(a, slug=profile.slug, is_preview=False) for a in pub_assets
+        _to_public_portfolio_item(a, slug=live_slug, is_preview=False) for a in pub_assets
     ]
     services = _load_public_services(
         db,
         tenant_id=profile.tenant_id,
-        slug=profile.slug,
+        slug=live_slug,
         is_preview=False,
     )
 
     return PublicStudioSiteResponse(
-        slug=profile.slug,
+        slug=live_slug,
         isPreview=False,
         displayName=snap.display_name,
         tagline=snap.tagline,
@@ -1185,10 +1201,11 @@ def get_published_service_detail_by_slug(
     cleaned_service = raw_service_slug.strip().lower()
     if not cleaned_service or len(cleaned_service) > 80:
         raise PublicStudioNotFoundError()
+    assert profile.published_slug is not None
     matches = _load_public_services(
         db,
         tenant_id=profile.tenant_id,
-        slug=profile.slug,
+        slug=profile.published_slug,
         is_preview=False,
         only_service_slug=cleaned_service,
     )

@@ -59,6 +59,7 @@ class UpdatePublicStudioProfileRequest(_CamelModel):
 class OwnerPublicStudioProfileResponse(_CamelModel):
     configured: bool
     slug: str
+    published_slug: str | None = Field(default=None, alias="publishedSlug")
     public_url_path: str = Field(alias="publicUrlPath")
     status: str
     publication_version: int = Field(alias="publicationVersion")

@@ -260,6 +260,37 @@ def test_c1_portfolio_exif_strip_isolation_and_private_album_separation(
         == 404
     )
 
+    # Unpublishing asset immediately revokes public asset access (404) and hides heroImageUrl
+    assert (
+        http_client.patch(
+            f"/api/v1/public-site/assets/{asset_a_id}",
+            headers=owner_a,
+            json={"isPublished": False},
+        ).status_code
+        == 200
+    )
+    assert (
+        http_client.get(f"/api/v1/public/studios/maison-lua-pf/assets/{asset_a_id}").status_code
+        == 404
+    )
+    assert http_client.get("/api/v1/public/studios/maison-lua-pf").json()["heroImageUrl"] is None
+
+    # Republish asset then delete it -> hero FK cleared cleanly, live site stays 200 with null hero
+    assert (
+        http_client.patch(
+            f"/api/v1/public-site/assets/{asset_a_id}",
+            headers=owner_a,
+            json={"isPublished": True},
+        ).status_code
+        == 200
+    )
+    del_res = http_client.delete(f"/api/v1/public-site/assets/{asset_a_id}", headers=owner_a)
+    assert del_res.status_code == 204
+    site_after_del = http_client.get("/api/v1/public/studios/maison-lua-pf")
+    assert site_after_del.status_code == 200
+    assert site_after_del.json()["heroImageUrl"] is None
+    assert site_after_del.json()["portfolio"] == []
+
 
 def test_c1_public_service_packages_strict_allowlist_and_visibility(
     http_client: httpx.Client,

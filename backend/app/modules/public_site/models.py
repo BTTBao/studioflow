@@ -108,6 +108,7 @@ class PublicStudioProfile(Base):
     __tablename__ = "public_studio_profiles"
     __table_args__ = (
         UniqueConstraint("slug", name="uq_public_studio_profiles_slug"),
+        UniqueConstraint("published_slug", name="uq_public_studio_profiles_published_slug"),
         ForeignKeyConstraint(
             ["tenant_id", "draft_hero_asset_id"],
             ["public_portfolio_assets.tenant_id", "public_portfolio_assets.id"],
@@ -119,6 +120,10 @@ class PublicStudioProfile(Base):
             name="ck_public_studio_profiles_slug_format",
         ),
         CheckConstraint(
+            "published_slug IS NULL OR published_slug ~ '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'",
+            name="ck_public_studio_profiles_pub_slug_format",
+        ),
+        CheckConstraint(
             "status IN ('draft', 'published', 'unpublished')",
             name="ck_public_studio_profiles_status",
         ),
@@ -127,6 +132,7 @@ class PublicStudioProfile(Base):
             name="ck_public_studio_profiles_pub_version_nonneg",
         ),
         Index("ix_public_studio_profiles_slug_status", "slug", "status"),
+        Index("ix_public_studio_profiles_pub_slug_status", "published_slug", "status"),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(
@@ -135,6 +141,7 @@ class PublicStudioProfile(Base):
         primary_key=True,
     )
     slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    published_slug: Mapped[str | None] = mapped_column(String(64), nullable=True)
     draft_display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     draft_tagline: Mapped[str | None] = mapped_column(String(220), nullable=True)
     draft_description: Mapped[str | None] = mapped_column(Text, nullable=True)

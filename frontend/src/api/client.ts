@@ -2752,6 +2752,7 @@ export interface UpdatePublicStudioProfilePayload {
 export interface OwnerPublicStudioProfileDTO {
   configured: boolean;
   slug: string;
+  publishedSlug: string | null;
   publicUrlPath: string;
   status: "draft" | "published" | "unpublished";
   publicationVersion: number;
