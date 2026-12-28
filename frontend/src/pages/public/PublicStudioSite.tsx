@@ -15,6 +15,11 @@ import {
 } from "../../api/client";
 import "../../styles/public-site.css";
 import { PublicBookingInquiryForm } from "./PublicBookingInquiryForm";
+import {
+  PublicCostumeCatalogSection,
+  PublicCostumeDetailSection,
+  PublicRentalInquirySection,
+} from "./PublicCostumeExperience";
 
 export type PublicPageSection =
   | { kind: "home" }
@@ -22,6 +27,9 @@ export type PublicPageSection =
   | { kind: "portfolio" }
   | { kind: "services" }
   | { kind: "service_detail"; serviceSlug: string }
+  | { kind: "costumes" }
+  | { kind: "costume_detail"; costumeSlug: string }
+  | { kind: "rent"; costumeSlug?: string | null; sizeLabel?: string | null }
   | { kind: "book"; serviceSlug?: string | null }
   | { kind: "contact" };
 
@@ -73,6 +81,15 @@ function parsePublicSubpath(pathname: string, slug: string): PublicPageSection {
   if (rest === "about") return { kind: "about" };
   if (rest === "portfolio") return { kind: "portfolio" };
   if (rest === "services") return { kind: "services" };
+  if (rest === "costumes") return { kind: "costumes" };
+  if (rest === "rent") {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      kind: "rent",
+      costumeSlug: params.get("costume"),
+      sizeLabel: params.get("size"),
+    };
+  }
   if (rest === "contact") return { kind: "contact" };
   if (rest === "book") {
     const params = new URLSearchParams(window.location.search);
@@ -81,6 +98,10 @@ function parsePublicSubpath(pathname: string, slug: string): PublicPageSection {
   if (rest.startsWith("services/")) {
     const svcSlug = decodeURIComponent(rest.slice("services/".length).split("/")[0] || "");
     if (svcSlug) return { kind: "service_detail", serviceSlug: svcSlug };
+  }
+  if (rest.startsWith("costumes/")) {
+    const cSlug = decodeURIComponent(rest.slice("costumes/".length).split("/")[0] || "");
+    if (cSlug) return { kind: "costume_detail", costumeSlug: cSlug };
   }
   return { kind: "home" };
 }
@@ -97,6 +118,17 @@ function buildPublicPath(slug: string, section: PublicPageSection): string {
       return `/s/${slug}/services`;
     case "service_detail":
       return `/s/${slug}/services/${encodeURIComponent(section.serviceSlug)}`;
+    case "costumes":
+      return `/s/${slug}/costumes`;
+    case "costume_detail":
+      return `/s/${slug}/costumes/${encodeURIComponent(section.costumeSlug)}`;
+    case "rent": {
+      const sp = new URLSearchParams();
+      if (section.costumeSlug) sp.set("costume", section.costumeSlug);
+      if (section.sizeLabel) sp.set("size", section.sizeLabel);
+      const q = sp.toString();
+      return q ? `/s/${slug}/rent?${q}` : `/s/${slug}/rent`;
+    }
     case "book":
       return section.serviceSlug
         ? `/s/${slug}/book?service=${encodeURIComponent(section.serviceSlug)}`
@@ -148,6 +180,9 @@ export function PublicStudioRenderer({
       portfolio: `Bộ sưu tập — ${site.displayName}`,
       services: `Gói chụp — ${site.displayName}`,
       service_detail: `Chi tiết gói chụp — ${site.displayName}`,
+      costumes: `Trang phục cho thuê — ${site.displayName}`,
+      costume_detail: `Chi tiết trang phục — ${site.displayName}`,
+      rent: `Gửi yêu cầu thuê trang phục — ${site.displayName}`,
       book: `Gửi yêu cầu đặt lịch — ${site.displayName}`,
       contact: `Liên hệ — ${site.displayName}`,
     };
@@ -270,16 +305,23 @@ export function PublicStudioRenderer({
   );
   const customerPortalUrl = site.contact.socialLinks?.customerPortalUrl || null;
 
-  const navItems: Array<{ kind: "home" | "about" | "portfolio" | "services" | "contact"; label: string }> = [
+  const navItems: Array<{
+    kind: "home" | "about" | "portfolio" | "services" | "costumes" | "contact";
+    label: string;
+  }> = [
     { kind: "home", label: "Trang chủ" },
     { kind: "about", label: "Giới thiệu" },
     { kind: "portfolio", label: "Bộ sưu tập" },
     { kind: "services", label: "Gói chụp" },
+    ...(site.hasPublicCostumes ? [{ kind: "costumes" as const, label: "Trang phục" }] : []),
     { kind: "contact", label: "Liên hệ" },
   ];
 
   const isNavActive = (kind: string) =>
-    section.kind === kind || (kind === "services" && section.kind === "service_detail");
+    section.kind === kind ||
+    (kind === "services" && section.kind === "service_detail") ||
+    (kind === "costumes" &&
+      (section.kind === "costume_detail" || section.kind === "rent"));
 
   const renderPortfolioGrid = (items: PublicPortfolioItemDTO[]) => {
     if (items.length === 0) {
@@ -634,6 +676,16 @@ export function PublicStudioRenderer({
                     >
                       Xem gói chụp
                     </button>
+                    {site.hasPublicCostumes && (
+                      <button
+                        type="button"
+                        className="ps-btn-outline"
+                        data-testid="public-hero-costumes-btn"
+                        onClick={() => navigateAndClose({ kind: "costumes" })}
+                      >
+                        Tủ trang phục ({site.publicCostumeCount})
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -964,6 +1016,42 @@ export function PublicStudioRenderer({
             site={site}
             initialServiceSlug={section.serviceSlug}
             resolveMedia={resolveMedia}
+            onBackToHome={() => navigateAndClose({ kind: "home" })}
+          />
+        )}
+
+        {section.kind === "costumes" && (
+          <PublicCostumeCatalogSection
+            site={site}
+            resolveMedia={(u) => resolveMedia(u ?? null)}
+            onOpenDetail={(costumeSlug) =>
+              navigateAndClose({ kind: "costume_detail", costumeSlug })
+            }
+            onStartInquiry={(costumeSlug, sizeLabel) =>
+              navigateAndClose({ kind: "rent", costumeSlug, sizeLabel })
+            }
+          />
+        )}
+
+        {section.kind === "costume_detail" && (
+          <PublicCostumeDetailSection
+            site={site}
+            costumeSlug={section.costumeSlug}
+            resolveMedia={(u) => resolveMedia(u ?? null)}
+            onBackToCatalog={() => navigateAndClose({ kind: "costumes" })}
+            onStartInquiry={(costumeSlug, sizeLabel) =>
+              navigateAndClose({ kind: "rent", costumeSlug, sizeLabel })
+            }
+          />
+        )}
+
+        {section.kind === "rent" && (
+          <PublicRentalInquirySection
+            site={site}
+            initialCostumeSlug={section.costumeSlug}
+            initialSizeLabel={section.sizeLabel}
+            resolveMedia={(u) => resolveMedia(u ?? null)}
+            onBackToCatalog={() => navigateAndClose({ kind: "costumes" })}
             onBackToHome={() => navigateAndClose({ kind: "home" })}
           />
         )}

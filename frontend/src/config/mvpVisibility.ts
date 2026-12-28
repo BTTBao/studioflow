@@ -19,6 +19,7 @@ export type StudioViewId =
   | "notifications"
   | "service_bookings"
   | "inquiries"
+  | "rental_inquiries"
   | "studio"
   | "customers"
   | "production"
@@ -46,6 +47,7 @@ export const MVP_SCREEN_TIER: Record<StudioViewId, ScreenTier> = {
   photos: "core_mvp",
 
   // Supporting — contextually accessible inside core hubs / Quản lý studio
+  rental_inquiries: "supporting",
   notifications: "supporting",
   studio: "supporting",
   packages: "supporting",
