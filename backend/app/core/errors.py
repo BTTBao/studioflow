@@ -336,6 +336,15 @@ class PublicSlugConflictError(AppError):
     message = "This website slug is already in use by another studio."
 
 
+class DuplicateInquiryError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "DUPLICATE_INQUIRY_SUBMISSION"
+    message = (
+        "A similar booking inquiry was already submitted recently. "
+        "Please wait for the studio to contact you."
+    )
+
+
 def extract_pg_sqlstate(exc: BaseException | None) -> str | None:
     """Extract PostgreSQL SQLSTATE from psycopg 3 or DBAPI exception objects."""
     if exc is None:
