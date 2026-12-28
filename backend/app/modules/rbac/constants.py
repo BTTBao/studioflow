@@ -59,6 +59,7 @@ class PermissionCode(StrEnum):
     NOTIFICATION_READ = "notification:read"
     NOTIFICATION_MANAGE = "notification:manage"
     ANALYTICS_READ = "analytics:read"
+    PUBLIC_SITE_MANAGE = "public_site:manage"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -189,6 +190,9 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.ANALYTICS_READ: (
         "View tenant-scoped studio operations analytics, utilization, and workload dashboards."
     ),
+    PermissionCode.PUBLIC_SITE_MANAGE: (
+        "Configure, preview, publish, and unpublish the tenant's public studio website."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -244,6 +248,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.NOTIFICATION_READ,
             PermissionCode.NOTIFICATION_MANAGE,
             PermissionCode.ANALYTICS_READ,
+            PermissionCode.PUBLIC_SITE_MANAGE,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -294,6 +299,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.NOTIFICATION_READ,
             PermissionCode.NOTIFICATION_MANAGE,
             PermissionCode.ANALYTICS_READ,
+            PermissionCode.PUBLIC_SITE_MANAGE,
         }
     ),
     RoleCode.STAFF: frozenset(
