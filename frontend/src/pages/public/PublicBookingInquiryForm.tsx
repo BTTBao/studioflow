@@ -115,8 +115,10 @@ export function PublicBookingInquiryForm({
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<PublicBookingInquiryReceiptDTO | null>(null);
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
   const errorSummaryRef = useRef<HTMLDivElement | null>(null);
+  const receiptHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const selectedService = useMemo(
     () => site.services.find((s) => s.slug === serviceSlug) ?? null,
@@ -188,6 +190,15 @@ export function PublicBookingInquiryForm({
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [isDirty]);
+
+  useEffect(() => {
+    if (receipt) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.requestAnimationFrame(() => {
+        receiptHeadingRef.current?.focus();
+      });
+    }
+  }, [receipt]);
 
   function validateField(name: string, nextVal?: string | boolean): string | null {
     switch (name) {
@@ -306,6 +317,7 @@ export function PublicBookingInquiryForm({
 
   function handleStartAnother() {
     setReceipt(null);
+    setCopiedCode(false);
     setSubmitError(null);
     setFieldErrors({});
     setTouched({});
@@ -313,50 +325,190 @@ export function PublicBookingInquiryForm({
     setIdempotencyKey(makeIdempotencyKey());
   }
 
+  async function handleCopyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2600);
+    } catch {
+      // Fallback selection copy
+      const el = document.createElement("textarea");
+      el.value = code;
+      el.setAttribute("readonly", "");
+      el.style.position = "absolute";
+      el.style.left = "-9999px";
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2600);
+    }
+  }
+
+  // =========================================================================
+  // B. Polished Editorial Inquiry Confirmation Experience
+  // =========================================================================
   if (receipt) {
     return (
-      <section className="ps-section" style={{ borderTop: "none" }} data-testid="public-inquiry-confirmation">
+      <section
+        className="ps-book-section ps-confirm-section"
+        data-testid="public-inquiry-confirmation"
+      >
         <div className="ps-container">
-          <div className="ps-receipt-card">
-            <h1 className="ps-section-title">Đã tiếp nhận yêu cầu đặt lịch</h1>
-            <p className="ps-receipt-disclaimer" data-testid="public-inquiry-disclaimer">
-              {receipt.disclaimer}
-            </p>
-
-            <div className="ps-receipt-code-box">
-              <span className="ps-info-label">Mã tham chiếu yêu cầu của bạn</span>
-              <span className="ps-receipt-code" data-testid="public-inquiry-code">
-                {receipt.inquiryCode}
-              </span>
-            </div>
-
-            <div className="ps-info-panel" style={{ padding: "1.25rem" }}>
-              <div className="ps-info-row">
-                <span className="ps-info-label">Studio tiếp nhận</span>
-                <span className="ps-info-value">{receipt.studioDisplayName}</span>
+          <div className="ps-confirm-shell">
+            {leadPhoto && (
+              <div className="ps-confirm-banner">
+                <img
+                  src={leadPhoto.src}
+                  alt={leadPhoto.alt}
+                  width={960}
+                  height={320}
+                  className="ps-confirm-banner-img"
+                />
               </div>
-              <div className="ps-info-row">
-                <span className="ps-info-label">Gói dịch vụ quan tâm</span>
-                <span className="ps-info-value">
-                  {receipt.serviceName || "Tư vấn chung / Chưa chọn gói cụ thể"}
+            )}
+
+            <div className="ps-confirm-body">
+              <div className="ps-confirm-mark" aria-hidden="true">
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M5 12.5l4.2 4.2L19 7" />
+                </svg>
+              </div>
+
+              <h1
+                ref={receiptHeadingRef}
+                tabIndex={-1}
+                className="ps-confirm-title"
+              >
+                Đã tiếp nhận yêu cầu đặt lịch
+              </h1>
+
+              <p className="ps-confirm-lead">
+                Cảm ơn bạn đã chia sẻ kế hoạch chụp ảnh cùng{" "}
+                <strong translate="no">{receipt.studioDisplayName}</strong>. Đội ngũ studio sẽ kiểm
+                tra lịch trống và liên hệ trực tiếp với bạn để tư vấn chi tiết.
+              </p>
+
+              <p className="ps-confirm-notice" data-testid="public-inquiry-disclaimer">
+                {receipt.disclaimer}
+              </p>
+
+              <div className="ps-confirm-ref-bar">
+                <div className="ps-confirm-ref-text">
+                  <span className="ps-confirm-ref-label">Mã tham chiếu yêu cầu</span>
+                  <span
+                    className="ps-confirm-ref-code"
+                    translate="no"
+                    data-testid="public-inquiry-code"
+                  >
+                    {receipt.inquiryCode}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="ps-copy-btn"
+                  data-testid="public-inquiry-copy-code-btn"
+                  onClick={() => void handleCopyCode(receipt.inquiryCode)}
+                >
+                  {copiedCode ? (
+                    <>
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        aria-hidden="true"
+                      >
+                        <path d="M5 12.5l4.2 4.2L19 7" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      <span>Đã sao chép</span>
+                    </>
+                  ) : (
+                    <>
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        aria-hidden="true"
+                      >
+                        <rect x="9" y="9" width="11" height="11" rx="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                      </svg>
+                      <span>Sao chép mã</span>
+                    </>
+                  )}
+                </button>
+                <span className="ps-sr-only" aria-live="polite">
+                  {copiedCode ? `Đã sao chép mã ${receipt.inquiryCode}` : ""}
                 </span>
               </div>
-              <div className="ps-info-row">
-                <span className="ps-info-label">Ngày chụp dự kiến</span>
-                <span className="ps-info-value">
-                  {formatVietnameseDate(receipt.preferredDate)}
-                  {receipt.preferredTimeSlot ? ` · ${receipt.preferredTimeSlot}` : ""}
-                </span>
-              </div>
-            </div>
 
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", paddingTop: "0.25rem" }}>
-              <button type="button" className="ps-btn-primary" onClick={onBackToHome}>
-                Quay về trang chủ studio
-              </button>
-              <button type="button" className="ps-btn-outline" onClick={handleStartAnother}>
-                Gửi thêm yêu cầu khác
-              </button>
+              <dl className="ps-confirm-summary">
+                <div className="ps-confirm-row">
+                  <dt>Studio tiếp nhận</dt>
+                  <dd translate="no">{receipt.studioDisplayName}</dd>
+                </div>
+                <div className="ps-confirm-row">
+                  <dt>Gói chụp quan tâm</dt>
+                  <dd>{receipt.serviceName || "Tư vấn riêng — chưa chọn gói cụ thể"}</dd>
+                </div>
+                <div className="ps-confirm-row">
+                  <dt>Thời gian dự kiến</dt>
+                  <dd>
+                    {formatVietnameseDate(receipt.preferredDate)}
+                    {receipt.preferredTimeSlot ? ` · ${receipt.preferredTimeSlot}` : ""}
+                  </dd>
+                </div>
+                {site.contact.openingHours && (
+                  <div className="ps-confirm-row">
+                    <dt>Giờ đón khách &amp; tư vấn</dt>
+                    <dd>{site.contact.openingHours}</dd>
+                  </div>
+                )}
+                {site.contact.phone && (
+                  <div className="ps-confirm-row">
+                    <dt>Liên hệ trực tiếp</dt>
+                    <dd>
+                      <a href={`tel:${site.contact.phone.replace(/\s+/g, "")}`}>
+                        {site.contact.phone}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              <div className="ps-confirm-actions">
+                <button
+                  type="button"
+                  className="ps-btn-primary"
+                  data-testid="public-inquiry-back-home-btn"
+                  onClick={onBackToHome}
+                >
+                  Quay về trang chủ studio
+                </button>
+                <button
+                  type="button"
+                  className="ps-btn-outline"
+                  onClick={handleStartAnother}
+                >
+                  Gửi yêu cầu khác
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -366,6 +518,9 @@ export function PublicBookingInquiryForm({
 
   const errorEntries = Object.entries(fieldErrors);
 
+  // =========================================================================
+  // A. Luxury Editorial Photography Booking Page (Asymmetric Split)
+  // =========================================================================
   return (
     <section className="ps-book-section" data-testid="public-inquiry-page">
       <div className="ps-container">
@@ -508,7 +663,7 @@ export function PublicBookingInquiryForm({
                 />
               </div>
 
-              {/* Synced native select for test/form compatibility */}
+              {/* Synced native select for test/form compatibility (single keyboard stop via visual radiogroup below) */}
               <select
                 id="ps-inq-service"
                 name="serviceSlug"
