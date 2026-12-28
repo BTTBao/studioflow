@@ -83,7 +83,9 @@ def _seed_deterministic_data(settings: Settings) -> None:
         with engine.begin() as conn:
             conn.execute(
                 text(
-                    "TRUNCATE TABLE public_booking_inquiries, public_service_listings, "
+                    "TRUNCATE TABLE customer_journey_access_events, "
+                    "customer_journey_access_grants, public_booking_inquiries, "
+                    "public_service_listings, "
                     "public_studio_profiles, public_portfolio_assets, "
                     "notification_deliveries, notification_outbox_events, "
                     "tenant_notification_preferences, notification_templates, "

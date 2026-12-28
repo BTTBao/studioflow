@@ -14,6 +14,12 @@ from app.core.observability import StructuredLoggingMiddleware, StudioFlowMetric
 from app.db.session import create_db_engine, create_session_factory
 from app.modules.analytics.router import router as analytics_router
 from app.modules.catalog.router import router as catalog_router
+from app.modules.customer_portal.router import (
+    portal_router as customer_journey_portal_router,
+)
+from app.modules.customer_portal.router import (
+    staff_router as customer_journey_staff_router,
+)
 from app.modules.finance.router import router as finance_router
 from app.modules.identity.router import router as identity_router
 from app.modules.notifications.adapters import NotificationAdapterRegistry
@@ -47,7 +53,7 @@ from app.modules.studio_services.router import (
 )
 from app.modules.tenancy.router import router as tenancy_router
 
-EXPECTED_ALEMBIC_HEAD = "20261228_0028"
+EXPECTED_ALEMBIC_HEAD = "20261228_0029"
 
 
 def _probe_notification_outbox(app: FastAPI) -> dict[str, int | bool]:
@@ -181,6 +187,8 @@ def create_app(
     app.include_router(public_site_read_router)
     app.include_router(inquiry_manage_router)
     app.include_router(inquiry_public_router)
+    app.include_router(customer_journey_staff_router)
+    app.include_router(customer_journey_portal_router)
     if include_phase0_spike_router:
         app.include_router(spike_router)
 

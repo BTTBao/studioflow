@@ -1,5 +1,11 @@
-import { useEffect, useRef } from "react";
-import type { ServiceBookingDTO, ServiceBookingSessionDTO } from "../../api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  BookingJourneyAccessOverviewDTO,
+  CreatedJourneyAccessGrantDTO,
+  ServiceBookingDTO,
+  ServiceBookingSessionDTO,
+  StudioFlowClient,
+} from "../../api/client";
 import { useI18n } from "../../i18n";
 import {
   formatTenantDisplayDateTime,
@@ -10,12 +16,15 @@ import { SfIcon } from "../ui/Icons";
 import { AlertBanner, Button, StatusBadge, statusTone } from "../ui/Primitives";
 
 interface BookingDetailDrawerProps {
+  client?: StudioFlowClient;
   booking: ServiceBookingDTO;
   conflicts: string[];
   rentalNotice: string | null;
   canManage: boolean;
   canConfirm: boolean;
   canManageProduction: boolean;
+  canReadJourney?: boolean;
+  canManageJourney?: boolean;
   busyId: string | null;
   onClose: () => void;
   onConfirm: (booking: ServiceBookingDTO) => void;
@@ -30,12 +39,15 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function BookingDetailDrawer({
+  client,
   booking,
   conflicts,
   rentalNotice,
   canManage,
   canConfirm,
   canManageProduction,
+  canReadJourney = false,
+  canManageJourney = false,
   busyId,
   onClose,
   onConfirm,
@@ -48,6 +60,138 @@ export function BookingDetailDrawer({
   const { locale, t, statusLabel, resourceTypeLabel } = useI18n();
   const panelRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const [journeyOverview, setJourneyOverview] =
+    useState<BookingJourneyAccessOverviewDTO | null>(null);
+  const [journeyLoading, setJourneyLoading] = useState(false);
+  const [journeyBusy, setJourneyBusy] = useState<string | null>(null);
+  const [journeyError, setJourneyError] = useState<string | null>(null);
+  const [latestIssuedLink, setLatestIssuedLink] =
+    useState<CreatedJourneyAccessGrantDTO | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [expiresInDays, setExpiresInDays] = useState(30);
+  const [prepDraft, setPrepDraft] = useState("");
+  const [prepSavedNotice, setPrepSavedNotice] = useState(false);
+
+  const loadJourneyAccess = useCallback(async () => {
+    if (!client || !canReadJourney) return;
+    setJourneyLoading(true);
+    setJourneyError(null);
+    try {
+      const data = await client.getBookingJourneyAccess(booking.id);
+      setJourneyOverview(data);
+      setPrepDraft(data.customerPreparationNotes ?? "");
+    } catch (err) {
+      setJourneyError(
+        err instanceof Error
+          ? err.message
+          : "Không thể tải thông tin liên kết Cổng khách hàng.",
+      );
+    } finally {
+      setJourneyLoading(false);
+    }
+  }, [booking.id, canReadJourney, client]);
+
+  useEffect(() => {
+    setLatestIssuedLink(null);
+    setCopiedLink(false);
+    setPrepSavedNotice(false);
+    void loadJourneyAccess();
+  }, [loadJourneyAccess]);
+
+  async function handleIssueJourneyLink() {
+    if (!client || !canManageJourney) return;
+    setJourneyBusy("create");
+    setJourneyError(null);
+    try {
+      const created = await client.createBookingJourneyAccess(booking.id, {
+        expiresInDays,
+        replaceActive: false,
+      });
+      setLatestIssuedLink(created);
+      setCopiedLink(false);
+      await loadJourneyAccess();
+    } catch (err) {
+      setJourneyError(
+        err instanceof Error ? err.message : "Không thể tạo liên kết Cổng khách hàng.",
+      );
+    } finally {
+      setJourneyBusy(null);
+    }
+  }
+
+  async function handleReplaceJourneyLink(grantId: string) {
+    if (!client || !canManageJourney) return;
+    setJourneyBusy(`replace-${grantId}`);
+    setJourneyError(null);
+    try {
+      const created = await client.replaceBookingJourneyAccess(booking.id, grantId, {
+        expiresInDays,
+      });
+      setLatestIssuedLink(created);
+      setCopiedLink(false);
+      await loadJourneyAccess();
+    } catch (err) {
+      setJourneyError(
+        err instanceof Error ? err.message : "Không thể cấp lại liên kết thay thế.",
+      );
+    } finally {
+      setJourneyBusy(null);
+    }
+  }
+
+  async function handleRevokeJourneyLink(grantId: string) {
+    if (!client || !canManageJourney) return;
+    setJourneyBusy(`revoke-${grantId}`);
+    setJourneyError(null);
+    try {
+      await client.revokeBookingJourneyAccess(booking.id, grantId);
+      if (latestIssuedLink?.grant.id === grantId) {
+        setLatestIssuedLink(null);
+      }
+      await loadJourneyAccess();
+    } catch (err) {
+      setJourneyError(
+        err instanceof Error ? err.message : "Không thể thu hồi liên kết truy cập.",
+      );
+    } finally {
+      setJourneyBusy(null);
+    }
+  }
+
+  async function handleSavePrepNotes() {
+    if (!client || !canManage) return;
+    setJourneyBusy("prep");
+    setJourneyError(null);
+    setPrepSavedNotice(false);
+    try {
+      const updated = await client.updateBookingCustomerPreparation(
+        booking.id,
+        prepDraft.trim() || null,
+      );
+      setJourneyOverview(updated);
+      setPrepDraft(updated.customerPreparationNotes ?? "");
+      setPrepSavedNotice(true);
+      window.setTimeout(() => setPrepSavedNotice(false), 2500);
+    } catch (err) {
+      setJourneyError(
+        err instanceof Error ? err.message : "Không thể lưu hướng dẫn chuẩn bị cho khách.",
+      );
+    } finally {
+      setJourneyBusy(null);
+    }
+  }
+
+  async function handleCopyPortalUrl(portalPath: string) {
+    const fullUrl = `${window.location.origin}${portalPath}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      setCopiedLink(false);
+    }
+  }
 
   // Focus management, Tab focus-trap, Escape-to-close, body scroll lock, and return focus
   useEffect(() => {
@@ -289,7 +433,7 @@ export function BookingDetailDrawer({
           {(booking.notes || booking.cancellationReason) && (
             <div className="sf-sheet-section">
               <h4 className="sf-sheet-section-title">
-                {locale === "vi" ? "Ghi chú" : "Notes"}
+                {locale === "vi" ? "Ghi chú nội bộ (chỉ nhân sự thấy)" : "Internal Notes"}
               </h4>
               {booking.notes && <p className="sf-sheet-note">{booking.notes}</p>}
               {booking.cancellationReason && (
@@ -297,6 +441,245 @@ export function BookingDetailDrawer({
                   <strong>{locale === "vi" ? "Lý do hủy:" : "Cancellation reason:"}</strong>{" "}
                   {booking.cancellationReason}
                 </p>
+              )}
+            </div>
+          )}
+
+          {/* Customer Journey Portal Access & Customer Preparation (Batch C3) */}
+          {client && canReadJourney && (
+            <div className="sf-sheet-section" data-testid="drawer-journey-access-section">
+              <h4 className="sf-sheet-section-title">
+                {locale === "vi"
+                  ? "Cổng hành trình khách hàng"
+                  : "Customer Journey Portal Access"}
+              </h4>
+
+              {journeyError && <AlertBanner tone="danger" message={journeyError} />}
+
+              {canManageJourney && (
+                <div className="sf-row" style={{ gap: "0.5rem", alignItems: "center" }}>
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.4rem",
+                      fontSize: "var(--sf-text-xs)",
+                    }}
+                  >
+                    <span>{locale === "vi" ? "Hiệu lực:" : "Expiry:"}</span>
+                    <select
+                      aria-label={locale === "vi" ? "Thời hạn liên kết" : "Link expiry"}
+                      value={expiresInDays}
+                      onChange={(e) => setExpiresInDays(Number(e.target.value))}
+                      style={{ minHeight: "34px", padding: "0.25rem 0.5rem" }}
+                    >
+                      <option value={7}>7 ngày</option>
+                      <option value={14}>14 ngày</option>
+                      <option value={30}>30 ngày</option>
+                      <option value={60}>60 ngày</option>
+                      <option value={90}>90 ngày</option>
+                    </select>
+                  </label>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    data-testid="journey-issue-link-btn"
+                    disabled={journeyBusy !== null}
+                    onClick={() => void handleIssueJourneyLink()}
+                  >
+                    {journeyBusy === "create"
+                      ? locale === "vi"
+                        ? "Đang tạo…"
+                        : "Creating…"
+                      : locale === "vi"
+                        ? "Tạo liên kết khách hàng"
+                        : "Create Customer Link"}
+                  </Button>
+                </div>
+              )}
+
+              {latestIssuedLink && (
+                <div
+                  className="sf-sheet-session-card"
+                  data-testid="journey-issued-link-box"
+                  style={{ borderColor: "var(--sf-primary)" }}
+                >
+                  <span style={{ fontSize: "var(--sf-text-xs)", fontWeight: 600 }}>
+                    {locale === "vi"
+                      ? "Liên kết mới tạo (chỉ hiển thị một lần — hãy sao chép gửi khách):"
+                      : "Newly issued link (shown once — copy to share):"}
+                  </span>
+                  <code
+                    data-testid="journey-issued-portal-path"
+                    style={{
+                      fontSize: "0.76rem",
+                      wordBreak: "break-all",
+                      padding: "0.45rem 0.55rem",
+                      background: "var(--sf-surface-elevated)",
+                      borderRadius: "6px",
+                      border: "1px solid var(--sf-border)",
+                    }}
+                  >
+                    {`${window.location.origin}${latestIssuedLink.portalPath}`}
+                  </code>
+                  <div className="sf-row" style={{ gap: "0.45rem" }}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      data-testid="journey-copy-link-btn"
+                      onClick={() => void handleCopyPortalUrl(latestIssuedLink.portalPath)}
+                    >
+                      {copiedLink
+                        ? locale === "vi"
+                          ? "Đã sao chép liên kết"
+                          : "Copied"
+                        : locale === "vi"
+                          ? "Sao chép liên kết"
+                          : "Copy Link"}
+                    </Button>
+                    <a
+                      className="sf-btn sf-btn-ghost sf-btn-sm"
+                      href={latestIssuedLink.portalPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {locale === "vi" ? "Mở thử" : "Open"}
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {journeyLoading ? (
+                <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
+                  {locale === "vi" ? "Đang tải trạng thái liên kết…" : "Loading access links…"}
+                </p>
+              ) : journeyOverview && journeyOverview.grants.length > 0 ? (
+                <div className="sf-stack" style={{ gap: "0.45rem" }}>
+                  {journeyOverview.grants.map((g) => (
+                    <div
+                      key={g.id}
+                      className="sf-sheet-session-card"
+                      data-testid={`journey-grant-row-${g.id}`}
+                    >
+                      <div
+                        className="sf-row"
+                        style={{ justifyContent: "space-between", alignItems: "center" }}
+                      >
+                        <StatusBadge
+                          tone={
+                            g.status === "active"
+                              ? "success"
+                              : g.status === "revoked"
+                                ? "danger"
+                                : "warning"
+                          }
+                          data-status={g.status}
+                        >
+                          {g.status === "active"
+                            ? "Đang hoạt động"
+                            : g.status === "revoked"
+                              ? "Đã thu hồi"
+                              : "Đã hết hạn"}
+                        </StatusBadge>
+                        <span className="sf-muted sf-num" style={{ fontSize: "0.75rem" }}>
+                          Hết hạn: {formatTenantDisplayDateTime(g.expiresAt)}
+                        </span>
+                      </div>
+                      <div className="sf-muted sf-num" style={{ fontSize: "0.75rem" }}>
+                        {g.lastAccessedAt
+                          ? `Khách truy cập gần nhất: ${formatTenantDisplayDateTime(g.lastAccessedAt)}`
+                          : "Khách chưa mở liên kết này"}
+                      </div>
+                      {canManageJourney && g.status === "active" && (
+                        <div className="sf-row" style={{ gap: "0.45rem", marginTop: "0.15rem" }}>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            data-testid={`journey-replace-btn-${g.id}`}
+                            disabled={journeyBusy !== null}
+                            onClick={() => void handleReplaceJourneyLink(g.id)}
+                          >
+                            {locale === "vi" ? "Cấp liên kết thay thế" : "Replace Link"}
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            data-testid={`journey-revoke-btn-${g.id}`}
+                            disabled={journeyBusy !== null}
+                            onClick={() => void handleRevokeJourneyLink(g.id)}
+                          >
+                            {locale === "vi" ? "Thu hồi quyền" : "Revoke"}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)", margin: 0 }}>
+                  {locale === "vi"
+                    ? "Chưa có liên kết Cổng khách hàng nào cho lịch chụp này."
+                    : "No customer journey links issued for this booking yet."}
+                </p>
+              )}
+
+              {/* Customer-visible Preparation Instructions (distinct from internal notes!) */}
+              {canManage && (
+                <div
+                  className="sf-stack"
+                  style={{
+                    gap: "0.4rem",
+                    marginTop: "0.35rem",
+                    paddingTop: "0.65rem",
+                    borderTop: "1px solid var(--sf-divider)",
+                  }}
+                >
+                  <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
+                    <span style={{ fontSize: "var(--sf-text-xs)", fontWeight: 600 }}>
+                      {locale === "vi"
+                        ? "Hướng dẫn chuẩn bị hiển thị cho khách (công khai trên cổng)"
+                        : "Customer-visible preparation instructions"}
+                    </span>
+                    <textarea
+                      rows={2}
+                      data-testid="journey-prep-notes-input"
+                      value={prepDraft}
+                      onChange={(e) => setPrepDraft(e.target.value)}
+                      placeholder={
+                        locale === "vi"
+                          ? "VD: Đến trước 15 phút, mang giày cao gót màu kem và trang phục phụ…"
+                          : "e.g. Arrive 15 minutes early, bring neutral shoes…"
+                      }
+                    />
+                  </label>
+                  <div className="sf-row" style={{ gap: "0.5rem", alignItems: "center" }}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      data-testid="journey-save-prep-btn"
+                      disabled={journeyBusy !== null}
+                      onClick={() => void handleSavePrepNotes()}
+                    >
+                      {journeyBusy === "prep"
+                        ? locale === "vi"
+                          ? "Đang lưu…"
+                          : "Saving…"
+                        : locale === "vi"
+                          ? "Lưu hướng dẫn chuẩn bị"
+                          : "Save Preparation Notes"}
+                    </Button>
+                    {prepSavedNotice && (
+                      <span
+                        style={{
+                          fontSize: "var(--sf-text-xs)",
+                          color: "var(--sf-success-fg, #047857)",
+                        }}
+                      >
+                        Đã lưu hướng dẫn
+                      </span>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           )}
