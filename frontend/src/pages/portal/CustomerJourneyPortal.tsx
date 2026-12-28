@@ -239,7 +239,7 @@ const NAV_ITEMS: Array<{ id: PortalSectionId; label: string; mobileLabel: string
   { id: "appointments", label: "Lịch hẹn", mobileLabel: "Lịch hẹn", icon: "calendar" },
   { id: "timeline", label: "Hành trình", mobileLabel: "Hành trình", icon: "clock" },
   { id: "albums", label: "Bộ ảnh", mobileLabel: "Bộ ảnh", icon: "camera" },
-  { id: "contact", label: "Liên hệ studio", mobileLabel: "Liên hệ", icon: "inbox" },
+  { id: "contact", label: "Liên hệ", mobileLabel: "Liên hệ", icon: "inbox" },
 ];
 
 interface Props {
@@ -962,7 +962,9 @@ export default function CustomerJourneyPortal({ journeyId }: Props) {
               </div>
 
               {overview.albums.length > 0 ? (
-                <div className="cp-album-grid">
+                <div
+                  className={`cp-album-grid ${overview.albums.length === 1 ? "cp-album-grid--single" : ""}`}
+                >
                   {overview.albums.map((alb) => (
                     <article
                       key={alb.albumId}
