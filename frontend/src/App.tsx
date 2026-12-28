@@ -373,7 +373,13 @@ function StudioFlowShell() {
       client.setSession(null);
       setTenantCtx(null);
       resetBranding();
-      setLoginError(err instanceof Error ? err.message : "Authentication failed.");
+      setLoginError(
+        err instanceof Error
+          ? err.message
+          : locale === "vi"
+            ? "Đăng nhập thất bại. Vui lòng kiểm tra email và mật khẩu."
+            : "Authentication failed.",
+      );
     }
   }
 
@@ -673,7 +679,7 @@ function StudioFlowShell() {
         {tenantCtx && (
           <aside
             className={`sf-sidebar${sidebarCollapsed ? " collapsed" : ""}`}
-            aria-label="Primary navigation"
+            aria-label={locale === "vi" ? "Điều hướng chính" : "Primary navigation"}
             data-testid="desktop-sidebar"
           >
             {renderNavItems(false)}

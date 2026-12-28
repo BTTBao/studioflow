@@ -25,6 +25,7 @@ class Customer(Base):
         UniqueConstraint("tenant_id", "id", name="uq_customers_tenant_id_id"),
         UniqueConstraint("tenant_id", "phone", name="uq_customers_tenant_phone"),
         Index("ix_customers_tenant_name", "tenant_id", "full_name"),
+        Index("ix_customers_tenant_name_id", "tenant_id", "full_name", "id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -37,6 +38,18 @@ class Customer(Base):
     phone: Mapped[str] = mapped_column(String(50), nullable=False)
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    search_text: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default=text("''"),
+    )
+    phone_normalized: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="",
+        server_default=text("''"),
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

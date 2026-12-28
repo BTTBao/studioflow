@@ -198,7 +198,11 @@ export function PhotoProductionBoardPage({
       const updated = await client.linkProductionAlbum(job.id, job.version, albumId);
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
-      setNotice(`Đã gắn album giao ảnh — Linked photo album to ${job.serviceBookingCode}.`);
+      setNotice(
+        locale === "vi"
+          ? `Đã gắn album giao ảnh vào đơn ${job.serviceBookingCode}.`
+          : `Linked photo album to ${job.serviceBookingCode}.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể gắn album ảnh.");
     } finally {
@@ -219,7 +223,9 @@ export function PhotoProductionBoardPage({
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
       setNotice(
-        `Đã lưu tiến độ chỉnh ảnh — Updated edited photo count (${count}) for ${job.serviceBookingCode}.`,
+        locale === "vi"
+          ? `Đã lưu tiến độ chỉnh ảnh (${count} ảnh) cho đơn ${job.serviceBookingCode}.`
+          : `Updated edited photo count (${count}) for ${job.serviceBookingCode}.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể cập nhật số ảnh đã chỉnh.");
@@ -726,7 +732,8 @@ export function PhotoProductionBoardPage({
                       <div className="sf-wf-subhead">
                         <span>{locale === "vi" ? "Công việc hậu kỳ" : "Production Tasks"}</span>
                         <span className="sf-muted sf-num">
-                          {doneTasks}/{job.tasks.length} done
+                          {doneTasks}/{job.tasks.length}{" "}
+                          {locale === "vi" ? "hoàn thành" : "done"}
                           {remainingTasks > 0
                             ? ` (${remainingTasks} ${t("todayTasksLeft")})`
                             : ""}
@@ -900,7 +907,7 @@ export function PhotoProductionBoardPage({
                             </option>
                             {customerAlbums.map((a) => (
                               <option key={a.id} value={a.id}>
-                                {a.title} ({a.status})
+                                {a.title} ({statusLabel(a.status)})
                               </option>
                             ))}
                           </select>

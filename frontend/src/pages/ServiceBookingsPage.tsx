@@ -126,6 +126,10 @@ export function ServiceBookingsPage({
 
   const [bookings, setBookings] = useState<ServiceBookingDTO[]>([]);
   const [totalBookings, setTotalBookings] = useState(0);
+  const [loadingMoreList, setLoadingMoreList] = useState(false);
+  const [calendarBookings, setCalendarBookings] = useState<ServiceBookingDTO[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
   const [packages, setPackages] = useState<ServicePackageDTO[]>([]);
   const [customers, setCustomers] = useState<CustomerItem[]>([]);
   const [resources, setResources] = useState<StudioResourceDTO[]>([]);
@@ -137,13 +141,16 @@ export function ServiceBookingsPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Calendar-first state (reuses real backend /api/v1/studio/availability)
+  // Calendar-first state (reuses real backend /api/v1/studio/availability & bounded date-range query)
   const [calendarView, setCalendarView] = useState<CalendarViewMode>("week");
   const [anchorDate, setAnchorDate] = useState<CalendarDateParts>(() => todayTenantDateParts());
   const [resourceTypeFilter, setResourceTypeFilter] = useState<"all" | StudioResourceType>("all");
   const [resourceIdFilter, setResourceIdFilter] = useState<string>("all");
   const [availability, setAvailability] = useState<StudioAvailabilityCalendarDTO | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const calendarReqSeqRef = useRef(0);
+  const calendarAbortRef = useRef<AbortController | null>(null);
+  const availAbortRef = useRef<AbortController | null>(null);
 
   // Booking detail slide-over drawer with return-focus support
   const [drawerBookingId, setDrawerBookingId] = useState<string | null>(null);
@@ -187,6 +194,9 @@ export function ServiceBookingsPage({
 
   const loadAvailability = useCallback(async () => {
     if (!canReadAvailability) return;
+    availAbortRef.current?.abort();
+    const controller = new AbortController();
+    availAbortRef.current = controller;
     setAvailabilityLoading(true);
     try {
       const range = getCalendarWindowIso(calendarView, anchorDate);
@@ -195,14 +205,77 @@ export function ServiceBookingsPage({
         endsAt: range.endsAt,
         resourceType: resourceTypeFilter !== "all" ? resourceTypeFilter : undefined,
         resourceId: resourceIdFilter !== "all" ? resourceIdFilter : undefined,
+        signal: controller.signal,
       });
-      setAvailability(avail);
-    } catch {
+      if (!controller.signal.aborted) {
+        setAvailability(avail);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       // Availability overlay is informational; keep core booking schedule usable if unavailable
     } finally {
-      setAvailabilityLoading(false);
+      if (!controller.signal.aborted) {
+        setAvailabilityLoading(false);
+      }
     }
   }, [anchorDate, calendarView, canReadAvailability, client, resourceIdFilter, resourceTypeFilter]);
+
+  const loadCalendarBookings = useCallback(async () => {
+    calendarAbortRef.current?.abort();
+    const controller = new AbortController();
+    calendarAbortRef.current = controller;
+    const reqSeq = ++calendarReqSeqRef.current;
+
+    setCalendarLoading(true);
+    setCalendarError(null);
+    try {
+      const range = getCalendarWindowIso(calendarView, anchorDate);
+      const PAGE_LIMIT = 200;
+      const MAX_PAGES = 10;
+      const collected: ServiceBookingDTO[] = [];
+      let offset = 0;
+      let total = 0;
+
+      for (let pageIdx = 0; pageIdx < MAX_PAGES; pageIdx++) {
+        const res = await client.listServiceBookings({
+          status: statusFilter !== "all" ? statusFilter : undefined,
+          startsAt: range.startsAt,
+          endsAt: range.endsAt,
+          limit: PAGE_LIMIT,
+          offset,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || reqSeq !== calendarReqSeqRef.current) {
+          return;
+        }
+        total = res.total;
+        collected.push(...res.items);
+        offset += res.items.length;
+        if (collected.length >= total || res.items.length < PAGE_LIMIT) {
+          break;
+        }
+      }
+
+      if (!controller.signal.aborted && reqSeq === calendarReqSeqRef.current) {
+        setCalendarBookings(collected);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (reqSeq === calendarReqSeqRef.current) {
+        setCalendarError(
+          err instanceof Error
+            ? err.message
+            : locale === "vi"
+              ? "Không thể tải dữ liệu lịch chụp cho khung thời gian này."
+              : "Failed to load calendar bookings for this date range.",
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted && reqSeq === calendarReqSeqRef.current) {
+        setCalendarLoading(false);
+      }
+    }
+  }, [anchorDate, calendarView, client, locale, statusFilter]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -211,7 +284,7 @@ export function ServiceBookingsPage({
       const [bkRes, pkgRes, resList, custRes, ordRes] = await Promise.all([
         client.listServiceBookings({
           status: statusFilter !== "all" ? statusFilter : undefined,
-          limit: 100,
+          limit: 50,
           offset: 0,
         }),
         client.listServicePackages({ status: "active", limit: 50, offset: 0 }),
@@ -242,12 +315,47 @@ export function ServiceBookingsPage({
     }
   }, [client, customerId, packageVersionId, permissions, prefillCustomerId, statusFilter]);
 
+  async function handleLoadMoreBookings() {
+    setLoadingMoreList(true);
+    setError(null);
+    try {
+      const next = await client.listServiceBookings({
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        limit: 50,
+        offset: bookings.length,
+      });
+      setBookings((prev) => {
+        const seen = new Set(prev.map((b) => b.id));
+        const merged = [...prev];
+        for (const item of next.items) {
+          if (!seen.has(item.id)) merged.push(item);
+        }
+        return merged;
+      });
+      setTotalBookings(next.total);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể tải thêm lịch chụp.");
+    } finally {
+      setLoadingMoreList(false);
+    }
+  }
+
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
   useEffect(() => {
+    void loadCalendarBookings();
+    return () => {
+      calendarAbortRef.current?.abort();
+    };
+  }, [loadCalendarBookings]);
+
+  useEffect(() => {
     void loadAvailability();
+    return () => {
+      availAbortRef.current?.abort();
+    };
   }, [loadAvailability]);
 
   useEffect(() => {
@@ -288,10 +396,14 @@ export function ServiceBookingsPage({
     [availability, locale],
   );
 
-  const drawerBooking = useMemo(
-    () => (drawerBookingId ? bookings.find((b) => b.id === drawerBookingId) ?? null : null),
-    [bookings, drawerBookingId],
-  );
+  const drawerBooking = useMemo(() => {
+    if (!drawerBookingId) return null;
+    return (
+      calendarBookings.find((b) => b.id === drawerBookingId) ??
+      bookings.find((b) => b.id === drawerBookingId) ??
+      null
+    );
+  }, [bookings, calendarBookings, drawerBookingId]);
 
   const selectedPackageDuration = useMemo(() => {
     const pkg = packages.find((p) => p.activeVersionId === packageVersionId);
@@ -340,7 +452,7 @@ export function ServiceBookingsPage({
   }
 
   async function refreshAll() {
-    await Promise.all([loadData(), loadAvailability()]);
+    await Promise.all([loadData(), loadCalendarBookings(), loadAvailability()]);
   }
 
   async function handleQuickCreateCustomer(e: FormEvent) {
@@ -814,11 +926,14 @@ export function ServiceBookingsPage({
         </Card>
       )}
 
-      {/* Calendar-First Studio Workspace */}
+      {/* Calendar-First Studio Workspace (Range-Complete Server Query) */}
       <BookingCalendarPanel
-        bookings={bookings}
+        bookings={calendarBookings}
         resources={resources}
         availability={availability}
+        calendarLoading={calendarLoading}
+        calendarError={calendarError}
+        onRetryCalendar={() => void loadCalendarBookings()}
         availabilityLoading={availabilityLoading}
         viewMode={calendarView}
         onViewModeChange={setCalendarView}
@@ -1394,6 +1509,26 @@ export function ServiceBookingsPage({
               );
             })}
           </ul>
+        )}
+
+        {bookings.length < totalBookings && (
+          <div style={{ marginTop: "0.9rem", display: "flex", justifyContent: "center" }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="load-more-bookings-btn"
+              disabled={loadingMoreList}
+              onClick={() => void handleLoadMoreBookings()}
+            >
+              {loadingMoreList
+                ? locale === "vi"
+                  ? "Đang tải thêm…"
+                  : "Loading more…"
+                : locale === "vi"
+                  ? `Tải thêm lịch chụp (${bookings.length}/${totalBookings})`
+                  : `Load more bookings (${bookings.length}/${totalBookings})`}
+            </Button>
+          </div>
         )}
       </Card>
 

@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import (
     IdempotencyConflictError,
+    InvalidQueryParameterError,
     InvalidStateTransitionError,
     OptimisticConcurrencyError,
     ResourceConflictError,
@@ -363,29 +364,270 @@ def _lock_and_validate_resources_for_window(
     return by_id
 
 
+MAX_CALENDAR_QUERY_DAYS = 93
+
+
+def _validate_calendar_range(
+    starts_at: datetime | None,
+    ends_at: datetime | None,
+) -> tuple[datetime, datetime] | None:
+    if starts_at is None and ends_at is None:
+        return None
+    if starts_at is None or ends_at is None:
+        raise InvalidQueryParameterError(
+            "Both startsAt and endsAt must be provided together when filtering by date range."
+        )
+    if (
+        starts_at.tzinfo is None
+        or starts_at.utcoffset() is None
+        or ends_at.tzinfo is None
+        or ends_at.utcoffset() is None
+    ):
+        raise InvalidQueryParameterError(
+            "startsAt and endsAt must include an explicit timezone offset."
+        )
+    starts_utc = starts_at.astimezone(UTC)
+    ends_utc = ends_at.astimezone(UTC)
+    if ends_utc <= starts_utc:
+        raise InvalidQueryParameterError("endsAt must be strictly greater than startsAt.")
+    if (ends_utc - starts_utc) > timedelta(days=MAX_CALENDAR_QUERY_DAYS):
+        raise InvalidQueryParameterError(
+            f"Date range cannot exceed {MAX_CALENDAR_QUERY_DAYS} days."
+        )
+    return starts_utc, ends_utc
+
+
+def _build_service_booking_responses_batch(
+    db: Session,
+    tenant_id: UUID,
+    svcs: list[StudioServiceBooking],
+) -> list[ServiceBookingResponse]:
+    """Batch-hydrate a page of service bookings in O(1) SQL round-trips."""
+    if not svcs:
+        return []
+
+    svc_ids = [s.id for s in svcs]
+    customer_ids = {s.customer_id for s in svcs}
+    rental_order_ids = {
+        s.linked_rental_order_id for s in svcs if s.linked_rental_order_id is not None
+    }
+
+    customer_names: dict[UUID, str] = {
+        cid: name
+        for cid, name in db.execute(
+            select(Customer.id, Customer.full_name).where(
+                Customer.tenant_id == tenant_id,
+                Customer.id.in_(customer_ids),
+            )
+        ).all()
+    }
+
+    rental_orders_by_id: dict[UUID, RentalOrder] = {}
+    if rental_order_ids:
+        rental_orders_by_id = {
+            o.id: o
+            for o in db.scalars(
+                select(RentalOrder).where(
+                    RentalOrder.tenant_id == tenant_id,
+                    RentalOrder.id.in_(rental_order_ids),
+                )
+            ).all()
+        }
+
+    all_links = list(
+        db.scalars(
+            select(StudioServiceBookingSession)
+            .where(
+                StudioServiceBookingSession.tenant_id == tenant_id,
+                StudioServiceBookingSession.service_booking_id.in_(svc_ids),
+            )
+            .order_by(
+                StudioServiceBookingSession.session_sequence.asc(),
+                StudioServiceBookingSession.created_at.asc(),
+            )
+        ).all()
+    )
+    links_by_svc: dict[UUID, list[StudioServiceBookingSession]] = {}
+    booking_ids: set[UUID] = set()
+    for lnk in all_links:
+        links_by_svc.setdefault(lnk.service_booking_id, []).append(lnk)
+        booking_ids.add(lnk.studio_booking_id)
+
+    bookings_by_id: dict[UUID, StudioBooking] = {}
+    assignments_by_booking: dict[UUID, list[StudioBookingResourceAssignment]] = {}
+    res_map: dict[UUID, StudioResource] = {}
+    if booking_ids:
+        bookings_by_id = {
+            b.id: b
+            for b in db.scalars(
+                select(StudioBooking).where(
+                    StudioBooking.tenant_id == tenant_id,
+                    StudioBooking.id.in_(booking_ids),
+                )
+            ).all()
+        }
+        all_assignments = list(
+            db.scalars(
+                select(StudioBookingResourceAssignment)
+                .where(
+                    StudioBookingResourceAssignment.tenant_id == tenant_id,
+                    StudioBookingResourceAssignment.booking_id.in_(booking_ids),
+                )
+                .order_by(StudioBookingResourceAssignment.created_at.asc())
+            ).all()
+        )
+        res_ids: set[UUID] = set()
+        for a in all_assignments:
+            assignments_by_booking.setdefault(a.booking_id, []).append(a)
+            res_ids.add(a.resource_id)
+        if res_ids:
+            res_map = {
+                r.id: r
+                for r in db.scalars(
+                    select(StudioResource).where(
+                        StudioResource.tenant_id == tenant_id,
+                        StudioResource.id.in_(res_ids),
+                    )
+                ).all()
+            }
+
+    results: list[ServiceBookingResponse] = []
+    for svc in svcs:
+        customer_name = customer_names.get(svc.customer_id, "")
+        includes_costume = bool(svc.package_snapshot_json.get("includesCostumeRental", False))
+        rental_order = (
+            rental_orders_by_id.get(svc.linked_rental_order_id)
+            if svc.linked_rental_order_id is not None
+            else None
+        )
+        if rental_order is not None:
+            secured = rental_order.status in ("confirmed", "checked_out")
+            rental_notice = (
+                "Linked DressRent order is confirmed."
+                if secured
+                else (
+                    f"Linked DressRent order {rental_order.order_code} is '{rental_order.status}'. "
+                    "Costume inventory is NOT secured by photo session confirmation."
+                )
+            )
+        elif includes_costume:
+            secured = False
+            rental_notice = (
+                "Package includes a costume component, but no DressRent order is linked yet. "
+                "Costume inventory is NOT secured until DressRent confirmation policy is approved."
+            )
+        else:
+            secured = False
+            rental_notice = "Package does not include a DressRent costume component."
+
+        linked_rental = LinkedRentalStatusResponse(
+            rental_order_id=rental_order.id if rental_order else None,
+            rental_order_code=rental_order.order_code if rental_order else None,
+            rental_order_status=rental_order.status if rental_order else None,
+            includes_costume_in_package=includes_costume,
+            costume_secured=secured,
+            notice=rental_notice,
+        )
+
+        resp = ServiceBookingResponse.model_validate(svc)
+        resp.customer_name = customer_name
+        resp.package_snapshot = dict(svc.package_snapshot_json)
+        resp.linked_rental = linked_rental
+        session_dtos: list[ServiceBookingSessionResponse] = []
+        for link in links_by_svc.get(svc.id, []):
+            sb = bookings_by_id.get(link.studio_booking_id)
+            if sb is None:
+                continue
+            sb_dto = StudioBookingResponse.model_validate(sb)
+            sb_dto.customer_name = customer_name
+            sb_dto.assignments = [
+                StudioBookingAssignmentResponse(
+                    id=a.id,
+                    resource_id=a.resource_id,
+                    resource_code=res_map[a.resource_id].code if a.resource_id in res_map else "",
+                    resource_name=res_map[a.resource_id].name if a.resource_id in res_map else "",
+                    resource_type=(
+                        res_map[a.resource_id].resource_type if a.resource_id in res_map else ""
+                    ),
+                    role_label=a.role_label,
+                    starts_at=a.starts_at,
+                    ends_at=a.ends_at,
+                    status=StudioAssignmentStatus(a.status),
+                )
+                for a in assignments_by_booking.get(sb.id, [])
+            ]
+            session_dtos.append(
+                ServiceBookingSessionResponse(
+                    id=link.id,
+                    session_sequence=link.session_sequence,
+                    is_current=link.is_current,
+                    rescheduled_from_session_id=link.rescheduled_from_session_id,
+                    studio_booking=sb_dto,
+                )
+            )
+        resp.sessions = session_dtos
+        results.append(resp)
+    return results
+
+
 def list_service_bookings(
     db: Session,
     ctx: TenantContext,
     *,
     status_filter: ServiceBookingStatus | None = None,
+    starts_at: datetime | None = None,
+    ends_at: datetime | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[ServiceBookingResponse], int]:
-    stmt = select(StudioServiceBooking).where(StudioServiceBooking.tenant_id == ctx.tenant_id)
-    count_stmt = select(func.count(StudioServiceBooking.id)).where(
-        StudioServiceBooking.tenant_id == ctx.tenant_id
-    )
-    if status_filter is not None:
-        stmt = stmt.where(StudioServiceBooking.status == status_filter.value)
-        count_stmt = count_stmt.where(StudioServiceBooking.status == status_filter.value)
+    validated_range = _validate_calendar_range(starts_at, ends_at)
 
+    filters: list[Any] = [StudioServiceBooking.tenant_id == ctx.tenant_id]
+    if status_filter is not None:
+        filters.append(StudioServiceBooking.status == status_filter.value)
+
+    if validated_range is not None:
+        starts_utc, ends_utc = validated_range
+        # Half-open interval overlap [starts_utc, ends_utc):
+        # A service booking intersects iff at least one current session satisfies:
+        #   session.starts_at < ends_utc AND session.ends_at > starts_utc
+        # EXISTS semi-join guarantees exact deduplication for multi-session bookings.
+        overlap_exists = exists(
+            select(1)
+            .select_from(StudioServiceBookingSession)
+            .join(
+                StudioBooking,
+                and_(
+                    StudioBooking.tenant_id == StudioServiceBookingSession.tenant_id,
+                    StudioBooking.id == StudioServiceBookingSession.studio_booking_id,
+                ),
+            )
+            .where(
+                StudioServiceBookingSession.tenant_id == StudioServiceBooking.tenant_id,
+                StudioServiceBookingSession.service_booking_id == StudioServiceBooking.id,
+                StudioServiceBookingSession.is_current.is_(True),
+                StudioBooking.starts_at < ends_utc,
+                StudioBooking.ends_at > starts_utc,
+            )
+        )
+        filters.append(overlap_exists)
+
+    count_stmt = select(func.count(StudioServiceBooking.id)).where(*filters)
     total = int(db.scalar(count_stmt) or 0)
+
     rows = list(
         db.scalars(
-            stmt.order_by(StudioServiceBooking.created_at.desc()).limit(limit).offset(offset)
+            select(StudioServiceBooking)
+            .where(*filters)
+            .order_by(
+                StudioServiceBooking.created_at.desc(),
+                StudioServiceBooking.id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
         ).all()
     )
-    return [_build_service_booking_response(db, ctx.tenant_id, r) for r in rows], total
+    return _build_service_booking_responses_batch(db, ctx.tenant_id, rows), total
 
 
 def get_service_booking(

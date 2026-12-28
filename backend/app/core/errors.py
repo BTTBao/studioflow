@@ -238,6 +238,12 @@ class InvalidImageUploadError(AppError):
     message = "Uploaded file is not a supported, valid JPEG/PNG/WebP image within size limits."
 
 
+class InvalidQueryParameterError(AppError):
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    code = "INVALID_QUERY_PARAMETER"
+    message = "One or more query parameters are invalid."
+
+
 class ImagePayloadTooLargeError(AppError):
     status_code = status.HTTP_413_CONTENT_TOO_LARGE
     code = "IMAGE_TOO_LARGE"

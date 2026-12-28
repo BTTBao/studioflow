@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -270,6 +271,8 @@ def get_studio_service_bookings(
     ],
     db: Annotated[Session, Depends(get_db)],
     status_filter: Annotated[ServiceBookingStatus | None, Query(alias="status")] = None,
+    starts_at: Annotated[datetime | None, Query(alias="startsAt")] = None,
+    ends_at: Annotated[datetime | None, Query(alias="endsAt")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PaginatedResponse[ServiceBookingResponse]:
@@ -277,6 +280,8 @@ def get_studio_service_bookings(
         db,
         ctx,
         status_filter=status_filter,
+        starts_at=starts_at,
+        ends_at=ends_at,
         limit=limit,
         offset=offset,
     )
