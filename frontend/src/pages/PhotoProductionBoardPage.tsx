@@ -198,7 +198,11 @@ export function PhotoProductionBoardPage({
       const updated = await client.linkProductionAlbum(job.id, job.version, albumId);
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
-      setNotice(`Đã gắn album giao ảnh — Linked photo album to ${job.serviceBookingCode}.`);
+      setNotice(
+        locale === "vi"
+          ? `Đã gắn album giao ảnh vào đơn ${job.serviceBookingCode}.`
+          : `Linked photo album to ${job.serviceBookingCode}.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể gắn album ảnh.");
     } finally {
@@ -219,7 +223,9 @@ export function PhotoProductionBoardPage({
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
       setNotice(
-        `Đã lưu tiến độ chỉnh ảnh — Updated edited photo count (${count}) for ${job.serviceBookingCode}.`,
+        locale === "vi"
+          ? `Đã lưu tiến độ chỉnh ảnh (${count} ảnh) cho đơn ${job.serviceBookingCode}.`
+          : `Updated edited photo count (${count}) for ${job.serviceBookingCode}.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể cập nhật số ảnh đã chỉnh.");

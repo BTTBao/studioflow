@@ -1051,13 +1051,13 @@ test.describe("StudioFlow DressRent E2E Suite (P3–P12)", () => {
     await navigateToView(page, "production");
     await page
       .getByTestId("prod-album-select-SVCBK-E2E-10")
-      .selectOption({ label: "P10 Final Bridal Album (published)" });
+      .selectOption({ label: "P10 Final Bridal Album (Đã phát hành)" });
     await page.getByTestId("prod-link-album-SVCBK-E2E-10").click();
-    await expect(page.getByTestId("photo-production-notice")).toContainText("Linked photo album");
+    await expect(page.getByTestId("photo-production-notice")).toContainText("Đã gắn album giao ảnh");
     await page.getByTestId("prod-edited-input-SVCBK-E2E-10").fill("2");
     await page.getByTestId("prod-save-edited-SVCBK-E2E-10").click();
     await expect(page.getByTestId("photo-production-notice")).toContainText(
-      "Updated edited photo count (2)",
+      "Đã lưu tiến độ chỉnh ảnh (2 ảnh)",
     );
 
     await page.getByTestId("prod-advance-SVCBK-E2E-10").click();
