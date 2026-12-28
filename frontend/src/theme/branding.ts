@@ -34,19 +34,29 @@ function safeHex(candidate: string | undefined, fallback: string): string {
 
 export function applyTenantBrandingVars(branding: TenantBrandingTheme): void {
   const root = document.documentElement;
-  root.style.setProperty("--sf-primary", safeHex(branding.primaryColor, DEFAULT_BRANDING.primaryColor));
-  root.style.setProperty("--sf-accent", safeHex(branding.accentColor, DEFAULT_BRANDING.accentColor));
-  root.style.setProperty("--sf-surface", safeHex(branding.surfaceColor, DEFAULT_BRANDING.surfaceColor));
-  root.style.setProperty(
-    "--sf-primary-fg",
-    safeHex(branding.primaryForegroundColor, DEFAULT_BRANDING.primaryForegroundColor),
+  const primary = safeHex(branding.primaryColor, DEFAULT_BRANDING.primaryColor);
+  const accent = safeHex(branding.accentColor, DEFAULT_BRANDING.accentColor);
+  const surface = safeHex(branding.surfaceColor, DEFAULT_BRANDING.surfaceColor);
+  const primaryFg = safeHex(
+    branding.primaryForegroundColor,
+    DEFAULT_BRANDING.primaryForegroundColor,
   );
-  root.style.setProperty(
-    "--sf-accent-fg",
-    safeHex(branding.accentForegroundColor, DEFAULT_BRANDING.accentForegroundColor),
+  const accentFg = safeHex(
+    branding.accentForegroundColor,
+    DEFAULT_BRANDING.accentForegroundColor,
   );
-  root.style.setProperty(
-    "--sf-text",
-    safeHex(branding.surfaceForegroundColor, DEFAULT_BRANDING.surfaceForegroundColor),
-  );
+  const text = safeHex(branding.surfaceForegroundColor, DEFAULT_BRANDING.surfaceForegroundColor);
+
+  root.style.setProperty("--sf-primary", primary);
+  root.style.setProperty("--sf-accent", accent);
+  root.style.setProperty("--sf-surface", surface);
+  root.style.setProperty("--sf-primary-fg", primaryFg);
+  root.style.setProperty("--sf-accent-fg", accentFg);
+  root.style.setProperty("--sf-text", text);
+  root.style.setProperty("--sf-surface-fg", text);
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute("content", primary);
+  }
 }

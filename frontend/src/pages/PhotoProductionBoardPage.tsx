@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   PhotoAlbumDTO,
   PhotoProductionJobDTO,
@@ -7,10 +7,19 @@ import type {
   ServiceBookingDTO,
   StudioFlowClient,
 } from "../api/client";
+import type { AlbumPrefillContext } from "../App";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  EmptyState,
+  SectionHeader,
+  SkeletonLines,
+  StatusBadge,
+  statusTone,
+} from "../components/ui/Primitives";
 import { useI18n } from "../i18n";
 import { formatTenantDisplayDateTime } from "../utils/dates";
-
-import type { AlbumPrefillContext } from "../App";
 
 interface PhotoProductionBoardPageProps {
   client: StudioFlowClient;
@@ -20,6 +29,63 @@ interface PhotoProductionBoardPageProps {
   onOpenAlbumDelivery?: (ctx: AlbumPrefillContext) => void;
 }
 
+type TaskType = "culling" | "retouching" | "color_grading" | "qa_review" | "album_prep" | "other";
+
+const TASK_TYPE_LABELS: Record<string, Record<TaskType, string>> = {
+  vi: {
+    culling: "Chọn lọc ảnh",
+    retouching: "Retouch da",
+    color_grading: "Chỉnh màu",
+    qa_review: "Kiểm duyệt",
+    album_prep: "Dựng album",
+    other: "Khác",
+  },
+  en: {
+    culling: "Culling",
+    retouching: "Retouching",
+    color_grading: "Color Grading",
+    qa_review: "QA Review",
+    album_prep: "Album Prep",
+    other: "Other",
+  },
+};
+
+function localizeBlocker(raw: string, locale: "vi" | "en"): string {
+  if (locale === "en") return raw;
+  if (raw.includes("No photo delivery album is linked")) {
+    return "Chưa gắn album giao ảnh vào đơn hậu kỳ này.";
+  }
+  const editedMatch = /Edited photos completed \((\d+)\) is below required target \((\d+)\)/i.exec(
+    raw,
+  );
+  if (editedMatch) {
+    return `Số ảnh đã chỉnh (${editedMatch[1]}) chưa đạt mức gói yêu cầu (${editedMatch[2]} ảnh).`;
+  }
+  const statusMatch = /must reach 'ready_for_delivery'.*current status:\s*'([^']+)'/i.exec(raw);
+  if (statusMatch) {
+    return `Cần chuyển trạng thái đơn sang "Sẵn sàng giao ảnh" trước khi hoàn tất bàn giao.`;
+  }
+  if (raw.toLowerCase().includes("published")) {
+    return "Album đính kèm cần được phát hành (published) trước khi giao khách.";
+  }
+  if (raw.toLowerCase().includes("visible") && raw.toLowerCase().includes("target")) {
+    return "Số ảnh hiển thị cho khách trên album chưa đủ số lượng gói yêu cầu.";
+  }
+  if (raw.toLowerCase().includes("access link") || raw.toLowerCase().includes("grant")) {
+    return "Chưa tạo đường dẫn nhận ảnh (Customer Link) đang hoạt động cho album.";
+  }
+  return raw;
+}
+
+const STATUS_FILTERS: Array<{ value: "all" | PhotoProductionStatus; labelVi: string; labelEn: string }> = [
+  { value: "all", labelVi: "Tất cả", labelEn: "All" },
+  { value: "not_started", labelVi: "Chưa bắt đầu", labelEn: "Not Started" },
+  { value: "in_progress", labelVi: "Đang thực hiện", labelEn: "In Progress" },
+  { value: "ready_for_review", labelVi: "Chờ duyệt ảnh", labelEn: "Ready for Review" },
+  { value: "ready_for_delivery", labelVi: "Sẵn sàng giao", labelEn: "Ready for Delivery" },
+  { value: "delivered", labelVi: "Đã giao ảnh", labelEn: "Delivered" },
+];
+
 export function PhotoProductionBoardPage({
   client,
   permissions,
@@ -27,7 +93,7 @@ export function PhotoProductionBoardPage({
   onPrefillConsumed,
   onOpenAlbumDelivery,
 }: PhotoProductionBoardPageProps) {
-  const { t, statusLabel } = useI18n();
+  const { locale, t, statusLabel } = useI18n();
   const canManage = permissions.includes("photo.production:manage");
   const canDeliver = permissions.includes("photo.production:deliver");
 
@@ -35,6 +101,8 @@ export function PhotoProductionBoardPage({
   const [bookings, setBookings] = useState<ServiceBookingDTO[]>([]);
   const [albums, setAlbums] = useState<PhotoAlbumDTO[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [loading, setLoading] = useState(true);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -43,16 +111,15 @@ export function PhotoProductionBoardPage({
   const [albumSelectionByJob, setAlbumSelectionByJob] = useState<Record<string, string>>({});
   const [editedInputByJob, setEditedInputByJob] = useState<Record<string, number>>({});
 
-  // B3: Production task & reopen state
+  // Task & reopen state
   const [taskTitleByJob, setTaskTitleByJob] = useState<Record<string, string>>({});
-  const [taskTypeByJob, setTaskTypeByJob] = useState<
-    Record<string, "culling" | "retouching" | "color_grading" | "qa_review" | "album_prep" | "other">
-  >({});
+  const [taskTypeByJob, setTaskTypeByJob] = useState<Record<string, TaskType>>({});
   const [reopenJobTarget, setReopenJobTarget] = useState<PhotoProductionJobDTO | null>(null);
-  const [reopenReason, setReopenReason] = useState("Customer requested retouching revision");
+  const [reopenReason, setReopenReason] = useState("Khách hàng yêu cầu chỉnh sửa thêm");
   const [expandedAuditJobId, setExpandedAuditJobId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
+    setLoading(true);
     try {
       setError(null);
       const sf = statusFilter !== "all" ? (statusFilter as PhotoProductionStatus) : undefined;
@@ -76,7 +143,11 @@ export function PhotoProductionBoardPage({
         setSelectedBookingId(eligibleBookings[0].id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load photo production board.");
+      setError(
+        err instanceof Error ? err.message : "Không thể tải danh sách đơn hậu kỳ ảnh.",
+      );
+    } finally {
+      setLoading(false);
     }
   }, [client, permissions, prefillBookingId, selectedBookingId, statusFilter]);
 
@@ -91,41 +162,53 @@ export function PhotoProductionBoardPage({
     }
   }, [bookings, prefillBookingId, onPrefillConsumed]);
 
+  const eligibleBookings = useMemo(
+    () => bookings.filter((b) => b.status === "confirmed" || b.status === "in_production"),
+    [bookings],
+  );
+
   async function handleCreateJob(e: FormEvent) {
     e.preventDefault();
     if (!selectedBookingId) return;
+    setBusyActionId("create-job");
     setError(null);
     setNotice(null);
     try {
       const created = await client.createProductionJob({
         serviceBookingId: selectedBookingId,
-        notes: jobNotes || null,
+        notes: jobNotes.trim() || null,
       });
       setJobNotes("");
-      setNotice(`Photo production job created for ${created.serviceBookingCode}.`);
+      setNotice(`Đã tạo đơn hậu kỳ ảnh cho lịch ${created.serviceBookingCode}.`);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create production job.");
+      setError(err instanceof Error ? err.message : "Không thể tạo đơn hậu kỳ mới.");
+    } finally {
+      setBusyActionId(null);
     }
   }
 
   async function handleLinkAlbum(job: PhotoProductionJobDTO) {
     const albumId = albumSelectionByJob[job.id];
     if (!albumId) return;
+    setBusyActionId(`link-${job.id}`);
     setError(null);
     setNotice(null);
     try {
       const updated = await client.linkProductionAlbum(job.id, job.version, albumId);
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
-      setNotice(`Linked photo album to ${job.serviceBookingCode}.`);
+      setNotice(`Đã gắn album giao ảnh — Linked photo album to ${job.serviceBookingCode}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to link photo album.");
+      setError(err instanceof Error ? err.message : "Không thể gắn album ảnh.");
+    } finally {
+      setBusyActionId(null);
     }
   }
 
   async function handleSaveProgress(job: PhotoProductionJobDTO) {
     const count = editedInputByJob[job.id] ?? job.requiredEditedPhotosCount;
+    setBusyActionId(`edit-${job.id}`);
     setError(null);
     setNotice(null);
     try {
@@ -135,47 +218,62 @@ export function PhotoProductionBoardPage({
       });
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
-      setNotice(`Updated edited photo count (${count}) for ${job.serviceBookingCode}.`);
+      setNotice(
+        `Đã lưu tiến độ chỉnh ảnh — Updated edited photo count (${count}) for ${job.serviceBookingCode}.`,
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update editing progress.");
+      setError(err instanceof Error ? err.message : "Không thể cập nhật số ảnh đã chỉnh.");
+    } finally {
+      setBusyActionId(null);
     }
   }
 
   async function handleTransition(job: PhotoProductionJobDTO, next: PhotoProductionStatus) {
+    setBusyActionId(`advance-${job.id}`);
     setError(null);
     setNotice(null);
     try {
       const updated = await client.transitionProductionStatus(job.id, job.version, next);
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       await loadData();
-      setNotice(`Job ${job.serviceBookingCode} transitioned to ${next}.`);
+      setNotice(`Đã chuyển đơn ${job.serviceBookingCode} sang "${statusLabel(next)}".`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to transition status.");
+      setError(err instanceof Error ? err.message : "Không thể chuyển trạng thái đơn hậu kỳ.");
+    } finally {
+      setBusyActionId(null);
     }
   }
 
   async function handleDeliver(job: PhotoProductionJobDTO) {
+    setBusyActionId(`deliver-${job.id}`);
     setError(null);
     setNotice(null);
     try {
       const done = await client.recordProductionDelivery(
         job.id,
         job.version,
-        "Verified deliverables and active customer portal link.",
+        "Đã kiểm tra đủ ảnh và đường dẫn giao ảnh cho khách hàng.",
       );
       setJobs((prev) => prev.map((j) => (j.id === done.id ? done : j)));
       await loadData();
       setNotice(
-        `Delivery recorded for ${done.serviceBookingCode}! Operational status: ${done.operationalCompletionStatus} (Finance: ${done.financialSettlementStatus}).`,
+        `Đã hoàn tất giao ảnh cho ${done.serviceBookingCode} (${statusLabel(done.operationalCompletionStatus)}).`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Delivery readiness check failed.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Chưa đủ điều kiện hoàn tất giao ảnh. Vui lòng kiểm tra danh sách điều kiện bên dưới.",
+      );
+    } finally {
+      setBusyActionId(null);
     }
   }
 
   async function handleAddTask(job: PhotoProductionJobDTO) {
     const title = (taskTitleByJob[job.id] ?? "").trim();
     if (!title) return;
+    setBusyActionId(`add-task-${job.id}`);
     setError(null);
     setNotice(null);
     try {
@@ -185,43 +283,55 @@ export function PhotoProductionBoardPage({
       });
       setTaskTitleByJob((prev) => ({ ...prev, [job.id]: "" }));
       await loadData();
-      setNotice(`Added production task "${title}" to ${job.serviceBookingCode}.`);
+      setNotice(`Đã thêm công việc "${title}" vào đơn ${job.serviceBookingCode}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add production task.");
+      setError(err instanceof Error ? err.message : "Không thể thêm công việc hậu kỳ.");
+    } finally {
+      setBusyActionId(null);
     }
   }
 
   async function handleToggleTaskStatus(job: PhotoProductionJobDTO, task: PhotoProductionTaskDTO) {
     const nextStatus: PhotoProductionTaskDTO["status"] =
       task.status === "done" ? "todo" : "done";
+    setBusyActionId(`task-${task.id}`);
     setError(null);
     setNotice(null);
     try {
       await client.updateProductionTask(job.id, task.id, nextStatus);
       await loadData();
-      setNotice(`Task "${task.title}" marked ${nextStatus}.`);
+      setNotice(
+        nextStatus === "done"
+          ? `Đã hoàn thành công việc "${task.title}".`
+          : `Đã mở lại công việc "${task.title}".`,
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update production task.");
+      setError(err instanceof Error ? err.message : "Không thể cập nhật trạng thái công việc.");
+    } finally {
+      setBusyActionId(null);
     }
   }
 
   async function handleSubmitReopen(e: FormEvent) {
     e.preventDefault();
     if (!reopenJobTarget) return;
+    setBusyActionId(`reopen-${reopenJobTarget.id}`);
     setError(null);
     setNotice(null);
     try {
       const reopened = await client.reopenProductionJob(
         reopenJobTarget.id,
         reopenJobTarget.version,
-        reopenReason.trim() || "Revision requested",
+        reopenReason.trim() || "Yêu cầu chỉnh sửa bổ sung",
       );
       setJobs((prev) => prev.map((j) => (j.id === reopened.id ? reopened : j)));
       setReopenJobTarget(null);
       await loadData();
-      setNotice(`Reopened production job ${reopened.serviceBookingCode} to in_progress.`);
+      setNotice(`Đã mở lại đơn ${reopened.serviceBookingCode} về trạng thái "Đang thực hiện".`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reopen production job.");
+      setError(err instanceof Error ? err.message : "Không thể mở lại đơn hậu kỳ.");
+    } finally {
+      setBusyActionId(null);
     }
   }
 
@@ -231,274 +341,494 @@ export function PhotoProductionBoardPage({
     ready_for_review: "ready_for_delivery",
   };
 
+  function taskTypeLabel(rawType: string): string {
+    const map = TASK_TYPE_LABELS[locale] ?? TASK_TYPE_LABELS.vi;
+    return map[rawType as TaskType] ?? rawType;
+  }
+
   return (
-    <section className="sf-grid" data-testid="photo-production-page">
-      {error && (
-        <div className="sf-alert" data-testid="photo-production-error">
-          {error}
+    <section className="sf-stack" data-testid="photo-production-page">
+      {/* Page Header */}
+      <header className="sf-page-header">
+        <div className="sf-page-header-main">
+          <h2>{locale === "vi" ? "Hậu kỳ & Chỉnh sửa ảnh" : "Photo Production"}</h2>
+          <p className="sf-page-subtitle">
+            {locale === "vi"
+              ? "Theo dõi tiến độ chọn lọc, retouch, gắn album và xác nhận điều kiện trước khi bàn giao khách hàng."
+              : "Track photo selection, retouching tasks, album linking, and delivery readiness."}
+          </p>
         </div>
+        <div className="sf-page-header-actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="refresh"
+            onClick={() => void loadData()}
+            disabled={loading}
+          >
+            {t("refresh")}
+          </Button>
+        </div>
+      </header>
+
+      {error && (
+        <AlertBanner
+          tone="danger"
+          message={error}
+          testId="photo-production-error"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => void loadData()}>
+              {t("todayRetry")}
+            </Button>
+          }
+        />
       )}
       {notice && (
-        <div className="sf-card" data-testid="photo-production-notice">
-          {notice}
-        </div>
+        <AlertBanner tone="success" message={notice} testId="photo-production-notice" />
       )}
 
+      {/* Create Production Job Bar */}
       {canManage && (
-        <div className="sf-card">
-          <h2>Tạo đơn Hậu kỳ ảnh</h2>
-          <form className="sf-form" onSubmit={handleCreateJob}>
-            <div className="sf-row">
-              <label>
-                Lịch chụp đã xác nhận
-                <select
-                  data-testid="prod-booking-select"
-                  value={selectedBookingId}
-                  onChange={(e) => setSelectedBookingId(e.target.value)}
-                  required
-                >
-                  <option value="">Chọn lịch chụp...</option>
-                  {bookings
-                    .filter((b) => b.status === "confirmed" || b.status === "in_production")
-                    .map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.bookingCode} — {b.customerName} ({statusLabel(b.status)})
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                Ghi chú hậu kỳ
-                <input
-                  value={jobNotes}
-                  onChange={(e) => setJobNotes(e.target.value)}
-                  placeholder="Chỉnh màu / retouch da / lưu ý khách hàng"
-                />
-              </label>
-            </div>
-            <button type="submit" data-testid="create-prod-job-btn">
-              Tạo đơn hậu kỳ
-            </button>
+        <Card>
+          <SectionHeader
+            title={locale === "vi" ? "Tạo đơn hậu kỳ mới" : "Create Production Job"}
+            subtitle={
+              locale === "vi"
+                ? "Chọn buổi chụp đã xác nhận để bắt đầu theo dõi chỉnh sửa và bàn giao."
+                : "Select a confirmed photo booking to track editing and delivery."
+            }
+          />
+          <form className="sf-prod-create-grid" onSubmit={(e) => void handleCreateJob(e)}>
+            <label>
+              <span>
+                {locale === "vi" ? "Lịch chụp đã xác nhận" : "Confirmed Booking"}{" "}
+                <span className="sf-req" aria-hidden="true">*</span>
+              </span>
+              <select
+                name="productionBookingId"
+                data-testid="prod-booking-select"
+                value={selectedBookingId}
+                onChange={(e) => setSelectedBookingId(e.target.value)}
+                required
+              >
+                <option value="">
+                  {locale === "vi" ? "Chọn lịch chụp…" : "Select booking…"}
+                </option>
+                {eligibleBookings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.bookingCode} — {b.customerName} ({statusLabel(b.status)})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {locale === "vi" ? "Ghi chú hậu kỳ (tùy chọn)" : "Production Notes (optional)"}
+              <input
+                type="text"
+                name="productionNotes"
+                value={jobNotes}
+                onChange={(e) => setJobNotes(e.target.value)}
+                placeholder={
+                  locale === "vi"
+                    ? "VD: Chỉnh màu sáng tự nhiên, retouch da nhẹ…"
+                    : "e.g. Bright natural tones, light skin retouch…"
+                }
+              />
+            </label>
+            <Button
+              type="submit"
+              variant="primary"
+              icon="plus"
+              data-testid="create-prod-job-btn"
+              disabled={busyActionId === "create-job" || eligibleBookings.length === 0}
+            >
+              {busyActionId === "create-job"
+                ? locale === "vi"
+                  ? "Đang tạo…"
+                  : "Creating…"
+                : locale === "vi"
+                  ? "Tạo đơn hậu kỳ"
+                  : "Create Job"}
+            </Button>
           </form>
-        </div>
+        </Card>
       )}
 
-      <div className="sf-card">
-        <div className="sf-card-header">
-          <h3>Bảng theo dõi Hậu kỳ ảnh ({jobs.length})</h3>
-          <label>
-            Lọc trạng thái
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="all">Tất cả trạng thái</option>
-              <option value="not_started">{statusLabel("not_started")}</option>
-              <option value="in_progress">{statusLabel("in_progress")}</option>
-              <option value="ready_for_review">{statusLabel("ready_for_review")}</option>
-              <option value="ready_for_delivery">{statusLabel("ready_for_delivery")}</option>
-              <option value="delivered">{statusLabel("delivered")}</option>
-            </select>
-          </label>
+      {/* Filter Toolbar */}
+      <div className="sf-toolbar-row">
+        <div
+          className="sf-filter-pills"
+          role="group"
+          aria-label={locale === "vi" ? "Lọc theo trạng thái hậu kỳ" : "Filter by status"}
+        >
+          {STATUS_FILTERS.map((f) => {
+            const active = statusFilter === f.value;
+            return (
+              <button
+                key={f.value}
+                type="button"
+                className={`sf-filter-pill${active ? " active" : ""}`}
+                aria-pressed={active}
+                onClick={() => setStatusFilter(f.value)}
+              >
+                {locale === "vi" ? f.labelVi : f.labelEn}
+              </button>
+            );
+          })}
         </div>
+        <span className="sf-muted sf-num" style={{ fontSize: "var(--sf-text-xs)" }}>
+          {jobs.length} {locale === "vi" ? "đơn hậu kỳ" : "jobs"}
+        </span>
+      </div>
 
-        <div className="sf-table-wrap">
-        <table className="sf-table" data-testid="photo-production-table">
-          <thead>
-            <tr>
-              <th>Lịch chụp &amp; Khách hàng</th>
-              <th>Trạng thái</th>
-              <th>Tiến độ chỉnh ảnh &amp; Công việc</th>
-              <th>Album giao ảnh &amp; Yêu thích</th>
-              <th>Điều kiện giao ảnh</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {jobs.map((job) => {
-              const customerAlbums = albums.filter((a) => a.customerId === job.customerId);
-              const nextStatus = nextStatusMap[job.status];
-              const remainingTasks = job.tasks.filter((t) => t.status !== "done").length;
-              const canReopenStatus =
-                job.status === "ready_for_review" ||
-                job.status === "ready_for_delivery" ||
-                job.status === "delivered";
-              return (
-                <tr key={job.id} data-testid={`prod-row-${job.serviceBookingCode}`}>
-                  <td>
-                    <strong>{job.serviceBookingCode}</strong>
-                    <div>{job.customerName}</div>
-                    <div>
-                      <strong
-                        data-testid={`prod-op-status-${job.serviceBookingCode}`}
-                        data-status={job.operationalCompletionStatus}
+      {/* Reopen Modal / Inline Panel */}
+      {reopenJobTarget && (
+        <Card className="sf-reopen-card" data-testid="prod-reopen-panel">
+          <SectionHeader
+            title={
+              locale === "vi"
+                ? `Mở lại chỉnh sửa — ${reopenJobTarget.serviceBookingCode}`
+                : `Reopen Production Job — ${reopenJobTarget.serviceBookingCode}`
+            }
+            subtitle={
+              locale === "vi"
+                ? "Đơn sẽ chuyển về trạng thái Đang thực hiện và lưu đầy đủ lịch sử chỉnh sửa."
+                : "Moves job back to In Progress for revisions while preserving full audit history."
+            }
+          />
+          <form className="sf-prod-reopen-form" onSubmit={(e) => void handleSubmitReopen(e)}>
+            <label style={{ flex: 1 }}>
+              <span>
+                {locale === "vi" ? "Lý do mở lại chỉnh sửa" : "Revision reason"}{" "}
+                <span className="sf-req" aria-hidden="true">*</span>
+              </span>
+              <input
+                type="text"
+                name="reopenReason"
+                data-testid="prod-reopen-reason-input"
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder={
+                  locale === "vi" ? "VD: Khách yêu cầu chỉnh màu lại…" : "Revision reason…"
+                }
+                required
+              />
+            </label>
+            <div className="sf-row" style={{ gap: "0.5rem" }}>
+              <Button
+                type="submit"
+                variant="primary"
+                data-testid="prod-reopen-confirm-btn"
+                disabled={busyActionId === `reopen-${reopenJobTarget.id}`}
+              >
+                {locale === "vi" ? "Xác nhận mở lại" : "Confirm Reopen"}
+              </Button>
+              <Button variant="secondary" onClick={() => setReopenJobTarget(null)}>
+                {locale === "vi" ? "Hủy" : "Cancel"}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {/* Structured Production Workflow Cards (Zero horizontal table clipping!) */}
+      <div className="sf-stack" data-testid="photo-production-table">
+        {loading && jobs.length === 0 ? (
+          <Card>
+            <SkeletonLines rows={3} label={t("loadingMetrics")} />
+          </Card>
+        ) : jobs.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon="camera"
+              title={
+                locale === "vi"
+                  ? "Chưa có đơn hậu kỳ nào phù hợp"
+                  : "No photo production jobs found"
+              }
+              description={
+                locale === "vi"
+                  ? "Tạo đơn hậu kỳ từ lịch chụp đã xác nhận phía trên hoặc đổi bộ lọc trạng thái."
+                  : "Create a production job from a confirmed booking above or clear the status filter."
+              }
+              action={
+                statusFilter !== "all" ? (
+                  <Button variant="secondary" size="sm" onClick={() => setStatusFilter("all")}>
+                    {locale === "vi" ? "Xem tất cả trạng thái" : "Show all statuses"}
+                  </Button>
+                ) : undefined
+              }
+            />
+          </Card>
+        ) : (
+          jobs.map((job) => {
+            const customerAlbums = albums.filter((a) => a.customerId === job.customerId);
+            const nextStatus = nextStatusMap[job.status];
+            const doneTasks = job.tasks.filter((tk) => tk.status === "done").length;
+            const remainingTasks = job.tasks.length - doneTasks;
+            const canReopenStatus =
+              job.status === "ready_for_review" ||
+              job.status === "ready_for_delivery" ||
+              job.status === "delivered";
+            const target = Math.max(job.requiredEditedPhotosCount, 1);
+            const editPct = Math.min(
+              100,
+              Math.round((job.editedPhotosCompletedCount / target) * 100),
+            );
+            const isAuditOpen = expandedAuditJobId === job.id;
+            const isJobBusy = busyActionId !== null && busyActionId.endsWith(job.id);
+
+            return (
+              <article
+                key={job.id}
+                className="sf-card sf-wf-card"
+                data-testid={`prod-row-${job.serviceBookingCode}`}
+              >
+                {/* Primary Scan Band: Customer, Code, Status, Assignee, Updated + Next Action */}
+                <div className="sf-wf-card-head">
+                  <div className="sf-wf-card-identity">
+                    <div className="sf-schedule-title-line">
+                      <h3 className="sf-wf-customer">{job.customerName}</h3>
+                      <span className="sf-schedule-code" translate="no">
+                        {job.serviceBookingCode}
+                      </span>
+                      <StatusBadge
+                        tone={statusTone(job.status)}
+                        data-testid={`prod-status-${job.serviceBookingCode}`}
+                        data-status={job.status.toUpperCase()}
                       >
-                        {statusLabel(job.operationalCompletionStatus)}
-                      </strong>{" "}
-                      ·{" "}
-                      <span
-                        data-testid={`prod-fin-status-${job.serviceBookingCode}`}
-                        data-status={job.financialSettlementStatus}
+                        {statusLabel(job.status)}
+                      </StatusBadge>
+                    </div>
+                    <div className="sf-schedule-meta">
+                      <span>
+                        {locale === "vi" ? "Phụ trách:" : "Assigned:"}{" "}
+                        <strong>{job.assignedStaffName ?? t("unassignedLabel")}</strong>
+                      </span>
+                      <span className="sf-num">
+                        {locale === "vi" ? "Cập nhật:" : "Updated:"}{" "}
+                        {formatTenantDisplayDateTime(job.updatedAt)}
+                      </span>
+                      {job.deliveredAt && (
+                        <span className="sf-num">
+                          {locale === "vi" ? "Đã giao:" : "Delivered:"}{" "}
+                          {formatTenantDisplayDateTime(job.deliveredAt)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Primary Next Actions */}
+                  <div className="sf-wf-card-actions">
+                    {canManage && nextStatus && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon="arrowRight"
+                        data-testid={`prod-advance-${job.serviceBookingCode}`}
+                        disabled={isJobBusy}
+                        onClick={() => void handleTransition(job, nextStatus)}
                       >
-                        {statusLabel(job.financialSettlementStatus)}
+                        {locale === "vi"
+                          ? `Chuyển sang ${statusLabel(nextStatus)}`
+                          : `Move to ${statusLabel(nextStatus)}`}
+                      </Button>
+                    )}
+                    {canDeliver && job.status === "ready_for_delivery" && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon="checkCircle"
+                        data-testid={`prod-deliver-${job.serviceBookingCode}`}
+                        disabled={isJobBusy}
+                        onClick={() => void handleDeliver(job)}
+                      >
+                        {locale === "vi" ? "Hoàn tất giao ảnh" : "Complete Delivery"}
+                      </Button>
+                    )}
+                    {canManage && canReopenStatus && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        data-testid={`prod-reopen-${job.serviceBookingCode}`}
+                        onClick={() => {
+                          setReopenJobTarget(job);
+                          setReopenReason("Khách hàng yêu cầu chỉnh sửa thêm");
+                        }}
+                      >
+                        {locale === "vi" ? "Mở lại sửa" : "Reopen"}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Balanced 2-Column Operational Workspace */}
+                <div className="sf-wf-card-body">
+                  {/* Column 1: Editing Progress & Tasks */}
+                  <div className="sf-wf-col">
+                    <div className="sf-wf-subhead">
+                      <span>{locale === "vi" ? "Tiến độ chỉnh sửa" : "Editing Progress"}</span>
+                      <span className="sf-num">
+                        <strong>{job.editedPhotosCompletedCount}</strong> /{" "}
+                        {job.requiredEditedPhotosCount}{" "}
+                        {locale === "vi" ? "ảnh đã chỉnh" : "edited"} ·{" "}
+                        <strong>{job.visibleAlbumAssetsCount}</strong> /{" "}
+                        {job.requiredDeliveredPhotosCount}{" "}
+                        {locale === "vi" ? "ảnh trên album" : "visible"}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      style={{ marginTop: "0.35rem", fontSize: "0.8rem" }}
-                      data-testid={`prod-audit-toggle-${job.serviceBookingCode}`}
-                      onClick={() =>
-                        setExpandedAuditJobId((prev) => (prev === job.id ? null : job.id))
-                      }
+
+                    <div
+                      className="sf-progress-track"
+                      role="progressbar"
+                      aria-valuenow={editPct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`${job.serviceBookingCode} ${editPct}%`}
                     >
-                      History ({job.events.length})
-                    </button>
-                    {expandedAuditJobId === job.id && (
-                      <ul
-                        style={{ marginTop: "0.4rem", paddingLeft: "1rem", fontSize: "0.8rem" }}
-                        data-testid={`prod-audit-list-${job.serviceBookingCode}`}
-                      >
-                        {job.events.slice(0, 8).map((ev) => (
-                          <li key={ev.id}>
-                            <strong>{ev.eventType}</strong>
-                            {ev.toStatus ? ` → ${ev.toStatus}` : ""} (
-                            {formatTenantDisplayDateTime(ev.occurredAt)})
-                            {ev.notes ? `: ${ev.notes}` : ""}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </td>
-                  <td>
-                    <span
-                      className="sf-badge"
-                      data-testid={`prod-status-${job.serviceBookingCode}`}
-                      data-status={job.status.toUpperCase()}
-                    >
-                      {statusLabel(job.status)}
-                    </span>
-                  </td>
-                  <td>
-                    <div>
-                      Edited: {job.editedPhotosCompletedCount} / {job.requiredEditedPhotosCount}
+                      <div className="sf-progress-fill" style={{ width: `${editPct}%` }} />
                     </div>
-                    <div>
-                      Delivered Visible: {job.visibleAlbumAssetsCount} /{" "}
-                      {job.requiredDeliveredPhotosCount}
-                    </div>
+
                     {canManage && job.status !== "delivered" && (
-                      <div className="sf-row">
-                        <input
-                          type="number"
-                          min={0}
-                          data-testid={`prod-edited-input-${job.serviceBookingCode}`}
-                          value={
-                            editedInputByJob[job.id] ?? job.requiredEditedPhotosCount
-                          }
-                          onChange={(e) =>
-                            setEditedInputByJob((prev) => ({
-                              ...prev,
-                              [job.id]: Number(e.target.value),
-                            }))
-                          }
-                        />
-                        <button
-                          type="button"
+                      <div className="sf-wf-inline-control">
+                        <label className="sf-wf-compact-label">
+                          <span>{locale === "vi" ? "Số ảnh đã chỉnh" : "Edited count"}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            data-testid={`prod-edited-input-${job.serviceBookingCode}`}
+                            value={editedInputByJob[job.id] ?? job.requiredEditedPhotosCount}
+                            onChange={(e) =>
+                              setEditedInputByJob((prev) => ({
+                                ...prev,
+                                [job.id]: Number(e.target.value),
+                              }))
+                            }
+                          />
+                        </label>
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           data-testid={`prod-save-edited-${job.serviceBookingCode}`}
+                          disabled={isJobBusy}
                           onClick={() => void handleSaveProgress(job)}
                         >
-                          Save Progress
-                        </button>
+                          {locale === "vi" ? "Lưu tiến độ" : "Save Progress"}
+                        </Button>
                       </div>
                     )}
-                    <div style={{ marginTop: "0.5rem" }} data-testid={`prod-tasks-box-${job.serviceBookingCode}`}>
-                      <strong style={{ fontSize: "0.85rem" }}>
-                        Tasks ({job.tasks.length - remainingTasks}/{job.tasks.length} done, {remainingTasks} remaining)
-                      </strong>
+
+                    {/* Task Checklist */}
+                    <div
+                      className="sf-wf-tasks"
+                      data-testid={`prod-tasks-box-${job.serviceBookingCode}`}
+                    >
+                      <div className="sf-wf-subhead">
+                        <span>{locale === "vi" ? "Công việc hậu kỳ" : "Production Tasks"}</span>
+                        <span className="sf-muted sf-num">
+                          {doneTasks}/{job.tasks.length} done
+                          {remainingTasks > 0
+                            ? ` (${remainingTasks} ${t("todayTasksLeft")})`
+                            : ""}
+                        </span>
+                      </div>
+
                       {job.tasks.length > 0 && (
-                        <ul style={{ margin: "0.25rem 0", paddingLeft: "1rem" }}>
+                        <ul className="sf-task-checklist">
                           {job.tasks.map((task) => (
-                            <li key={task.id} data-testid={`prod-task-item-${task.id}`}>
-                              <label style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                            <li
+                              key={task.id}
+                              className="sf-task-check-item"
+                              data-testid={`prod-task-item-${task.id}`}
+                            >
+                              <label className="sf-task-check-label">
                                 <input
                                   type="checkbox"
                                   data-testid={`prod-task-toggle-${task.id}`}
                                   checked={task.status === "done"}
-                                  disabled={!canManage}
+                                  disabled={!canManage || busyActionId === `task-${task.id}`}
                                   onChange={() => void handleToggleTaskStatus(job, task)}
                                 />
                                 <span
-                                  style={{
-                                    textDecoration: task.status === "done" ? "line-through" : "none",
-                                  }}
+                                  className={
+                                    task.status === "done" ? "sf-task-done-text" : undefined
+                                  }
                                 >
-                                  [{task.taskType}] {task.title}
+                                  {task.title}
+                                </span>
+                                <span className="sf-task-type-tag">
+                                  {taskTypeLabel(task.taskType)}
                                 </span>
                               </label>
                             </li>
                           ))}
                         </ul>
                       )}
+
                       {canManage && job.status !== "delivered" && (
-                        <div className="sf-row" style={{ gap: "0.35rem", marginTop: "0.35rem", flexWrap: "wrap" }}>
-                          <input
-                            type="text"
-                            placeholder="Add task (e.g. Skin retouch)"
-                            data-testid={`prod-add-task-input-${job.serviceBookingCode}`}
-                            value={taskTitleByJob[job.id] ?? ""}
-                            onChange={(e) =>
-                              setTaskTitleByJob((prev) => ({ ...prev, [job.id]: e.target.value }))
-                            }
-                          />
-                          <select
-                            data-testid={`prod-add-task-type-${job.serviceBookingCode}`}
-                            value={taskTypeByJob[job.id] ?? "retouching"}
-                            onChange={(e) =>
-                              setTaskTypeByJob((prev) => ({
-                                ...prev,
-                                [job.id]: e.target.value as
-                                  | "culling"
-                                  | "retouching"
-                                  | "color_grading"
-                                  | "qa_review"
-                                  | "album_prep"
-                                  | "other",
-                              }))
-                            }
-                          >
-                            <option value="culling">Culling</option>
-                            <option value="retouching">Retouching</option>
-                            <option value="color_grading">Color Grading</option>
-                            <option value="qa_review">QA Review</option>
-                            <option value="album_prep">Album Prep</option>
-                            <option value="other">Other</option>
-                          </select>
-                          <button
-                            type="button"
+                        <div className="sf-wf-add-task">
+                          <label className="sf-wf-grow-label">
+                            <span>{locale === "vi" ? "Thêm đầu việc" : "New task"}</span>
+                            <input
+                              type="text"
+                              placeholder={
+                                locale === "vi"
+                                  ? "VD: Chỉnh màu váy cưới…"
+                                  : "e.g. Skin retouch…"
+                              }
+                              data-testid={`prod-add-task-input-${job.serviceBookingCode}`}
+                              value={taskTitleByJob[job.id] ?? ""}
+                              onChange={(e) =>
+                                setTaskTitleByJob((prev) => ({
+                                  ...prev,
+                                  [job.id]: e.target.value,
+                                }))
+                              }
+                            />
+                          </label>
+                          <label className="sf-wf-compact-label">
+                            <span>{locale === "vi" ? "Loại việc" : "Category"}</span>
+                            <select
+                              data-testid={`prod-add-task-type-${job.serviceBookingCode}`}
+                              value={taskTypeByJob[job.id] ?? "retouching"}
+                              onChange={(e) =>
+                                setTaskTypeByJob((prev) => ({
+                                  ...prev,
+                                  [job.id]: e.target.value as TaskType,
+                                }))
+                              }
+                            >
+                              <option value="culling">{taskTypeLabel("culling")}</option>
+                              <option value="retouching">{taskTypeLabel("retouching")}</option>
+                              <option value="color_grading">{taskTypeLabel("color_grading")}</option>
+                              <option value="qa_review">{taskTypeLabel("qa_review")}</option>
+                              <option value="album_prep">{taskTypeLabel("album_prep")}</option>
+                              <option value="other">{taskTypeLabel("other")}</option>
+                            </select>
+                          </label>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon="plus"
                             data-testid={`prod-add-task-btn-${job.serviceBookingCode}`}
+                            disabled={busyActionId === `add-task-${job.id}`}
                             onClick={() => void handleAddTask(job)}
                           >
-                            + Task
-                          </button>
+                            {locale === "vi" ? "Thêm việc" : "Add Task"}
+                          </Button>
                         </div>
                       )}
                     </div>
-                  </td>
-                  <td>
-                    {job.albumTitle ? (
-                      <div>
-                        <strong>{job.albumTitle}</strong> ({statusLabel(job.albumStatus ?? "draft")})
-                        <div>
-                          Link đang mở: {job.activeAccessGrantsCount} · Yêu thích:{" "}
-                          <strong data-testid={`prod-favs-${job.serviceBookingCode}`}>
-                            {job.customerFavoritesCount}
-                          </strong>
-                        </div>
-                      </div>
-                    ) : (
-                      <span className="sf-muted">Chưa gắn album</span>
-                    )}
-                    {onOpenAlbumDelivery && (
-                      <div style={{ marginTop: "0.35rem" }}>
-                        <button
-                          type="button"
+                  </div>
+
+                  {/* Column 2: Linked Delivery Album & Delivery Readiness */}
+                  <div className="sf-wf-col sf-wf-col-divider">
+                    <div className="sf-wf-subhead">
+                      <span>{locale === "vi" ? "Album giao ảnh" : "Delivery Album"}</span>
+                      {onOpenAlbumDelivery && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           data-testid={
                             job.photoAlbumId
                               ? `prod-open-album-${job.serviceBookingCode}`
@@ -514,123 +844,175 @@ export function PhotoProductionBoardPage({
                           }
                         >
                           {job.photoAlbumId ? t("btnOpenAlbum") : t("btnCreateAlbum")}
-                        </button>
+                        </Button>
+                      )}
+                    </div>
+
+                    {job.albumTitle ? (
+                      <div className="sf-wf-album-summary">
+                        <div className="sf-schedule-title-line">
+                          <strong>{job.albumTitle}</strong>
+                          <StatusBadge tone={statusTone(job.albumStatus ?? "draft")}>
+                            {statusLabel(job.albumStatus ?? "draft")}
+                          </StatusBadge>
+                        </div>
+                        <div className="sf-schedule-meta sf-num">
+                          <span>
+                            {locale === "vi" ? "Link đang mở:" : "Active links:"}{" "}
+                            {job.activeAccessGrantsCount}
+                          </span>
+                          <span>
+                            {locale === "vi" ? "Ảnh khách thích:" : "Favorites:"}{" "}
+                            <strong data-testid={`prod-favs-${job.serviceBookingCode}`}>
+                              {job.customerFavoritesCount}
+                            </strong>
+                          </span>
+                        </div>
                       </div>
+                    ) : (
+                      <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
+                        {locale === "vi"
+                          ? "Chưa gắn album giao ảnh cho đơn này."
+                          : "No delivery album linked yet."}
+                      </p>
                     )}
+
                     {canManage && job.status !== "delivered" && (
-                      <div className="sf-row" style={{ marginTop: "0.35rem" }}>
-                        <select
-                          data-testid={`prod-album-select-${job.serviceBookingCode}`}
-                          value={albumSelectionByJob[job.id] ?? job.photoAlbumId ?? ""}
-                          onChange={(e) =>
-                            setAlbumSelectionByJob((prev) => ({
-                              ...prev,
-                              [job.id]: e.target.value,
-                            }))
-                          }
-                        >
-                          <option value="">Chọn album khách hàng...</option>
-                          {customerAlbums.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.title} ({a.status})
+                      <div className="sf-wf-inline-control">
+                        <label className="sf-wf-grow-label">
+                          <span>
+                            {locale === "vi" ? "Chọn album khách hàng" : "Link customer album"}
+                          </span>
+                          <select
+                            data-testid={`prod-album-select-${job.serviceBookingCode}`}
+                            value={albumSelectionByJob[job.id] ?? job.photoAlbumId ?? ""}
+                            onChange={(e) =>
+                              setAlbumSelectionByJob((prev) => ({
+                                ...prev,
+                                [job.id]: e.target.value,
+                              }))
+                            }
+                          >
+                            <option value="">
+                              {locale === "vi"
+                                ? "Chọn album khách hàng…"
+                                : "Select customer album…"}
                             </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
+                            {customerAlbums.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.title} ({a.status})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           data-testid={`prod-link-album-${job.serviceBookingCode}`}
+                          disabled={
+                            isJobBusy ||
+                            !(albumSelectionByJob[job.id] ?? job.photoAlbumId)
+                          }
                           onClick={() => void handleLinkAlbum(job)}
                         >
-                          Gắn Album
-                        </button>
+                          {locale === "vi" ? "Gắn album" : "Link Album"}
+                        </Button>
                       </div>
                     )}
-                  </td>
-                  <td>
-                    {job.deliveryReady ? (
-                      <span className="sf-badge" data-testid={`prod-ready-${job.serviceBookingCode}`}>
-                        {statusLabel("ready_for_delivery")}
-                      </span>
-                    ) : (
-                      <ul>
-                        {job.deliveryBlockers.map((blk, i) => (
-                          <li key={i}>{blk}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </td>
-                  <td>
-                    <div className="sf-row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
-                    {canManage && nextStatus && (
-                      <button
-                        type="button"
-                        data-testid={`prod-advance-${job.serviceBookingCode}`}
-                        onClick={() => void handleTransition(job, nextStatus)}
-                      >
-                        Chuyển → {statusLabel(nextStatus)}
-                      </button>
-                    )}
-                    {canDeliver && job.status === "ready_for_delivery" && (
-                      <button
-                        type="button"
-                        data-testid={`prod-deliver-${job.serviceBookingCode}`}
-                        onClick={() => void handleDeliver(job)}
-                      >
-                        Hoàn tất giao ảnh
-                      </button>
-                    )}
-                    {canManage && canReopenStatus && (
-                      <button
-                        type="button"
-                        data-testid={`prod-reopen-${job.serviceBookingCode}`}
-                        onClick={() => {
-                          setReopenJobTarget(job);
-                          setReopenReason("Khách hàng yêu cầu chỉnh sửa thêm");
-                        }}
-                      >
-                        Mở lại sửa
-                      </button>
-                    )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-            {jobs.length === 0 && (
-              <tr>
-                <td colSpan={6}>No photo production jobs created yet.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-        </div>
-      </div>
 
-      {reopenJobTarget && (
-        <div className="sf-card" data-testid="prod-reopen-panel">
-          <h3>Reopen Production Job — {reopenJobTarget.serviceBookingCode}</h3>
-          <p className="sf-muted">
-            Moves job back to <code>in_progress</code> for revisions while preserving full audit
-            history.
-          </p>
-          <form className="sf-inline-form" onSubmit={(e) => void handleSubmitReopen(e)}>
-            <input
-              type="text"
-              data-testid="prod-reopen-reason-input"
-              value={reopenReason}
-              onChange={(e) => setReopenReason(e.target.value)}
-              placeholder="Revision reason"
-              required
-            />
-            <button type="submit" data-testid="prod-reopen-confirm-btn">
-              Confirm Reopen
-            </button>
-            <button type="button" onClick={() => setReopenJobTarget(null)}>
-              Cancel
-            </button>
-          </form>
-        </div>
-      )}
+                    {/* Delivery Readiness Guards */}
+                    <div className="sf-wf-readiness">
+                      <div className="sf-wf-subhead">
+                        <span>
+                          {locale === "vi" ? "Điều kiện bàn giao" : "Delivery Readiness"}
+                        </span>
+                        {job.deliveryReady && (
+                          <StatusBadge
+                            tone="success"
+                            data-testid={`prod-ready-${job.serviceBookingCode}`}
+                          >
+                            {statusLabel("ready_for_delivery")}
+                          </StatusBadge>
+                        )}
+                      </div>
+                      {!job.deliveryReady && (
+                        <ul className="sf-blocker-list">
+                          {job.deliveryBlockers.map((blk, i) => (
+                            <li key={i}>{localizeBlocker(blk, locale)}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Secondary Details Footer (Operational status, Notes, Collapsible Audit History) */}
+                <div className="sf-wf-card-foot">
+                  <div className="sf-wf-meta-strip">
+                    <span>
+                      {locale === "vi" ? "Bàn giao:" : "Ops:"}{" "}
+                      <strong
+                        data-testid={`prod-op-status-${job.serviceBookingCode}`}
+                        data-status={job.operationalCompletionStatus}
+                      >
+                        {statusLabel(job.operationalCompletionStatus)}
+                      </strong>
+                    </span>
+                    <span className="sf-muted">·</span>
+                    <span
+                      className="sf-muted"
+                      data-testid={`prod-fin-status-${job.serviceBookingCode}`}
+                      data-status={job.financialSettlementStatus}
+                    >
+                      {statusLabel(job.financialSettlementStatus)}
+                    </span>
+                    {job.notes && (
+                      <>
+                        <span className="sf-muted">·</span>
+                        <span className="sf-muted">{job.notes}</span>
+                      </>
+                    )}
+                  </div>
+
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid={`prod-audit-toggle-${job.serviceBookingCode}`}
+                    aria-expanded={isAuditOpen}
+                    onClick={() =>
+                      setExpandedAuditJobId((prev) => (prev === job.id ? null : job.id))
+                    }
+                  >
+                    {locale === "vi"
+                      ? `Lịch sử (${job.events.length})`
+                      : `History (${job.events.length})`}
+                  </Button>
+                </div>
+
+                {isAuditOpen && (
+                  <div className="sf-wf-audit-drawer">
+                    <ul
+                      className="sf-audit-list"
+                      data-testid={`prod-audit-list-${job.serviceBookingCode}`}
+                    >
+                      {job.events.slice(0, 10).map((ev) => (
+                        <li key={ev.id}>
+                          <span className="sf-num sf-muted">
+                            {formatTenantDisplayDateTime(ev.occurredAt)}
+                          </span>{" "}
+                          — <strong>{ev.eventType}</strong>
+                          {ev.toStatus ? ` → ${statusLabel(ev.toStatus)}` : ""}
+                          {ev.notes ? `: ${ev.notes}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+      </div>
     </section>
   );
 }

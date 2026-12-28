@@ -1,0 +1,111 @@
+/* ==========================================================================
+   StudioFlow Design Tokens — Soft Minimal Studio SaaS
+   Preserves multi-tenant branding contract:
+   --sf-primary, --sf-primary-fg, --sf-accent, --sf-accent-fg, --sf-surface, --sf-text
+   ========================================================================== */
+
+:root {
+  /* Tenant-brandable core tokens (overridden at runtime via BrandingProvider)
+     NOTE: Default --sf-primary (#1f3a5f) is preserved for baseline compatibility;
+     Soft Minimal reference blue is #486a9f and harmonizes with any tenant palette. */
+  --sf-primary: #1f3a5f;
+  --sf-primary-fg: #ffffff;
+  --sf-accent: #b45309;
+  --sf-accent-fg: #ffffff;
+  --sf-surface: #f8fafc;
+  --sf-text: #243247;
+  --sf-surface-fg: #243247;
+
+  /* Soft Minimal neutral canvas & ink hierarchy (never flooded by tenant color) */
+  --sf-canvas: #f3f6fb;
+  --sf-surface-elevated: #ffffff;
+  --sf-sidebar-bg: color-mix(in srgb, var(--sf-primary) 5%, #f3f6fb);
+  --sf-surface-subtle: #f1f5fa;
+  --sf-surface-hover: #f7f9fd;
+  --sf-ink: #243247;
+  --sf-text-secondary: #43536b;
+  --sf-muted: #5b6b82;
+  --sf-border: #e4ebf5;
+  --sf-divider: #eef3fa;
+  --sf-border-strong: #cfd9e8;
+
+  /* Derived tenant-safe brand tints (restraint-first: active nav, CTAs, selected states) */
+  --sf-primary-hover: color-mix(in srgb, var(--sf-primary) 88%, #0f172a);
+  --sf-brand-soft: color-mix(in srgb, var(--sf-primary) 13%, #ffffff);
+  --sf-brand-soft-strong: color-mix(in srgb, var(--sf-primary) 20%, #ffffff);
+  --sf-primary-soft: color-mix(in srgb, var(--sf-primary) 9%, #ffffff);
+  --sf-primary-soft-hover: color-mix(in srgb, var(--sf-primary) 15%, #ffffff);
+  --sf-primary-border: color-mix(in srgb, var(--sf-primary) 26%, #ffffff);
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 10%, #ffffff);
+  --sf-focus-ring: color-mix(in srgb, var(--sf-primary) 24%, transparent);
+
+  /* Independent semantic status tokens (WCAG AA >= 4.5:1) */
+  --sf-neutral-bg: #eef2f7;
+  --sf-neutral-fg: #3a4a61;
+  --sf-neutral-border: #d5dfec;
+  --sf-neutral-dot: #64748b;
+
+  --sf-info-bg: #ebf3fe;
+  --sf-info-fg: #1d4ed8;
+  --sf-info-border: #c5dbfb;
+  --sf-info-dot: #2563eb;
+
+  --sf-success-bg: #eaf7f1;
+  --sf-success-fg: #047857;
+  --sf-success-border: #b7e6d1;
+  --sf-success-dot: #059669;
+
+  --sf-warning-bg: #fef8eb;
+  --sf-warning-fg: #a16207;
+  --sf-warning-border: #f7dfa6;
+  --sf-warning-dot: #d97706;
+
+  --sf-danger-bg: #fef2f2;
+  --sf-danger-fg: #b91c1c;
+  --sf-danger-border: #fecaca;
+  --sf-danger-dot: #dc2626;
+
+  /* Typography */
+  --sf-font-sans:
+    "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --sf-text-xs: 0.75rem;
+  --sf-text-sm: 0.875rem;
+  --sf-text-base: 0.9375rem;
+  --sf-text-lg: 1.0625rem;
+  --sf-text-xl: 1.25rem;
+  --sf-text-2xl: 1.5rem;
+
+  /* Spacing scale (4px / 8px rhythm) */
+  --sf-space-1: 0.25rem;
+  --sf-space-2: 0.5rem;
+  --sf-space-3: 0.75rem;
+  --sf-space-4: 1rem;
+  --sf-space-5: 1.25rem;
+  --sf-space-6: 1.5rem;
+  --sf-space-8: 2rem;
+
+  /* Soft Minimal Radii (12–16px refined panel corners) */
+  --sf-radius-sm: 0.5rem;
+  --sf-radius-md: 0.625rem;
+  --sf-radius-lg: 0.875rem;
+  --sf-radius-xl: 1rem;
+  --sf-radius-pill: 9999px;
+
+  /* Restrained Ambient Elevation */
+  --sf-shadow-xs: 0 1px 3px rgba(36, 50, 71, 0.04);
+  --sf-shadow-sm: 0 6px 24px rgba(36, 50, 71, 0.06);
+  --sf-shadow-md: 0 10px 28px rgba(36, 50, 71, 0.09);
+  --sf-shadow-lg: 0 20px 48px rgba(36, 50, 71, 0.16);
+
+  /* Layout metrics */
+  --sf-topbar-height: 56px;
+  --sf-topbar-outer-offset: 70px;
+  --sf-sidebar-width: 236px;
+  --sf-sidebar-collapsed-width: 68px;
+  --sf-workspace-max-width: 1320px;
+
+  /* Transitions (explicit properties only — never transition: all) */
+  --sf-transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+}

@@ -108,3 +108,60 @@ export function formatTenantDisplayDateTime(
   const p = getTenantLocalDateParts(dt, timeZone);
   return `${pad2(p.day)}/${pad2(p.month)}/${p.year} ${pad2(p.hour)}:${pad2(p.minute)}`;
 }
+
+export function isSameTenantDate(
+  iso: string,
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_TENANT_TIMEZONE,
+): boolean {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return false;
+  const a = getTenantLocalDateParts(dt, timeZone);
+  const b = getTenantLocalDateParts(now, timeZone);
+  return a.year === b.year && a.month === b.month && a.day === b.day;
+}
+
+export function formatTenantTimeRange(
+  startsAtIso: string,
+  endsAtIso: string,
+  timeZone: string = DEFAULT_TENANT_TIMEZONE,
+): string {
+  const s = new Date(startsAtIso);
+  const e = new Date(endsAtIso);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) {
+    return formatTenantDisplayDateTime(startsAtIso, timeZone);
+  }
+  const sp = getTenantLocalDateParts(s, timeZone);
+  const ep = getTenantLocalDateParts(e, timeZone);
+  return `${pad2(sp.hour)}:${pad2(sp.minute)} – ${pad2(ep.hour)}:${pad2(ep.minute)}`;
+}
+
+export function formatTenantShortDate(
+  iso: string,
+  timeZone: string = DEFAULT_TENANT_TIMEZONE,
+): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  const p = getTenantLocalDateParts(dt, timeZone);
+  return `${pad2(p.day)}/${pad2(p.month)}`;
+}
+
+export function formatTenantFullDate(
+  locale: "vi" | "en",
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_TENANT_TIMEZONE,
+): string {
+  try {
+    const raw = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
+      timeZone,
+      weekday: "long",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(now);
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  } catch {
+    const p = getTenantLocalDateParts(now, timeZone);
+    return `${pad2(p.day)}/${pad2(p.month)}/${p.year}`;
+  }
+}
