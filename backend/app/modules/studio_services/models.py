@@ -412,6 +412,13 @@ class StudioServiceBookingSession(Base):
         ),
         CheckConstraint("session_sequence >= 1", name="ck_studio_svc_sessions_seq_pos"),
         Index("ix_studio_svc_sessions_tenant_svc", "tenant_id", "service_booking_id"),
+        Index(
+            "ix_studio_svc_sessions_tenant_current_booking",
+            "tenant_id",
+            "studio_booking_id",
+            "service_booking_id",
+            postgresql_where=text("is_current = true"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)

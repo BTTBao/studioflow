@@ -14,7 +14,7 @@ import {
   getTenantLocalDateParts,
 } from "../../utils/dates";
 import { SfIcon } from "../ui/Icons";
-import { Button, EmptyState, StatusBadge, statusTone } from "../ui/Primitives";
+import { AlertBanner, Button, EmptyState, StatusBadge, statusTone } from "../ui/Primitives";
 import { CalendarEventCard, eventStatusClass } from "./CalendarEventCard";
 
 export type CalendarViewMode = "week" | "day" | "month";
@@ -52,6 +52,9 @@ interface BookingCalendarPanelProps {
   bookings: ServiceBookingDTO[];
   resources: StudioResourceDTO[];
   availability: StudioAvailabilityCalendarDTO | null;
+  calendarLoading?: boolean;
+  calendarError?: string | null;
+  onRetryCalendar?: () => void;
   availabilityLoading: boolean;
   viewMode: CalendarViewMode;
   onViewModeChange: (mode: CalendarViewMode) => void;
@@ -269,6 +272,9 @@ export function BookingCalendarPanel({
   bookings,
   resources,
   availability,
+  calendarLoading = false,
+  calendarError = null,
+  onRetryCalendar,
   availabilityLoading,
   viewMode,
   onViewModeChange,
@@ -820,13 +826,34 @@ export function BookingCalendarPanel({
             </button>
           )}
 
-          {availabilityLoading && (
-            <span className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }} aria-live="polite">
-              {locale === "vi" ? "Đang đồng bộ…" : "Syncing…"}
+          {(calendarLoading || availabilityLoading) && (
+            <span
+              className="sf-muted"
+              style={{ fontSize: "var(--sf-text-xs)" }}
+              aria-live="polite"
+              data-testid="cal-loading-indicator"
+            >
+              {locale === "vi" ? "Đang tải lịch…" : "Loading schedule…"}
             </span>
           )}
         </div>
       </div>
+
+      {/* Calendar Range Error Banner with Retry */}
+      {calendarError && (
+        <AlertBanner
+          tone="danger"
+          testId="cal-range-error"
+          message={calendarError}
+          action={
+            onRetryCalendar ? (
+              <Button variant="secondary" size="sm" onClick={onRetryCalendar}>
+                {locale === "vi" ? "Thử lại" : "Retry"}
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
 
       {/* Slim Real Backend Conflict Strip */}
       {visibleConflictResources.length > 0 && (

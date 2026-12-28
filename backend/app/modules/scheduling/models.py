@@ -234,6 +234,12 @@ class StudioBooking(Base):
             "ends_at",
             "status",
         ),
+        Index(
+            "ix_studio_bookings_tenant_ends_starts",
+            "tenant_id",
+            "ends_at",
+            "starts_at",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
