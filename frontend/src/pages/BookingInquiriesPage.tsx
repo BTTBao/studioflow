@@ -226,6 +226,18 @@ export function BookingInquiriesPage({
     }
   }, [loadDetail, selectedId]);
 
+  useEffect(() => {
+    if (!showRejectPanel && !showConvertForm) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setShowRejectPanel(false);
+        setShowConvertForm(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showConvertForm, showRejectPanel]);
+
   const totalAllCount = useMemo(
     () => Object.values(countsByStatus).reduce((sum, n) => sum + n, 0),
     [countsByStatus],

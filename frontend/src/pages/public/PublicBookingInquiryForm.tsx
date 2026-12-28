@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   PublicInquirySubmitError,
   resolvePublicApiUrl,
@@ -516,6 +523,30 @@ export function PublicBookingInquiryForm({
     );
   }
 
+  function handleServiceRadioKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const options = [...site.services.map((s) => s.slug), ""];
+    const idx = options.indexOf(serviceSlug);
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      e.preventDefault();
+      setServiceSlug(options[(idx + 1 + options.length) % options.length]);
+    } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      setServiceSlug(options[(idx - 1 + options.length) % options.length]);
+    }
+  }
+
+  function handleSlotRadioKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const options = TIME_SLOT_OPTIONS.map((o) => o.value);
+    const idx = options.indexOf(preferredTimeSlot);
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      e.preventDefault();
+      setPreferredTimeSlot(options[(idx + 1 + options.length) % options.length]);
+    } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      setPreferredTimeSlot(options[(idx - 1 + options.length) % options.length]);
+    }
+  }
+
   const errorEntries = Object.entries(fieldErrors);
 
   // =========================================================================
@@ -691,6 +722,7 @@ export function PublicBookingInquiryForm({
                   className="ps-svc-picker"
                   role="radiogroup"
                   aria-label="Chọn gói chụp bạn quan tâm"
+                  onKeyDown={handleServiceRadioKeyDown}
                 >
                   {site.services.map((svc) => {
                     const checked = serviceSlug === svc.slug;
@@ -815,6 +847,7 @@ export function PublicBookingInquiryForm({
                       role="radiogroup"
                       aria-labelledby="ps-inq-time-label"
                       data-testid="public-inquiry-time-select"
+                      onKeyDown={handleSlotRadioKeyDown}
                     >
                       {TIME_SLOT_OPTIONS.map((opt) => {
                         const active = preferredTimeSlot === opt.value;
@@ -1030,6 +1063,21 @@ export function PublicBookingInquiryForm({
                 <p className="ps-book-disclaimer">
                   Yêu cầu này chưa giữ chỗ hay xác nhận lịch tự động.
                 </p>
+
+                {(site.contact.phone || site.contact.openingHours) && (
+                  <p className="ps-book-mobile-coords">
+                    {site.contact.phone && (
+                      <>
+                        Trao đổi trực tiếp:{" "}
+                        <a href={`tel:${site.contact.phone.replace(/\s+/g, "")}`}>
+                          {site.contact.phone}
+                        </a>
+                      </>
+                    )}
+                    {site.contact.phone && site.contact.openingHours ? " · " : ""}
+                    {site.contact.openingHours && <span>{site.contact.openingHours}</span>}
+                  </p>
+                )}
               </div>
             </form>
           </div>
