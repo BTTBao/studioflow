@@ -4,15 +4,29 @@ import type {
   RentalOrderDTO,
   ServiceBookingDTO,
   ServiceBookingSessionDTO,
+  ServiceBookingStatus,
   ServicePackageDTO,
   StudioFlowClient,
   StudioResourceDTO,
 } from "../api/client";
+import { SfIcon } from "../components/ui/Icons";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  EmptyState,
+  SectionHeader,
+  SkeletonLines,
+  StatusBadge,
+  statusTone,
+} from "../components/ui/Primitives";
 import { useI18n } from "../i18n";
 import {
   DEFAULT_TENANT_TIMEZONE,
   formatTenantDateTimeLocal,
   formatTenantDisplayDateTime,
+  formatTenantShortDate,
+  formatTenantTimeRange,
   isoToTenantDateTimeLocal,
   toVnIsoFromLocalInput,
 } from "../utils/dates";
@@ -44,6 +58,46 @@ function generateSuggestedBookingCode(existingCount: number): string {
   return `BK-${y}${m}${d}-${seq}`;
 }
 
+function formatBookingError(rawMessage: string, locale: "vi" | "en"): string {
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes("overlap") || lower.includes("conflict") || lower.includes("exclusion")) {
+    return locale === "vi"
+      ? `Trùng lịch phòng chụp hoặc nhân sự (overlapping) — không thể giữ khung giờ này. Vui lòng đổi giờ chụp hoặc chọn ekip khác. (${rawMessage})`
+      : rawMessage;
+  }
+  if (lower.includes("version") || lower.includes("stale") || lower.includes("concurrent")) {
+    return locale === "vi"
+      ? `Lịch chụp vừa được cập nhật bởi người khác. Vui lòng nhấn "Làm mới" và thử lại.`
+      : rawMessage;
+  }
+  return rawMessage;
+}
+
+function localizeRentalNotice(notice: string | undefined, locale: "vi" | "en"): string | null {
+  if (!notice) return null;
+  if (locale === "en") return notice;
+  if (notice.includes("does not include a DressRent costume")) {
+    return "Gói chụp không kèm thuê trang phục DressRent.";
+  }
+  if (notice.toLowerCase().includes("not secured") || notice.toLowerCase().includes("not linked")) {
+    return "Chưa gắn đơn giữ trang phục DressRent đi kèm.";
+  }
+  return notice;
+}
+
+const BOOKING_FILTERS: Array<{
+  value: "all" | ServiceBookingStatus;
+  labelVi: string;
+  labelEn: string;
+}> = [
+  { value: "all", labelVi: "Tất cả", labelEn: "All" },
+  { value: "draft", labelVi: "Nháp", labelEn: "Draft" },
+  { value: "confirmed", labelVi: "Đã xác nhận", labelEn: "Confirmed" },
+  { value: "in_production", labelVi: "Đang xử lý ảnh", labelEn: "In Production" },
+  { value: "completed", labelVi: "Hoàn thành", labelEn: "Completed" },
+  { value: "cancelled", labelVi: "Đã hủy", labelEn: "Cancelled" },
+];
+
 export function ServiceBookingsPage({
   client,
   permissions,
@@ -52,17 +106,22 @@ export function ServiceBookingsPage({
   onStartProduction,
   onOpenPackages,
 }: ServiceBookingsPageProps) {
-  const { t, statusLabel, resourceTypeLabel } = useI18n();
+  const { locale, t, statusLabel, resourceTypeLabel } = useI18n();
   const canManage = permissions.includes("studio.service_booking:manage");
   const canConfirm = permissions.includes("studio.service_booking:confirm");
   const canCreateCustomer = permissions.includes("rental.customer:write");
   const canManageProduction = permissions.includes("photo.production:manage");
 
   const [bookings, setBookings] = useState<ServiceBookingDTO[]>([]);
+  const [totalBookings, setTotalBookings] = useState(0);
   const [packages, setPackages] = useState<ServicePackageDTO[]>([]);
   const [customers, setCustomers] = useState<CustomerItem[]>([]);
   const [resources, setResources] = useState<StudioResourceDTO[]>([]);
   const [rentalOrders, setRentalOrders] = useState<RentalOrderDTO[]>([]);
+  const [statusFilter, setStatusFilter] = useState<"all" | ServiceBookingStatus>("all");
+  const [expandedBookingId, setExpandedBookingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -74,15 +133,19 @@ export function ServiceBookingsPage({
   const [startsAt, setStartsAt] = useState(() => formatTenantDateTimeLocal(1, 9, 0));
   const [endsAt, setEndsAt] = useState(() => formatTenantDateTimeLocal(1, 11, 0));
   const [selectedResourceIds, setSelectedResourceIds] = useState<string[]>([]);
-  const [cancelReason, setCancelReason] = useState("Khách hàng yêu cầu hủy lịch");
+  const [formValidationError, setFormValidationError] = useState<string | null>(null);
 
-  // Inline quick-add customer state (reduces screen hopping in Step 1 -> Step 3)
+  // Inline quick-add customer
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
   const [quickCustName, setQuickCustName] = useState("");
   const [quickCustPhone, setQuickCustPhone] = useState("");
   const [quickCustBusy, setQuickCustBusy] = useState(false);
 
-  // Reschedule modal/panel state
+  // Confirmation modal/panel for destructive cancel
+  const [cancelTarget, setCancelTarget] = useState<ServiceBookingDTO | null>(null);
+  const [cancelReason, setCancelReason] = useState("Khách hàng yêu cầu hủy lịch");
+
+  // Reschedule panel state
   const [reschedTarget, setReschedTarget] = useState<{
     booking: ServiceBookingDTO;
     session: ServiceBookingSessionDTO;
@@ -94,10 +157,15 @@ export function ServiceBookingsPage({
   const [reschedBusy, setReschedBusy] = useState(false);
 
   const loadData = useCallback(async () => {
+    setLoading(true);
     try {
       setError(null);
       const [bkRes, pkgRes, resList, custRes, ordRes] = await Promise.all([
-        client.listServiceBookings({ limit: 50, offset: 0 }),
+        client.listServiceBookings({
+          status: statusFilter !== "all" ? statusFilter : undefined,
+          limit: 50,
+          offset: 0,
+        }),
         client.listServicePackages({ status: "active", limit: 50, offset: 0 }),
         client.listStudioResources({ activeOnly: true }),
         permissions.includes("rental.customer:read")
@@ -108,6 +176,7 @@ export function ServiceBookingsPage({
           : Promise.resolve({ items: [], total: 0, limit: 50, offset: 0 }),
       ]);
       setBookings(bkRes.items);
+      setTotalBookings(bkRes.total);
       setPackages(pkgRes.items);
       setResources(resList);
       setCustomers(custRes.items);
@@ -120,14 +189,15 @@ export function ServiceBookingsPage({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể tải danh sách lịch chụp.");
+    } finally {
+      setLoading(false);
     }
-  }, [client, customerId, packageVersionId, permissions, prefillCustomerId]);
+  }, [client, customerId, packageVersionId, permissions, prefillCustomerId, statusFilter]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
-  // Apply customer prefill once customer list includes the target customer
   useEffect(() => {
     if (prefillCustomerId && customers.some((c) => c.id === prefillCustomerId)) {
       setCustomerId(prefillCustomerId);
@@ -162,6 +232,7 @@ export function ServiceBookingsPage({
 
   function handleStartChange(nextStart: string) {
     setStartsAt(nextStart);
+    setFormValidationError(null);
     if (nextStart) {
       setEndsAt(addMinutesToLocalInput(nextStart, selectedPackageDuration));
     }
@@ -200,7 +271,21 @@ export function ServiceBookingsPage({
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setFormValidationError(null);
+
+    const startDate = new Date(toVnIsoFromLocalInput(startsAt));
+    const endDate = new Date(toVnIsoFromLocalInput(endsAt));
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+      setFormValidationError(
+        locale === "vi"
+          ? "Giờ kết thúc phải sau giờ bắt đầu buổi chụp."
+          : "End time must be after start time.",
+      );
+      return;
+    }
+
     const resolvedCode = bookingCode.trim() || generateSuggestedBookingCode(bookings.length);
+    setBusyId("create");
     try {
       const created = await client.createServiceBooking({
         bookingCode: resolvedCode,
@@ -217,14 +302,24 @@ export function ServiceBookingsPage({
         ],
       });
       setBookingCode("");
-      setNotice(`Đã tạo lịch chụp nháp ${created.bookingCode}. Nhấn "Xác nhận lịch" để giữ phòng & nhân sự.`);
+      setNotice(
+        `Đã tạo lịch chụp nháp ${created.bookingCode}. Nhấn "Xác nhận lịch" để chính thức giữ phòng & ekip.`,
+      );
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tạo lịch chụp.");
+      setError(
+        formatBookingError(
+          err instanceof Error ? err.message : "Không thể tạo lịch chụp.",
+          locale,
+        ),
+      );
+    } finally {
+      setBusyId(null);
     }
   }
 
   async function handleConfirm(b: ServiceBookingDTO) {
+    setBusyId(`confirm-${b.id}`);
     setError(null);
     setNotice(null);
     try {
@@ -234,37 +329,68 @@ export function ServiceBookingsPage({
       );
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể xác nhận lịch chụp.");
+      setError(
+        formatBookingError(
+          err instanceof Error ? err.message : "Không thể xác nhận lịch chụp.",
+          locale,
+        ),
+      );
+    } finally {
+      setBusyId(null);
     }
   }
 
   async function handleCompleteSession(b: ServiceBookingDTO, studioBookingId: string) {
+    setBusyId(`complete-${studioBookingId}`);
     setError(null);
     setNotice(null);
     try {
       await client.completeServiceBookingSession(b.id, studioBookingId, b.version);
-      setNotice(`Session completed for ${b.bookingCode}. Đã sẵn sàng chuyển sang Hậu kỳ ảnh!`);
+      setNotice(`Session completed for ${b.bookingCode}. Đã sẵn sàng chuyển sang Hậu kỳ ảnh.`);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể đánh dấu hoàn thành buổi chụp.");
+      setError(
+        formatBookingError(
+          err instanceof Error ? err.message : "Không thể đánh dấu hoàn thành buổi chụp.",
+          locale,
+        ),
+      );
+    } finally {
+      setBusyId(null);
     }
   }
 
-  async function handleCancel(b: ServiceBookingDTO) {
+  async function handleConfirmCancel(e: FormEvent) {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    setBusyId(`cancel-${cancelTarget.id}`);
     setError(null);
     setNotice(null);
     try {
-      await client.cancelServiceBooking(b.id, b.version, cancelReason);
-      setNotice(`Đã hủy lịch chụp ${b.bookingCode} và giải phóng phòng/nhân sự.`);
+      await client.cancelServiceBooking(
+        cancelTarget.id,
+        cancelTarget.version,
+        cancelReason.trim() || "Khách hàng yêu cầu hủy lịch",
+      );
+      setNotice(`Đã hủy lịch chụp ${cancelTarget.bookingCode} và giải phóng phòng/nhân sự.`);
+      setCancelTarget(null);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể hủy lịch chụp.");
+      setError(
+        formatBookingError(
+          err instanceof Error ? err.message : "Không thể hủy lịch chụp.",
+          locale,
+        ),
+      );
+    } finally {
+      setBusyId(null);
     }
   }
 
   function openReschedule(booking: ServiceBookingDTO, session: ServiceBookingSessionDTO) {
     setError(null);
     setNotice(null);
+    setCancelTarget(null);
     setReschedTarget({ booking, session });
     setReschedStartsAt(isoToTenantDateTimeLocal(session.studioBooking.startsAt));
     setReschedEndsAt(isoToTenantDateTimeLocal(session.studioBooking.endsAt));
@@ -300,14 +426,15 @@ export function ServiceBookingsPage({
       );
       setReschedTarget(null);
       await loadData();
-      setNotice(
-        `Rescheduled session for ${updated.bookingCode} — Đã dời lịch chụp thành công.`,
-      );
+      setNotice(`Rescheduled session for ${updated.bookingCode} — Đã dời lịch chụp thành công.`);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Không thể dời lịch — lịch cũ đã xác nhận vẫn được giữ nguyên.",
+        formatBookingError(
+          err instanceof Error
+            ? err.message
+            : "Không thể dời lịch — lịch cũ đã xác nhận vẫn được giữ nguyên.",
+          locale,
+        ),
       );
     } finally {
       setReschedBusy(false);
@@ -317,82 +444,141 @@ export function ServiceBookingsPage({
   const publishedPackages = packages.filter((p) => p.activeVersionId);
 
   return (
-    <section className="sf-grid" data-testid="service-bookings-page">
-      {error && (
-        <div className="sf-alert" data-testid="service-bookings-error">
-          {error}
+    <section className="sf-stack" data-testid="service-bookings-page">
+      <header className="sf-page-header">
+        <div className="sf-page-header-main">
+          <h2>{locale === "vi" ? "Đặt lịch chụp Studio" : "Studio Photo Bookings"}</h2>
+          <p className="sf-page-subtitle">
+            {locale === "vi"
+              ? "Tạo lịch chụp, xác nhận giữ phòng & ekip, đổi giờ an toàn và bàn giao sang hậu kỳ."
+              : "Schedule shoots, confirm rooms & crew, reschedule safely, and hand off to production."}
+          </p>
         </div>
+        <div className="sf-page-header-actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="refresh"
+            onClick={() => void loadData()}
+            disabled={loading}
+          >
+            {t("refresh")}
+          </Button>
+        </div>
+      </header>
+
+      {error && (
+        <AlertBanner
+          tone="danger"
+          message={error}
+          testId="service-bookings-error"
+        />
       )}
       {notice && (
-        <div className="sf-notice" data-testid="service-bookings-notice">
-          {notice}
-        </div>
+        <AlertBanner
+          tone="success"
+          message={notice}
+          testId="service-bookings-notice"
+        />
       )}
 
+      {/* Create Booking Form */}
       {canManage && (
-        <div className="sf-card">
-          <div className="sf-card-header">
-            <div>
-              <h2>Tạo lịch chụp mới</h2>
-              <p className="sf-muted">
-                Chọn khách hàng, gói chụp, giờ chụp và phân công phòng / ekip trong một bước.
-              </p>
-            </div>
-            {canCreateCustomer && (
-              <button
-                type="button"
-                data-testid="quick-add-customer-toggle"
-                onClick={() => setShowQuickCustomer((v) => !v)}
-              >
-                {showQuickCustomer ? t("btnHideQuickCustomer") : t("btnQuickAddCustomer")}
-              </button>
-            )}
-          </div>
+        <Card>
+          <SectionHeader
+            title={locale === "vi" ? "Tạo lịch chụp mới" : "New Photo Booking"}
+            subtitle={
+              locale === "vi"
+                ? "Chọn khách hàng, gói chụp (tự động tính thời lượng), giờ chụp và phân công phòng / ekip."
+                : "Select customer, published package, shoot time, and studio room / crew."
+            }
+            action={
+              canCreateCustomer && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={showQuickCustomer ? "close" : "plus"}
+                  data-testid="quick-add-customer-toggle"
+                  onClick={() => setShowQuickCustomer((v) => !v)}
+                >
+                  {showQuickCustomer
+                    ? t("btnHideQuickCustomer")
+                    : locale === "vi"
+                      ? "Khách mới"
+                      : "New Customer"}
+                </Button>
+              )
+            }
+          />
 
           {showQuickCustomer && canCreateCustomer && (
             <form
-              className="sf-quick-customer-box sf-inline-form"
+              className="sf-quick-customer-box sf-quick-cust-grid"
               onSubmit={(e) => void handleQuickCreateCustomer(e)}
               data-testid="quick-add-customer-form"
             >
-              <input
-                type="text"
-                data-testid="quick-cust-name"
-                placeholder="Họ tên khách hàng mới"
-                value={quickCustName}
-                onChange={(e) => setQuickCustName(e.target.value)}
-                required
-              />
-              <input
-                type="tel"
-                data-testid="quick-cust-phone"
-                placeholder="Số điện thoại"
-                value={quickCustPhone}
-                onChange={(e) => setQuickCustPhone(e.target.value)}
-                required
-              />
-              <button type="submit" data-testid="quick-cust-submit" disabled={quickCustBusy}>
-                {quickCustBusy ? "..." : "Lưu & chọn ngay"}
-              </button>
+              <label>
+                {locale === "vi" ? "Họ tên khách hàng mới" : "New customer name"}
+                <input
+                  type="text"
+                  name="quickCustomerName"
+                  data-testid="quick-cust-name"
+                  placeholder="VD: Nguyễn Thu Trang…"
+                  value={quickCustName}
+                  onChange={(e) => setQuickCustName(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                {locale === "vi" ? "Số điện thoại" : "Phone number"}
+                <input
+                  type="tel"
+                  name="quickCustomerPhone"
+                  data-testid="quick-cust-phone"
+                  placeholder="VD: 0909123456…"
+                  value={quickCustPhone}
+                  onChange={(e) => setQuickCustPhone(e.target.value)}
+                  required
+                />
+              </label>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                data-testid="quick-cust-submit"
+                disabled={quickCustBusy}
+              >
+                {quickCustBusy ? "Đang lưu…" : "Lưu & chọn ngay"}
+              </Button>
             </form>
           )}
 
           {publishedPackages.length === 0 && (
-            <div className="sf-workflow-banner" style={{ marginBottom: "0.75rem" }}>
-              <span>Chưa có gói chụp nào được phát hành.</span>
-              {onOpenPackages && (
-                <button type="button" onClick={onOpenPackages}>
-                  Mở quản lý Gói chụp →
-                </button>
-              )}
+            <div style={{ marginBottom: "0.85rem" }}>
+              <AlertBanner
+                tone="warning"
+                message={
+                  locale === "vi"
+                    ? "Chưa có gói chụp nào được phát hành. Hãy phát hành ít nhất 1 gói chụp để đặt lịch."
+                    : "No published photo packages yet. Publish a package before creating a booking."
+                }
+                action={
+                  onOpenPackages ? (
+                    <Button variant="secondary" size="sm" onClick={onOpenPackages}>
+                      {locale === "vi" ? "Mở quản lý Gói chụp" : "Open Packages"}
+                    </Button>
+                  ) : undefined
+                }
+              />
             </div>
           )}
 
-          <form className="sf-form" onSubmit={handleCreate}>
-            <div className="sf-row">
+          <form className="sf-stack" onSubmit={(e) => void handleCreate(e)}>
+            <div className="sf-form-grid-3">
               <label>
-                Khách hàng
+                {locale === "vi" ? "Khách hàng" : "Customer"}
                 <select
+                  name="bookingCustomerId"
                   data-testid="svcbk-customer-select"
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
@@ -406,14 +592,17 @@ export function ServiceBookingsPage({
                 </select>
               </label>
               <label>
-                Gói chụp đã phát hành
+                {locale === "vi" ? "Gói chụp đã phát hành" : "Published Package"}
                 <select
+                  name="bookingPackageVersionId"
                   data-testid="svcbk-package-select"
                   value={packageVersionId}
                   onChange={(e) => handlePackageChange(e.target.value)}
                   required
                 >
-                  <option value="">Chọn gói chụp...</option>
+                  <option value="">
+                    {locale === "vi" ? "Chọn gói chụp…" : "Select package…"}
+                  </option>
                   {publishedPackages.map((p) => (
                     <option key={p.id} value={p.activeVersionId!}>
                       {p.code} — {p.name}
@@ -422,8 +611,13 @@ export function ServiceBookingsPage({
                 </select>
               </label>
               <label>
-                Mã lịch chụp (tự tạo nếu để trống)
+                {locale === "vi"
+                  ? "Mã lịch chụp (tự tạo nếu để trống)"
+                  : "Booking code (auto if blank)"}
                 <input
+                  type="text"
+                  name="bookingCode"
+                  spellCheck={false}
                   data-testid="svcbk-code-input"
                   value={bookingCode}
                   onChange={(e) => setBookingCode(e.target.value)}
@@ -431,10 +625,12 @@ export function ServiceBookingsPage({
                 />
               </label>
             </div>
-            <div className="sf-row">
+
+            <div className="sf-form-grid-2">
               <label>
-                Bắt đầu (+07:00)
+                {locale === "vi" ? "Bắt đầu (+07:00)" : "Starts (+07:00)"}
                 <input
+                  name="bookingStartsAt"
                   data-testid="svcbk-starts-input"
                   type="datetime-local"
                   value={startsAt}
@@ -443,58 +639,86 @@ export function ServiceBookingsPage({
                 />
               </label>
               <label>
-                Kết thúc (+07:00)
+                {locale === "vi" ? "Kết thúc (+07:00)" : "Ends (+07:00)"}
                 <input
+                  name="bookingEndsAt"
                   data-testid="svcbk-ends-input"
                   type="datetime-local"
                   value={endsAt}
-                  onChange={(e) => setEndsAt(e.target.value)}
+                  onChange={(e) => {
+                    setEndsAt(e.target.value);
+                    setFormValidationError(null);
+                  }}
                   required
                 />
               </label>
             </div>
-            <div>
-              <strong>Phân công phòng chụp &amp; nhân sự:</strong>
+
+            {formValidationError && <AlertBanner tone="danger" message={formValidationError} />}
+
+            <fieldset className="sf-fieldset">
+              <legend>
+                {locale === "vi" ? "Phân công phòng chụp & ekip" : "Assign Room & Crew"}
+              </legend>
               {groupedResources.length === 0 ? (
-                <p className="sf-muted">
-                  Chưa có phòng chụp hoặc nhân sự. Hãy thêm tại tab &quot;Phòng &amp; Nhân sự&quot;.
+                <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
+                  {locale === "vi"
+                    ? 'Chưa có phòng chụp hoặc nhân sự. Hãy thêm tại tab "Phòng & Nhân sự".'
+                    : 'No active studio resources. Add rooms or crew in "Rooms & Crew".'}
                 </p>
               ) : (
-                groupedResources.map(([resType, items]) => (
-                  <div key={resType} className="sf-resource-group">
-                    <span className="sf-badge">{resourceTypeLabel(resType)}</span>
-                    {items.map((r) => (
-                      <label key={r.id}>
-                        <input
-                          type="checkbox"
-                          data-testid={`svcbk-res-${r.code}`}
-                          checked={selectedResourceIds.includes(r.id)}
-                          onChange={() => toggleResource(r.id)}
-                        />{" "}
-                        {r.name} (<code>{r.code}</code>)
-                      </label>
-                    ))}
-                  </div>
-                ))
+                <div className="sf-resource-groups-wrap">
+                  {groupedResources.map(([resType, items]) => (
+                    <div key={resType} className="sf-resource-group">
+                      <StatusBadge tone="neutral" dot={false}>
+                        {resourceTypeLabel(resType)}
+                      </StatusBadge>
+                      {items.map((r) => (
+                        <label key={r.id} className="sf-check-chip">
+                          <input
+                            type="checkbox"
+                            data-testid={`svcbk-res-${r.code}`}
+                            checked={selectedResourceIds.includes(r.id)}
+                            onChange={() => toggleResource(r.id)}
+                          />
+                          <span>
+                            {r.name} <span className="sf-muted">({r.code})</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+                </div>
               )}
-            </div>
+            </fieldset>
 
+            {/* Progressive Disclosure: Optional DressRent Linkage */}
             {rentalOrders.length > 0 && (
-              <details>
-                <summary className="sf-muted" style={{ cursor: "pointer", fontSize: "0.85rem" }}>
-                  Tùy chọn nâng cao: Liên kết đơn thuê trang phục DressRent
+              <details className="sf-analytics-disclosure">
+                <summary className="sf-analytics-summary">
+                  <SfIcon name="chevronDown" size={15} />
+                  <span>
+                    {locale === "vi"
+                      ? "Tùy chọn nâng cao: Liên kết đơn thuê trang phục DressRent"
+                      : "Advanced: Link DressRent rental order"}
+                  </span>
                 </summary>
-                <div style={{ marginTop: "0.5rem" }}>
+                <div style={{ marginTop: "0.65rem", maxWidth: "420px" }}>
                   <label>
-                    Đơn thuê nháp DressRent
+                    {locale === "vi" ? "Đơn thuê nháp DressRent" : "Draft Rental Order"}
                     <select
+                      name="linkedRentalOrderId"
                       value={linkedRentalOrderId}
                       onChange={(e) => setLinkedRentalOrderId(e.target.value)}
                     >
-                      <option value="">Không liên kết (độc lập với lịch chụp)</option>
+                      <option value="">
+                        {locale === "vi"
+                          ? "Không liên kết (độc lập với lịch chụp)"
+                          : "Do not link (independent booking)"}
+                      </option>
                       {rentalOrders.map((o) => (
                         <option key={o.id} value={o.id}>
-                          {o.orderCode} ({o.status})
+                          {o.orderCode} ({statusLabel(o.status)})
                         </option>
                       ))}
                     </select>
@@ -503,188 +727,87 @@ export function ServiceBookingsPage({
               </details>
             )}
 
-            <button type="submit" data-testid="create-svcbk-btn">
-              Tạo lịch chụp nháp
-            </button>
+            <div>
+              <Button
+                type="submit"
+                variant="primary"
+                icon="plus"
+                data-testid="create-svcbk-btn"
+                disabled={busyId === "create" || publishedPackages.length === 0}
+              >
+                {locale === "vi" ? "Tạo lịch chụp nháp" : "Create Draft Booking"}
+              </Button>
+            </div>
           </form>
-        </div>
+        </Card>
       )}
 
-      <div className="sf-card">
-        <div className="sf-card-header">
-          <h3>Danh sách Lịch chụp ({bookings.length})</h3>
-          <label style={{ fontSize: "0.85rem" }}>
-            Lý do hủy mặc định
-            <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
-          </label>
-        </div>
-        <div className="sf-table-wrap">
-          <table className="sf-table" data-testid="service-bookings-table">
-            <thead>
-              <tr>
-                <th>Mã lịch</th>
-                <th>Gói chụp</th>
-                <th>Khách hàng</th>
-                <th>Buổi chụp &amp; Ekip</th>
-                <th>Ghi chú</th>
-                <th>Trạng thái</th>
-                <th>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bookings.map((b) => {
-                const currentSessions = b.sessions.filter((s) => s.isCurrent);
-                const hasCompletedSession = currentSessions.some(
-                  (s) => s.studioBooking.status === "completed",
-                );
-                return (
-                  <tr key={b.id} data-testid={`svcbk-row-${b.bookingCode}`}>
-                    <td>
-                      <strong>{b.bookingCode}</strong>
-                    </td>
-                    <td>
-                      {b.packageSnapshot.packageName} (v{b.packageSnapshot.versionNumber})
-                      <div className="sf-muted" style={{ fontSize: "0.82rem" }}>
-                        Tham khảo:{" "}
-                        {(b.packageSnapshot.referencePriceVnd ?? 0).toLocaleString("en-US")} VND
-                      </div>
-                    </td>
-                    <td>{b.customerName}</td>
-                    <td>
-                      <ul style={{ margin: 0, paddingLeft: "1rem" }}>
-                        {currentSessions.map((s) => (
-                          <li key={s.id}>
-                            S{s.sessionSequence}: [{statusLabel(s.studioBooking.status)}]{" "}
-                            {formatTenantDisplayDateTime(s.studioBooking.startsAt)} →{" "}
-                            {formatTenantDisplayDateTime(s.studioBooking.endsAt)} ·{" "}
-                            {s.studioBooking.assignments.map((a) => a.resourceCode).join(", ")}
-                            <div
-                              className="sf-row"
-                              style={{ gap: "0.35rem", marginTop: "0.3rem", flexWrap: "wrap" }}
-                            >
-                              {s.studioBooking.status === "confirmed" && canConfirm && (
-                                <button
-                                  type="button"
-                                  data-testid={`reschedule-session-${b.bookingCode}`}
-                                  onClick={() => openReschedule(b, s)}
-                                >
-                                  Đổi giờ
-                                </button>
-                              )}
-                              {s.studioBooking.status === "confirmed" && canManage && (
-                                <button
-                                  type="button"
-                                  data-testid={`complete-session-${b.bookingCode}`}
-                                  onClick={() =>
-                                    void handleCompleteSession(b, s.studioBooking.id)
-                                  }
-                                >
-                                  Hoàn thành buổi chụp
-                                </button>
-                              )}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </td>
-                    <td>
-                      <div
-                        data-testid={`svcbk-rental-status-${b.bookingCode}`}
-                        style={{ fontSize: "0.82rem" }}
-                      >
-                        {b.linkedRental?.notice}
-                      </div>
-                      <div
-                        data-testid={`svcbk-fin-status-${b.bookingCode}`}
-                        data-status={b.financialSettlementStatus}
-                        className="sf-muted"
-                        style={{ fontSize: "0.8rem" }}
-                      >
-                        {statusLabel(b.financialSettlementStatus)}
-                      </div>
-                    </td>
-                    <td>
-                      <span
-                        className="sf-badge"
-                        data-testid={`svcbk-status-${b.bookingCode}`}
-                        data-status={b.status.toUpperCase()}
-                      >
-                        {statusLabel(b.status)}
-                      </span>
-                      <div
-                        data-testid={`svcbk-op-status-${b.bookingCode}`}
-                        data-status={b.operationalCompletionStatus}
-                        className="sf-muted"
-                        style={{ fontSize: "0.8rem", marginTop: "0.2rem" }}
-                      >
-                        {statusLabel(b.operationalCompletionStatus)}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="sf-row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
-                        {b.status === "draft" && canConfirm && (
-                          <button
-                            type="button"
-                            data-testid={`confirm-svcbk-${b.bookingCode}`}
-                            onClick={() => void handleConfirm(b)}
-                          >
-                            Xác nhận lịch
-                          </button>
-                        )}
-                        {(b.status === "confirmed" || b.status === "in_production") &&
-                          hasCompletedSession &&
-                          canManageProduction &&
-                          onStartProduction && (
-                            <button
-                              type="button"
-                              data-testid={`start-production-${b.bookingCode}`}
-                              onClick={() => onStartProduction(b.id)}
-                            >
-                              {t("btnStartProduction")}
-                            </button>
-                          )}
-                        {(b.status === "draft" || b.status === "confirmed") && canManage && (
-                          <button
-                            type="button"
-                            data-testid={`cancel-svcbk-${b.bookingCode}`}
-                            onClick={() => void handleCancel(b)}
-                          >
-                            Hủy lịch
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-              {bookings.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="sf-muted">
-                    Chưa có lịch chụp nào.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* Destructive Action Confirmation Panel (Cancel Booking) */}
+      {cancelTarget && (
+        <Card className="sf-reopen-card" data-testid="cancel-booking-panel">
+          <SectionHeader
+            title={
+              locale === "vi"
+                ? `Xác nhận hủy lịch chụp — ${cancelTarget.bookingCode}`
+                : `Confirm Cancellation — ${cancelTarget.bookingCode}`
+            }
+            subtitle={
+              locale === "vi"
+                ? `Khách hàng: ${cancelTarget.customerName}. Hành động này sẽ hủy lịch chụp và giải phóng phòng chụp cùng ekip đã phân công.`
+                : `Customer: ${cancelTarget.customerName}. This cancels the booking and releases reserved rooms and crew.`
+            }
+          />
+          <form className="sf-prod-reopen-form" onSubmit={(e) => void handleConfirmCancel(e)}>
+            <label style={{ flex: 1 }}>
+              {locale === "vi" ? "Lý do hủy lịch" : "Cancellation reason"}
+              <input
+                type="text"
+                name="cancelReason"
+                data-testid="cancel-reason-input"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                required
+              />
+            </label>
+            <div className="sf-row" style={{ gap: "0.5rem" }}>
+              <Button
+                type="submit"
+                variant="danger"
+                data-testid="confirm-cancel-booking-btn"
+                disabled={busyId === `cancel-${cancelTarget.id}`}
+              >
+                {locale === "vi" ? "Xác nhận hủy lịch" : "Confirm Cancel"}
+              </Button>
+              <Button variant="secondary" onClick={() => setCancelTarget(null)}>
+                {locale === "vi" ? "Giữ lại lịch" : "Keep Booking"}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
 
+      {/* Reschedule Panel */}
       {reschedTarget && (
-        <div className="sf-card" data-testid="reschedule-panel">
-          <h3>
-            Đổi giờ buổi chụp S{reschedTarget.session.sessionSequence} —{" "}
-            {reschedTarget.booking.bookingCode}
-          </h3>
-          <p className="sf-muted">
-            Hệ thống kiểm tra trùng lịch phòng &amp; nhân sự tự động. Nếu khung giờ mới bị trùng,
-            lịch chụp hiện tại vẫn được giữ nguyên an toàn.
-          </p>
-          <form className="sf-form" onSubmit={(e) => void handleSubmitReschedule(e)}>
-            <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+        <Card className="sf-reopen-card" data-testid="reschedule-panel">
+          <SectionHeader
+            title={
+              locale === "vi"
+                ? `Đổi giờ buổi chụp S${reschedTarget.session.sessionSequence} — ${reschedTarget.booking.bookingCode}`
+                : `Reschedule Session S${reschedTarget.session.sessionSequence} — ${reschedTarget.booking.bookingCode}`
+            }
+            subtitle={
+              locale === "vi"
+                ? "Hệ thống tự động kiểm tra trùng lịch phòng & ekip. Nếu khung giờ mới bị trùng, lịch chụp cũ vẫn được giữ nguyên an toàn."
+                : "Resource conflicts are checked atomically. Your existing confirmed slot stays intact if a conflict occurs."
+            }
+          />
+          <form className="sf-stack" onSubmit={(e) => void handleSubmitReschedule(e)}>
+            <div className="sf-form-grid-3">
               <label>
-                Bắt đầu mới (+07:00)
+                {locale === "vi" ? "Bắt đầu mới (+07:00)" : "New Start (+07:00)"}
                 <input
                   type="datetime-local"
+                  name="rescheduleStartsAt"
                   data-testid="reschedule-starts-input"
                   value={reschedStartsAt}
                   onChange={(e) => setReschedStartsAt(e.target.value)}
@@ -692,9 +815,10 @@ export function ServiceBookingsPage({
                 />
               </label>
               <label>
-                Kết thúc mới (+07:00)
+                {locale === "vi" ? "Kết thúc mới (+07:00)" : "New End (+07:00)"}
                 <input
                   type="datetime-local"
+                  name="rescheduleEndsAt"
                   data-testid="reschedule-ends-input"
                   value={reschedEndsAt}
                   onChange={(e) => setReschedEndsAt(e.target.value)}
@@ -702,9 +826,10 @@ export function ServiceBookingsPage({
                 />
               </label>
               <label>
-                Lý do đổi lịch
+                {locale === "vi" ? "Lý do đổi lịch" : "Reschedule reason"}
                 <input
                   type="text"
+                  name="rescheduleReason"
                   data-testid="reschedule-reason-input"
                   value={reschedReason}
                   onChange={(e) => setReschedReason(e.target.value)}
@@ -712,38 +837,308 @@ export function ServiceBookingsPage({
                 />
               </label>
             </div>
-            <div>
-              <strong>Phân công phòng &amp; nhân sự:</strong>
-              <div className="sf-row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+            <fieldset className="sf-fieldset">
+              <legend>
+                {locale === "vi" ? "Phân công phòng & nhân sự" : "Assigned Room & Crew"}
+              </legend>
+              <div className="sf-resource-group">
                 {resources.map((r) => (
-                  <label key={r.id}>
+                  <label key={r.id} className="sf-check-chip">
                     <input
                       type="checkbox"
                       data-testid={`resched-res-${r.code}`}
                       checked={reschedResourceIds.includes(r.id)}
                       onChange={() => toggleReschedResource(r.id)}
-                    />{" "}
-                    {r.code} ({resourceTypeLabel(r.resourceType)})
+                    />
+                    <span>
+                      {r.name} <span className="sf-muted">({r.code})</span>
+                    </span>
                   </label>
                 ))}
               </div>
-            </div>
+            </fieldset>
             <div className="sf-row" style={{ gap: "0.5rem" }}>
-              <button type="submit" data-testid="reschedule-submit-btn" disabled={reschedBusy}>
-                {reschedBusy ? "Đang cập nhật..." : "Xác nhận đổi lịch"}
-              </button>
-              <button
-                type="button"
+              <Button
+                type="submit"
+                variant="primary"
+                data-testid="reschedule-submit-btn"
+                disabled={reschedBusy}
+              >
+                {reschedBusy
+                  ? locale === "vi"
+                    ? "Đang cập nhật…"
+                    : "Updating…"
+                  : locale === "vi"
+                    ? "Xác nhận đổi lịch"
+                    : "Confirm Reschedule"}
+              </Button>
+              <Button
+                variant="secondary"
                 data-testid="reschedule-cancel-btn"
                 onClick={() => setReschedTarget(null)}
                 disabled={reschedBusy}
               >
-                Đóng
-              </button>
+                {locale === "vi" ? "Đóng" : "Close"}
+              </Button>
             </div>
           </form>
-        </div>
+        </Card>
       )}
+
+      {/* Status Filter Toolbar */}
+      <div className="sf-toolbar-row">
+        <div
+          className="sf-filter-pills"
+          role="group"
+          aria-label={locale === "vi" ? "Lọc lịch chụp theo trạng thái" : "Filter bookings"}
+        >
+          {BOOKING_FILTERS.map((f) => {
+            const active = statusFilter === f.value;
+            return (
+              <button
+                key={f.value}
+                type="button"
+                className={`sf-filter-pill${active ? " active" : ""}`}
+                aria-pressed={active}
+                onClick={() => setStatusFilter(f.value)}
+              >
+                {locale === "vi" ? f.labelVi : f.labelEn}
+              </button>
+            );
+          })}
+        </div>
+        <span className="sf-muted sf-num" style={{ fontSize: "var(--sf-text-xs)" }}>
+          {locale === "vi"
+            ? `Hiển thị ${bookings.length} / ${totalBookings} lịch chụp`
+            : `Showing ${bookings.length} of ${totalBookings} bookings`}
+        </span>
+      </div>
+
+      {/* Bookings List + Expandable Detail */}
+      <Card data-testid="service-bookings-table">
+        <SectionHeader
+          title={locale === "vi" ? "Danh sách lịch chụp" : "Bookings List"}
+          count={bookings.length}
+        />
+
+        {loading && bookings.length === 0 ? (
+          <SkeletonLines rows={3} label={t("loadingMetrics")} />
+        ) : bookings.length === 0 ? (
+          <EmptyState
+            icon="calendar"
+            title={
+              locale === "vi"
+                ? "Chưa có lịch chụp nào phù hợp"
+                : "No photo bookings match this filter"
+            }
+            description={
+              locale === "vi"
+                ? "Tạo lịch chụp nháp phía trên hoặc chuyển bộ lọc trạng thái."
+                : "Create a booking above or clear the status filter."
+            }
+            action={
+              statusFilter !== "all" ? (
+                <Button variant="secondary" size="sm" onClick={() => setStatusFilter("all")}>
+                  {locale === "vi" ? "Xem tất cả" : "Show all"}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <ul className="sf-ed-list">
+            {bookings.map((b) => {
+              const currentSessions = b.sessions.filter((s) => s.isCurrent);
+              const hasCompletedSession = currentSessions.some(
+                (s) => s.studioBooking.status === "completed",
+              );
+              const isExpanded = expandedBookingId === b.id;
+              const isDraft = b.status === "draft";
+              const rentalNotice = localizeRentalNotice(b.linkedRental?.notice, locale);
+
+              return (
+                <li
+                  key={b.id}
+                  className={`sf-ed-row sf-booking-row${isDraft ? " sf-ed-row-draft" : ""}`}
+                  data-testid={`svcbk-row-${b.bookingCode}`}
+                >
+                  <div className="sf-booking-main">
+                    <div className="sf-schedule-title-line">
+                      <span className="sf-schedule-customer">{b.customerName}</span>
+                      <span className="sf-schedule-code" translate="no">
+                        {b.bookingCode}
+                      </span>
+                      <StatusBadge
+                        tone={statusTone(b.status)}
+                        data-testid={`svcbk-status-${b.bookingCode}`}
+                        data-status={b.status.toUpperCase()}
+                      >
+                        {statusLabel(b.status)}
+                      </StatusBadge>
+                    </div>
+
+                    <div className="sf-schedule-meta">
+                      <span>
+                        {b.packageSnapshot.packageName} (v{b.packageSnapshot.versionNumber})
+                      </span>
+                      <span className="sf-num">
+                        {locale === "vi" ? "Giá tham khảo:" : "Ref:"}{" "}
+                        {(b.packageSnapshot.referencePriceVnd ?? 0).toLocaleString("vi-VN")} VND
+                      </span>
+                    </div>
+
+                    {/* Active sessions with direct session actions */}
+                    <div className="sf-booking-sessions">
+                      {currentSessions.map((s) => {
+                        const sb = s.studioBooking;
+                        const crew = sb.assignments.map((a) => a.resourceName).join(" · ");
+                        return (
+                          <div key={s.id} className="sf-session-strip">
+                            <div className="sf-session-info">
+                              <span className="sf-time-chip">
+                                <SfIcon name="clock" size={14} />
+                                <span>
+                                  S{s.sessionSequence} · {formatTenantShortDate(sb.startsAt)}{" "}
+                                  {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
+                                </span>
+                              </span>
+                              <StatusBadge tone={statusTone(sb.status)} dot={false}>
+                                {statusLabel(sb.status)}
+                              </StatusBadge>
+                              {crew && <span className="sf-crew-line">{crew}</span>}
+                            </div>
+                            <div className="sf-session-actions">
+                              {sb.status === "confirmed" && canConfirm && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  data-testid={`reschedule-session-${b.bookingCode}`}
+                                  onClick={() => openReschedule(b, s)}
+                                >
+                                  {locale === "vi" ? "Đổi giờ" : "Reschedule"}
+                                </Button>
+                              )}
+                              {sb.status === "confirmed" && canManage && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  icon="checkCircle"
+                                  data-testid={`complete-session-${b.bookingCode}`}
+                                  disabled={busyId === `complete-${sb.id}`}
+                                  onClick={() => void handleCompleteSession(b, sb.id)}
+                                >
+                                  {locale === "vi" ? "Hoàn thành buổi chụp" : "Complete Session"}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Expandable Detail Drawer (separated from scan row) */}
+                    {isExpanded && (
+                      <div className="sf-detail-inset" data-testid={`svcbk-detail-${b.bookingCode}`}>
+                        <div className="sf-detail-kv-grid">
+                          <div>
+                            <span className="sf-muted">
+                              {locale === "vi" ? "Tiến độ vận hành:" : "Operational:"}
+                            </span>{" "}
+                            <strong
+                              data-testid={`svcbk-op-status-${b.bookingCode}`}
+                              data-status={b.operationalCompletionStatus}
+                            >
+                              {statusLabel(b.operationalCompletionStatus)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="sf-muted">
+                              {locale === "vi" ? "Thanh toán:" : "Settlement:"}
+                            </span>{" "}
+                            <span
+                              data-testid={`svcbk-fin-status-${b.bookingCode}`}
+                              data-status={b.financialSettlementStatus}
+                            >
+                              {statusLabel(b.financialSettlementStatus)}
+                            </span>
+                          </div>
+                          <div className="sf-num">
+                            <span className="sf-muted">
+                              {locale === "vi" ? "Tạo lúc:" : "Created:"}
+                            </span>{" "}
+                            {formatTenantDisplayDateTime(b.createdAt)}
+                          </div>
+                          {rentalNotice && (
+                            <div data-testid={`svcbk-rental-status-${b.bookingCode}`}>
+                              <span className="sf-muted">{rentalNotice}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Booking-level actions */}
+                  <div className="sf-booking-actions">
+                    {b.status === "draft" && canConfirm && (
+                      <Button
+                        variant="accent"
+                        size="sm"
+                        data-testid={`confirm-svcbk-${b.bookingCode}`}
+                        disabled={busyId === `confirm-${b.id}`}
+                        onClick={() => void handleConfirm(b)}
+                      >
+                        {locale === "vi" ? "Xác nhận lịch" : "Confirm Booking"}
+                      </Button>
+                    )}
+                    {(b.status === "confirmed" || b.status === "in_production") &&
+                      hasCompletedSession &&
+                      canManageProduction &&
+                      onStartProduction && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          icon="arrowRight"
+                          data-testid={`start-production-${b.bookingCode}`}
+                          onClick={() => onStartProduction(b.id)}
+                        >
+                          {t("btnStartProduction")}
+                        </Button>
+                      )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={isExpanded}
+                      onClick={() => setExpandedBookingId((prev) => (prev === b.id ? null : b.id))}
+                    >
+                      {isExpanded
+                        ? locale === "vi"
+                          ? "Ẩn chi tiết"
+                          : "Hide"
+                        : locale === "vi"
+                          ? "Chi tiết"
+                          : "Details"}
+                    </Button>
+                    {(b.status === "draft" || b.status === "confirmed") && canManage && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        data-testid={`cancel-svcbk-${b.bookingCode}`}
+                        onClick={() => {
+                          setReschedTarget(null);
+                          setCancelTarget(b);
+                          setCancelReason("Khách hàng yêu cầu hủy lịch");
+                        }}
+                      >
+                        {locale === "vi" ? "Hủy lịch" : "Cancel"}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
     </section>
   );
 }
