@@ -163,6 +163,8 @@
 .ps-nav-link {
   background: none;
   border: none;
+  border-radius: 0;
+  box-shadow: none;
   padding: 0.4rem 0;
   font-family: var(--ps-font-body);
   font-size: 0.9rem;
@@ -422,6 +424,8 @@
 .ps-text-link {
   background: none;
   border: none;
+  border-radius: 0;
+  box-shadow: none;
   padding: 0.25rem 0;
   font-family: var(--ps-font-body);
   font-size: 0.9rem;
