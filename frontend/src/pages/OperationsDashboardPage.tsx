@@ -46,6 +46,19 @@ export function OperationsDashboardPage({
     permissions.length === 0 || permissions.includes("rental.customer:read");
   const canReadPhotos = permissions.length === 0 || permissions.includes("photo.album:read");
   const canReadNotifs = permissions.length === 0 || permissions.includes("notification:read");
+  const canReadCustody =
+    permissions.length === 0 ||
+    permissions.includes("rental.asset:read") ||
+    permissions.includes("rental.custody:manage") ||
+    permissions.includes("rental.incident:read");
+
+  function canInspectTargetTab(targetTab: string): boolean {
+    if (targetTab === "production") return canReadProduction;
+    if (targetTab === "notifications") return canReadNotifs;
+    if (targetTab === "custody") return canReadCustody;
+    if (targetTab === "service_bookings") return canReadBookings;
+    return true;
+  }
 
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -199,6 +212,17 @@ export function OperationsDashboardPage({
     (overview!.rentalHealth.overdueReturnsCount > 0 ||
       overview!.rentalHealth.openBlockingIncidentsCount > 0);
 
+  // Total operational attention across all 4 categories so preview cap (10) never hides true count
+  const totalOperationalAttentionCount = overview
+    ? Math.max(
+        overview.attentionItemsPreview.length,
+        overview.rentalHealth.overdueReturnsCount +
+          overview.rentalHealth.openBlockingIncidentsCount +
+          overview.production.waitingForDeliveryCount +
+          overview.notificationHealth.deadLetterCount,
+      )
+    : 0;
+
   return (
     <section className="sf-stack" data-testid="operations-dashboard-page">
       {/* 1. Single-Focus Editorial Page Header */}
@@ -277,48 +301,76 @@ export function OperationsDashboardPage({
         />
       )}
 
-      {/* 2. Unified Interactive Metric Bar */}
+      {/* 2. Unified Interactive Metric Bar (permission & MVP-visibility safe) */}
       {loading && !overview ? (
         <Card>
           <SkeletonLines rows={2} label={t("loadingMetrics")} />
         </Card>
       ) : overview ? (
         <div className="sf-metric-bar" data-testid="analytics-kpi-grid">
-          <button
-            type="button"
-            className="sf-metric-cell"
-            onClick={() => canReadBookings && onNavigateTab("service_bookings")}
-          >
-            <span className="sf-metric-label">{t("kpiUpcoming7d")}</span>
-            <span className="sf-metric-value" data-testid="kpi-upcoming-sessions">
-              {overview.scheduling.upcomingConfirmedNext7d}
-            </span>
-            <span className="sf-metric-meta">
-              {t("kpiDistinctServiceBookings")}: {overview.scheduling.distinctServiceBookingsCount}
-            </span>
-          </button>
+          {canReadBookings ? (
+            <button
+              type="button"
+              className="sf-metric-cell"
+              onClick={() => onNavigateTab("service_bookings")}
+            >
+              <span className="sf-metric-label">{t("kpiUpcoming7d")}</span>
+              <span className="sf-metric-value" data-testid="kpi-upcoming-sessions">
+                {overview.scheduling.upcomingConfirmedNext7d}
+              </span>
+              <span className="sf-metric-meta">
+                {t("kpiDistinctServiceBookings")}: {overview.scheduling.distinctServiceBookingsCount}
+              </span>
+            </button>
+          ) : (
+            <div className="sf-metric-cell">
+              <span className="sf-metric-label">{t("kpiUpcoming7d")}</span>
+              <span className="sf-metric-value" data-testid="kpi-upcoming-sessions">
+                {overview.scheduling.upcomingConfirmedNext7d}
+              </span>
+              <span className="sf-metric-meta">
+                {t("kpiDistinctServiceBookings")}: {overview.scheduling.distinctServiceBookingsCount}
+              </span>
+            </div>
+          )}
 
-          <button
-            type="button"
-            className="sf-metric-cell"
-            onClick={() => canReadProduction && onNavigateTab("production")}
-          >
-            <span className="sf-metric-label">{t("kpiActiveProd")}</span>
-            <span className="sf-metric-value" data-testid="kpi-active-production">
-              {overview.production.activeJobsCount}
-            </span>
-            <span className="sf-metric-meta">
-              {t("kpiReadyForDelivery")}: {overview.production.waitingForDeliveryCount}
-              {overview.production.averageTurnaroundHours !== null
-                ? ` · ${t("kpiAvgTurnaround")}: ${overview.production.averageTurnaroundHours}h`
-                : ""}
-            </span>
-          </button>
+          {canReadProduction ? (
+            <button
+              type="button"
+              className="sf-metric-cell"
+              onClick={() => onNavigateTab("production")}
+            >
+              <span className="sf-metric-label">{t("kpiActiveProd")}</span>
+              <span className="sf-metric-value" data-testid="kpi-active-production">
+                {overview.production.activeJobsCount}
+              </span>
+              <span className="sf-metric-meta">
+                {t("kpiReadyForDelivery")}: {overview.production.waitingForDeliveryCount}
+                {overview.production.averageTurnaroundHours !== null
+                  ? ` · ${t("kpiAvgTurnaround")}: ${overview.production.averageTurnaroundHours}h`
+                  : ""}
+              </span>
+            </button>
+          ) : (
+            <div className="sf-metric-cell">
+              <span className="sf-metric-label">{t("kpiActiveProd")}</span>
+              <span className="sf-metric-value" data-testid="kpi-active-production">
+                {overview.production.activeJobsCount}
+              </span>
+              <span className="sf-metric-meta">
+                {t("kpiReadyForDelivery")}: {overview.production.waitingForDeliveryCount}
+              </span>
+            </div>
+          )}
 
           <button
             type="button"
             className={`sf-metric-cell${hasRentalAttention ? " sf-metric-cell-warn" : ""}`}
-            onClick={() => onNavigateTab("custody")}
+            onClick={() => {
+              document
+                .querySelector('[data-testid="analytics-attention-panel"]')
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
           >
             <span className="sf-metric-label">
               {hasRentalAttention && <span className="sf-metric-warn-dot" aria-hidden="true" />}
@@ -332,22 +384,32 @@ export function OperationsDashboardPage({
             </span>
           </button>
 
-          <button
-            type="button"
-            className="sf-metric-cell"
-            onClick={() => canReadNotifs && onNavigateTab("notifications")}
-          >
-            <span className="sf-metric-label">{t("kpiNotifHealth")}</span>
-            <span className="sf-metric-value" data-testid="kpi-unread-notifications">
-              {overview.notificationHealth.unreadInAppCount}
-            </span>
-            <span className="sf-metric-meta">
-              {t("kpiUnread")}
-              {overview.notificationHealth.deadLetterCount > 0
-                ? ` · ${t("kpiDeadLetter")}: ${overview.notificationHealth.deadLetterCount}`
-                : ""}
-            </span>
-          </button>
+          {canReadNotifs ? (
+            <button
+              type="button"
+              className="sf-metric-cell"
+              onClick={() => onNavigateTab("notifications")}
+            >
+              <span className="sf-metric-label">{t("kpiNotifHealth")}</span>
+              <span className="sf-metric-value" data-testid="kpi-unread-notifications">
+                {overview.notificationHealth.unreadInAppCount}
+              </span>
+              <span className="sf-metric-meta">
+                {t("kpiUnread")}
+                {overview.notificationHealth.deadLetterCount > 0
+                  ? ` · ${t("kpiDeadLetter")}: ${overview.notificationHealth.deadLetterCount}`
+                  : ""}
+              </span>
+            </button>
+          ) : (
+            <div className="sf-metric-cell">
+              <span className="sf-metric-label">{t("kpiNotifHealth")}</span>
+              <span className="sf-metric-value" data-testid="kpi-unread-notifications">
+                {overview.notificationHealth.unreadInAppCount}
+              </span>
+              <span className="sf-metric-meta">{t("kpiUnread")}</span>
+            </div>
+          )}
         </div>
       ) : null}
 
@@ -440,8 +502,14 @@ export function OperationsDashboardPage({
           <Card data-testid="analytics-attention-panel">
             <SectionHeader
               title={t("attentionItemsTitle")}
-              count={overview?.attentionItemsPreview.length ?? 0}
-              subtitle={t("attentionItemsSubtitle")}
+              count={totalOperationalAttentionCount}
+              subtitle={
+                overview && totalOperationalAttentionCount > overview.attentionItemsPreview.length
+                  ? locale === "vi"
+                    ? `Đang hiển thị ${overview.attentionItemsPreview.length} / ${totalOperationalAttentionCount} mục ưu tiên.`
+                    : `Showing ${overview.attentionItemsPreview.length} of ${totalOperationalAttentionCount} urgent items.`
+                  : t("attentionItemsSubtitle")
+              }
             />
             {loading && !overview ? (
               <SkeletonLines rows={2} label={t("loadingMetrics")} />
@@ -453,32 +521,37 @@ export function OperationsDashboardPage({
               />
             ) : (
               <ul className="sf-ed-list">
-                {overview.attentionItemsPreview.map((item) => (
-                  <li key={`${item.category}-${item.entityId}`} className="sf-ed-row">
-                    <div className="sf-ed-row-main">
-                      <div className="sf-attention-header">
-                        <StatusBadge tone={statusTone(item.severity)}>
-                          {severityLabel(item.severity)}
-                        </StatusBadge>
-                        <span className="sf-attention-category">
-                          {attentionCategoryLabel(item.category)}
+                {overview.attentionItemsPreview.map((item) => {
+                  const canInspect = canInspectTargetTab(item.targetTab);
+                  return (
+                    <li key={`${item.category}-${item.entityId}`} className="sf-ed-row">
+                      <div className="sf-ed-row-main">
+                        <div className="sf-attention-header">
+                          <StatusBadge tone={statusTone(item.severity)}>
+                            {severityLabel(item.severity)}
+                          </StatusBadge>
+                          <span className="sf-attention-category">
+                            {attentionCategoryLabel(item.category)}
+                          </span>
+                        </div>
+                        <span className="sf-attention-detail">
+                          {item.title} — {item.detail}
                         </span>
                       </div>
-                      <span className="sf-attention-detail">
-                        {item.title} — {item.detail}
-                      </span>
-                    </div>
-                    <div className="sf-ed-row-action">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => onNavigateTab(item.targetTab)}
-                      >
-                        {t("inspectBtn")}
-                      </Button>
-                    </div>
-                  </li>
-                ))}
+                      {canInspect && (
+                        <div className="sf-ed-row-action">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => onNavigateTab(item.targetTab)}
+                          >
+                            {t("inspectBtn")}
+                          </Button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Card>
