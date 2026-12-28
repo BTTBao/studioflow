@@ -393,23 +393,8 @@ export function BookingInquiriesPage({
                     key={item.id}
                     type="button"
                     data-testid={`inquiry-row-${item.inquiryCode}`}
+                    className={`sf-inquiry-item${isSelected ? " is-selected" : ""}`}
                     onClick={() => setSelectedId(item.id)}
-                    style={{
-                      textAlign: "left",
-                      width: "100%",
-                      padding: "0.8rem 0.9rem",
-                      borderRadius: "10px",
-                      border: isSelected
-                        ? "1.5px solid var(--sf-primary)"
-                        : "1px solid var(--sf-border, #e2e8f0)",
-                      background: isSelected
-                        ? "var(--sf-brand-soft, #eff4fb)"
-                        : "#ffffff",
-                      cursor: "pointer",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "0.3rem",
-                    }}
                   >
                     <div
                       style={{
@@ -417,6 +402,7 @@ export function BookingInquiriesPage({
                         justifyContent: "space-between",
                         alignItems: "center",
                         gap: "0.5rem",
+                        width: "100%",
                       }}
                     >
                       <strong style={{ fontSize: "0.9rem", color: "var(--sf-ink)" }}>
@@ -483,7 +469,10 @@ export function BookingInquiriesPage({
                 <div>
                   <div style={{ fontSize: "0.76rem", color: "#64748b" }}>Số điện thoại</div>
                   <div style={{ fontWeight: 500 }}>
-                    <a href={`tel:${detail.customerPhone.replace(/\s+/g, "")}`}>
+                    <a
+                      className="sf-inquiry-phone-link"
+                      href={`tel:${detail.customerPhone.replace(/\s+/g, "")}`}
+                    >
                       {detail.customerPhone}
                     </a>
                   </div>

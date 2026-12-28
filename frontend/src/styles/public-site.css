@@ -310,6 +310,7 @@
   padding-top: 0.5rem;
 }
 
+.ps-site .ps-btn-primary,
 .ps-btn-primary {
   display: inline-flex;
   align-items: center;
@@ -328,10 +329,15 @@
   transition: opacity 150ms ease;
 }
 
-.ps-btn-primary:hover {
+.ps-site .ps-btn-primary:hover:not(:disabled),
+.ps-btn-primary:hover:not(:disabled) {
+  background: var(--ps-primary);
+  color: var(--ps-primary-fg);
+  border-color: var(--ps-primary);
   opacity: 0.9;
 }
 
+.ps-site .ps-btn-outline,
 .ps-btn-outline {
   display: inline-flex;
   align-items: center;
@@ -350,8 +356,10 @@
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 
-.ps-btn-outline:hover {
+.ps-site .ps-btn-outline:hover:not(:disabled),
+.ps-btn-outline:hover:not(:disabled) {
   border-color: var(--ps-primary);
+  color: var(--ps-ink);
   background: color-mix(in srgb, var(--ps-primary) 5%, transparent);
 }
 

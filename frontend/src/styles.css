@@ -4322,6 +4322,78 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
   align-items: start;
 }
 
+.sf-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 34px;
+  padding: 0.38rem 0.85rem;
+  border-radius: var(--sf-radius-pill, 999px);
+  border: 1px solid var(--sf-border, #dbe3ee);
+  background: var(--sf-surface-elevated, #ffffff);
+  color: var(--sf-text-secondary, #475569);
+  font-size: 0.82rem;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.sf-chip-btn:hover:not(:disabled) {
+  background: var(--sf-surface-hover, #f5f8fc);
+  border-color: var(--sf-primary-border, var(--sf-primary));
+  color: var(--sf-ink, #243247);
+}
+
+.sf-chip-btn.is-active,
+.sf-chip-btn.is-active:hover:not(:disabled) {
+  background: var(--sf-primary);
+  border-color: var(--sf-primary);
+  color: var(--sf-primary-fg, #ffffff);
+}
+
+.sf-inquiry-item {
+  text-align: left;
+  width: 100%;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--sf-radius-md, 10px);
+  border: 1px solid var(--sf-border, #e2e8f0);
+  background: var(--sf-surface-elevated, #ffffff);
+  color: var(--sf-ink, #243247);
+  box-shadow: none;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0.3rem;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.sf-inquiry-item:hover:not(:disabled) {
+  background: var(--sf-surface-hover, #f5f8fc);
+  border-color: var(--sf-primary-border, var(--sf-primary));
+  color: var(--sf-ink, #243247);
+}
+
+.sf-inquiry-item.is-selected,
+.sf-inquiry-item.is-selected:hover:not(:disabled) {
+  border: 1.5px solid var(--sf-primary);
+  background: var(--sf-brand-soft, #eff4fb);
+  color: var(--sf-ink, #243247);
+}
+
+.sf-inquiry-phone-link {
+  color: var(--sf-primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.sf-inquiry-phone-link:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 960px) {
   .sf-inquiry-split {
     grid-template-columns: 1fr;
