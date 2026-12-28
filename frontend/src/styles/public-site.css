@@ -1883,13 +1883,695 @@
   .ps-btn-outline,
   .ps-svc-option,
   .ps-slot-pill,
-  .ps-copy-btn {
+  .ps-copy-btn,
+  .ps-costume-img,
+  .ps-pill,
+  .ps-size-pill {
     transition: none;
   }
-  .ps-gallery-btn:hover img {
+  .ps-gallery-btn:hover img,
+  .ps-costume-media-btn:hover .ps-costume-img {
     transform: none;
   }
   .ps-spinner {
     animation: none;
+  }
+}
+
+/* ============================================================================
+   Batch C4 — Editorial Public DressRent Catalog & Rental Inquiry
+   ============================================================================ */
+
+.ps-costume-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.ps-costume-search-wrap {
+  max-width: 460px;
+  width: 100%;
+}
+
+.ps-costume-search-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0.72rem 1rem;
+  border: 1px solid var(--ps-border);
+  border-radius: 6px;
+  background: var(--ps-card);
+  color: var(--ps-ink);
+  font-family: var(--ps-font-body);
+  font-size: 0.94rem;
+}
+
+.ps-costume-search-input:focus {
+  outline: none;
+  border-color: var(--ps-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ps-primary) 14%, transparent);
+}
+
+.ps-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ps-root .ps-pill {
+  min-height: 38px;
+  padding: 0.42rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-card);
+  color: var(--ps-ink);
+  font-family: var(--ps-font-body);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.ps-root .ps-pill:hover {
+  border-color: var(--ps-primary);
+  color: var(--ps-primary);
+}
+
+.ps-root .ps-pill.is-active {
+  background: var(--ps-primary);
+  border-color: var(--ps-primary);
+  color: var(--ps-primary-fg);
+}
+
+.ps-costume-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.75rem;
+}
+
+.ps-costume-skeleton {
+  aspect-ratio: 3 / 4;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ps-primary) 7%, #eae6df);
+}
+
+.ps-costume-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--ps-card);
+  border: 1px solid var(--ps-border-soft);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.ps-root .ps-costume-media-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: color-mix(in srgb, var(--ps-primary) 6%, #eae6df);
+  cursor: pointer;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+}
+
+.ps-costume-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+  transition: transform 360ms ease;
+}
+
+.ps-costume-media-btn:hover .ps-costume-img {
+  transform: scale(1.03);
+}
+
+.ps-costume-placeholder {
+  width: 100%;
+  height: 100%;
+  min-height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  font-family: var(--ps-font-display);
+  font-size: 1.35rem;
+  color: var(--ps-muted);
+  text-align: center;
+}
+
+.ps-costume-body {
+  padding: 1.15rem 1.25rem 1.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1;
+}
+
+.ps-costume-cat {
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ps-muted);
+}
+
+.ps-costume-title {
+  margin: 0;
+  font-family: var(--ps-font-display);
+  font-size: 1.32rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.ps-root .ps-costume-title-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--ps-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ps-root .ps-costume-title-btn:hover {
+  color: var(--ps-primary);
+}
+
+.ps-costume-meta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.ps-costume-price {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ps-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-costume-price-muted {
+  font-size: 0.88rem;
+  color: var(--ps-muted);
+}
+
+.ps-size-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+
+.ps-size-chip {
+  font-size: 0.76rem;
+  font-weight: 500;
+  padding: 0.16rem 0.52rem;
+  border-radius: 4px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-surface);
+  color: var(--ps-ink);
+}
+
+.ps-costume-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: auto;
+  padding-top: 0.65rem;
+}
+
+.ps-pagination {
+  margin-top: 2.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.ps-pagination-info {
+  font-size: 0.88rem;
+  color: var(--ps-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Costume Detail */
+.ps-costume-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 3rem;
+  align-items: start;
+}
+
+.ps-costume-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.ps-costume-main-frame {
+  aspect-ratio: 3 / 4;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ps-primary) 6%, #eae6df);
+}
+
+.ps-costume-main-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+.ps-costume-thumbs {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.ps-root .ps-costume-thumb-btn {
+  width: 72px;
+  height: 94px;
+  padding: 0;
+  border-radius: 4px;
+  border: 2px solid transparent;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--ps-surface);
+}
+
+.ps-root .ps-costume-thumb-btn.is-active {
+  border-color: var(--ps-primary);
+}
+
+.ps-costume-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ps-costume-detail-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.ps-costume-price-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 1rem 1.15rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ps-primary) 5%, var(--ps-card));
+  border: 1px solid var(--ps-border-soft);
+}
+
+.ps-costume-price-lg {
+  font-size: 1.18rem;
+  font-weight: 600;
+  color: var(--ps-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-costume-price-note {
+  font-size: 0.84rem;
+  color: var(--ps-muted);
+  line-height: 1.5;
+}
+
+.ps-costume-detail-desc {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.72;
+  color: var(--ps-ink);
+  white-space: pre-line;
+}
+
+.ps-costume-size-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.ps-costume-size-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ps-ink);
+}
+
+.ps-size-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.ps-root .ps-size-pill {
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0.45rem 0.95rem;
+  border-radius: 6px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-card);
+  color: var(--ps-ink);
+  font-family: var(--ps-font-body);
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.ps-root .ps-size-pill:hover {
+  border-color: var(--ps-primary);
+}
+
+.ps-root .ps-size-pill.is-selected {
+  border-color: var(--ps-primary);
+  background: var(--ps-primary);
+  color: var(--ps-primary-fg);
+}
+
+.ps-costume-detail-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding-top: 0.35rem;
+}
+
+.ps-costume-disclaimer {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--ps-muted);
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--ps-border-soft);
+}
+
+/* Rental Inquiry Split Editorial Layout */
+.ps-booking-editorial-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: 3rem;
+  align-items: start;
+}
+
+.ps-booking-visual-col {
+  position: sticky;
+  top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ps-booking-visual-frame {
+  aspect-ratio: 3 / 4;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ps-primary) 7%, #eae6df);
+}
+
+.ps-booking-visual-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+.ps-booking-visual-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ps-booking-visual-studio {
+  margin: 0;
+  font-family: var(--ps-font-display);
+  font-size: 1.25rem;
+  font-weight: 500;
+  color: var(--ps-ink);
+}
+
+.ps-booking-visual-note {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: var(--ps-muted);
+}
+
+.ps-booking-form-card {
+  background: var(--ps-card);
+  border: 1px solid var(--ps-border-soft);
+  border-radius: 6px;
+  padding: 2.25rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.ps-form-error {
+  padding: 0.85rem 1rem;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.ps-rental-items-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.ps-rental-items-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ps-rental-selected-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ps-rental-row-card {
+  padding: 0.9rem 1rem;
+  border-radius: 6px;
+  border: 1px solid var(--ps-border);
+  background: color-mix(in srgb, var(--ps-surface) 45%, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.ps-rental-row-fields,
+.ps-form-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.ps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.ps-field-label {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ps-ink);
+}
+
+.ps-field-hint {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ps-muted);
+}
+
+.ps-field input,
+.ps-field select,
+.ps-field textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 0.68rem 0.85rem;
+  border: 1px solid var(--ps-border);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ps-ink);
+  font-family: var(--ps-font-body);
+  font-size: 0.94rem;
+  box-sizing: border-box;
+}
+
+.ps-field textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.ps-field input:focus,
+.ps-field select:focus,
+.ps-field textarea:focus {
+  outline: none;
+  border-color: var(--ps-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ps-primary) 14%, transparent);
+}
+
+.ps-consent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--ps-muted);
+  cursor: pointer;
+}
+
+.ps-consent-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+  accent-color: var(--ps-primary);
+}
+
+/* Rental Inquiry Confirmation Card */
+.ps-confirm-card {
+  max-width: 640px;
+  margin: 0 auto;
+  background: var(--ps-card);
+  border: 1px solid var(--ps-border-soft);
+  border-radius: 8px;
+  padding: 2.5rem 2.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.ps-confirm-check {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ps-primary) 12%, #ffffff);
+  color: var(--ps-primary);
+  font-size: 1.35rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ps-confirm-title {
+  margin: 0;
+  font-family: var(--ps-font-display);
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
+  font-weight: 500;
+  color: var(--ps-ink);
+  line-height: 1.2;
+}
+
+.ps-confirm-subtitle {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.65;
+  color: var(--ps-muted);
+}
+
+.ps-confirm-code-box {
+  padding: 1rem 1.15rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ps-primary) 5%, var(--ps-surface));
+  border: 1px solid var(--ps-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ps-confirm-code-label {
+  font-size: 0.8rem;
+  color: var(--ps-muted);
+}
+
+.ps-confirm-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.ps-confirm-code {
+  font-size: 1.15rem;
+  letter-spacing: 0.03em;
+  color: var(--ps-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-confirm-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.95rem 0;
+  border-top: 1px solid var(--ps-border-soft);
+  border-bottom: 1px solid var(--ps-border-soft);
+}
+
+.ps-confirm-disclaimer {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.6;
+  color: var(--ps-muted);
+}
+
+@media (max-width: 1023px) {
+  .ps-costume-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ps-costume-detail-grid,
+  .ps-booking-editorial-grid {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+  }
+  .ps-booking-visual-col {
+    position: static;
+  }
+  .ps-booking-visual-frame {
+    aspect-ratio: auto;
+    height: 190px;
+  }
+}
+
+@media (max-width: 768px) {
+  .ps-costume-grid {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+  .ps-rental-row-fields,
+  .ps-form-two-col {
+    grid-template-columns: 1fr;
+  }
+  .ps-booking-form-card {
+    padding: 1.45rem 1.15rem;
+  }
+  .ps-confirm-card {
+    padding: 1.65rem 1.2rem;
+  }
+  .ps-field input,
+  .ps-field select,
+  .ps-field textarea,
+  .ps-costume-search-input {
+    font-size: 1rem;
+  }
+  .ps-costume-detail-cta .ps-btn-primary,
+  .ps-costume-detail-cta .ps-btn-outline {
+    width: 100%;
   }
 }

@@ -2086,6 +2086,75 @@ export class StudioFlowClient {
       { method: "POST" },
     );
   }
+
+  // Batch C4: Owner Public Costume Catalog & Staff Rental Inquiries
+  listOwnerPublicCostumes(): Promise<OwnerPublicCostumeListingDTO[]> {
+    return this.request("/api/v1/public-site/costumes");
+  }
+
+  upsertOwnerPublicCostume(
+    productId: string,
+    payload: UpsertPublicCostumeListingPayload,
+  ): Promise<OwnerPublicCostumeListingDTO> {
+    return this.request(`/api/v1/public-site/costumes/${productId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listRentalInquiries(options?: {
+    status?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<StaffRentalInquiryListDTO> {
+    const params = new URLSearchParams();
+    if (options?.status) params.set("status", options.status);
+    if (options?.search) params.set("search", options.search);
+    if (options?.limit) params.set("limit", String(options.limit));
+    if (options?.offset) params.set("offset", String(options.offset));
+    const qs = params.toString();
+    return this.request(`/api/v1/rental/inquiries${qs ? `?${qs}` : ""}`);
+  }
+
+  getRentalInquiryDetail(inquiryId: string): Promise<StaffRentalInquiryDTO> {
+    return this.request(`/api/v1/rental/inquiries/${inquiryId}`);
+  }
+
+  updateRentalInquiry(
+    inquiryId: string,
+    payload: {
+      expectedVersion: number;
+      status?: "new" | "contacting" | "rejected" | "cancelled";
+      assignedStaffUserId?: string | null;
+      consultationNotes?: string | null;
+      rejectionReason?: string | null;
+    },
+  ): Promise<StaffRentalInquiryDTO> {
+    return this.request(`/api/v1/rental/inquiries/${inquiryId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  convertRentalInquiryToDraftOrder(
+    inquiryId: string,
+    payload: {
+      expectedVersion: number;
+      existingCustomerId?: string | null;
+      startsAt: string;
+      endsAt: string;
+      assetIds: string[];
+      notes?: string | null;
+    },
+    idempotencyKey: string,
+  ): Promise<ConvertRentalInquiryToDraftOrderDTO> {
+    return this.request(`/api/v1/rental/inquiries/${inquiryId}/convert-to-draft-order`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -2983,6 +3052,8 @@ export interface PublicStudioSiteDTO {
   publishedAt: string | null;
   portfolio: PublicPortfolioItemDTO[];
   services: PublicServicePackageDTO[];
+  hasPublicCostumes?: boolean;
+  publicCostumeCount?: number;
 }
 
 export function resolvePublicApiUrl(relativePath: string): string {
@@ -3409,4 +3480,272 @@ export async function openCustomerJourneyAlbumSession(
     );
   }
   return (await res.json()) as JourneyAlbumOpenSessionDTO;
+}
+
+// ============================================================================
+// Batch C4: Public DressRent Costume Catalog & Rental Inquiry DTOs / Helpers
+// ============================================================================
+
+export type ReferencePriceUnit = "per_day" | "per_session" | "per_event";
+
+export interface OwnerCostumeSizeOptionDTO {
+  variantId: string;
+  sizeLabel: string;
+  color: string;
+}
+
+export interface OwnerPublicCostumeListingDTO {
+  productId: string;
+  productSku: string;
+  productName: string;
+  productIsActive: boolean;
+  categoryName: string | null;
+  categorySlug: string | null;
+  availableSizes: OwnerCostumeSizeOptionDTO[];
+  listingId: string | null;
+  publicSlug: string | null;
+  isPublished: boolean;
+  showReferencePrice: boolean;
+  referencePriceVnd: number | null;
+  referencePriceUnit: ReferencePriceUnit;
+  publicTitle: string | null;
+  publicDescription: string | null;
+  coverAssetId: string | null;
+  galleryAssetIds: string[];
+  displayOrder: number;
+  updatedAt: string | null;
+}
+
+export interface UpsertPublicCostumeListingPayload {
+  publicSlug: string;
+  isPublished: boolean;
+  showReferencePrice: boolean;
+  referencePriceVnd?: number | null;
+  referencePriceUnit?: ReferencePriceUnit;
+  publicTitle?: string | null;
+  publicDescription?: string | null;
+  coverAssetId?: string | null;
+  galleryAssetIds?: string[];
+  displayOrder?: number;
+}
+
+export interface PublicCostumeSizeOptionDTO {
+  sizeLabel: string;
+  color: string;
+}
+
+export interface PublicCostumeCategoryDTO {
+  slug: string;
+  name: string;
+  itemCount: number;
+}
+
+export interface PublicCostumeListingDTO {
+  publicSlug: string;
+  title: string;
+  categoryName: string | null;
+  categorySlug: string | null;
+  description: string | null;
+  availableSizes: PublicCostumeSizeOptionDTO[];
+  referencePriceVnd: number | null;
+  referencePriceUnit: ReferencePriceUnit;
+  showReferencePrice: boolean;
+  coverImageUrl: string | null;
+  galleryImageUrls: string[];
+  displayOrder: number;
+}
+
+export interface PublicCostumeCatalogDTO {
+  studioSlug: string;
+  studioDisplayName: string;
+  items: PublicCostumeListingDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  categories: PublicCostumeCategoryDTO[];
+}
+
+export interface PublicRentalInquiryItemPayload {
+  costumeSlug: string;
+  preferredSizeLabel?: string | null;
+  preferredColor?: string | null;
+  quantity?: number;
+}
+
+export interface CreatePublicRentalInquiryPayload {
+  items: PublicRentalInquiryItemPayload[];
+  requestedStartDate: string;
+  requestedEndDate: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string | null;
+  customerNotes?: string | null;
+  privacyConsentAccepted: boolean;
+  website?: string;
+}
+
+export interface PublicRentalInquiryReceiptItemDTO {
+  costumeSlug: string;
+  productName: string;
+  preferredSizeLabel: string | null;
+  preferredColor: string | null;
+  quantity: number;
+}
+
+export interface PublicRentalInquiryReceiptDTO {
+  inquiryCode: string;
+  status: string;
+  studioDisplayName: string;
+  items: PublicRentalInquiryReceiptItemDTO[];
+  requestedStartDate: string;
+  requestedEndDate: string;
+  createdAt: string;
+  disclaimer: string;
+}
+
+export interface StaffRentalInquiryItemDTO {
+  id: string;
+  productId: string;
+  publicSlugSnapshot: string;
+  productNameSnapshot: string;
+  preferredSizeLabel: string | null;
+  preferredColor: string | null;
+  quantity: number;
+}
+
+export interface CandidatePhysicalAssetDTO {
+  assetId: string;
+  productId: string;
+  assetCode: string;
+  sizeLabel: string | null;
+  color: string | null;
+  conditionGrade: string;
+  lifecycleStatus: string;
+  custodyStatus: string;
+  isAvailableForWindow: boolean;
+  unavailableReason: string | null;
+}
+
+export interface StaffRentalInquiryDTO {
+  id: string;
+  inquiryCode: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string | null;
+  requestedStartDate: string;
+  requestedEndDate: string;
+  customerNotes: string | null;
+  status: "new" | "contacting" | "converted" | "rejected" | "cancelled";
+  assignedStaffUserId: string | null;
+  assignedStaffName: string | null;
+  consultationNotes: string | null;
+  rejectionReason: string | null;
+  linkedCustomerId: string | null;
+  linkedRentalOrderId: string | null;
+  linkedRentalOrderCode: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  items: StaffRentalInquiryItemDTO[];
+  matchingCustomers: MatchingCustomerCandidateDTO[];
+  candidateAssets: CandidatePhysicalAssetDTO[];
+}
+
+export interface StaffRentalInquiryListDTO {
+  items: StaffRentalInquiryDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  countsByStatus: Record<string, number>;
+}
+
+export interface ConvertRentalInquiryToDraftOrderDTO {
+  inquiry: StaffRentalInquiryDTO;
+  rentalOrderId: string;
+  orderCode: string;
+  orderStatus: string;
+  customerId: string;
+  createdNewCustomer: boolean;
+  draftItemCount: number;
+}
+
+/**
+ * Strictly unauthenticated public costume catalog fetch (credentials: "omit").
+ */
+export async function fetchPublicCostumeCatalog(
+  slug: string,
+  options?: { search?: string; category?: string; limit?: number; offset?: number },
+  signal?: AbortSignal,
+): Promise<PublicCostumeCatalogDTO> {
+  const params = new URLSearchParams();
+  if (options?.search && options.search.trim()) params.set("search", options.search.trim());
+  if (options?.category && options.category !== "all") params.set("category", options.category);
+  params.set("limit", String(options?.limit ?? 12));
+  params.set("offset", String(options?.offset ?? 0));
+  const res = await fetch(
+    `${studioFlowClient.getApiBaseUrl()}/api/v1/public/studios/${encodeURIComponent(slug)}/costumes?${params.toString()}`,
+    {
+      method: "GET",
+      credentials: "omit",
+      headers: { Accept: "application/json" },
+      signal,
+    },
+  );
+  if (!res.ok) {
+    throw new Error(`Không thể tải danh mục trang phục (${res.status})`);
+  }
+  return (await res.json()) as PublicCostumeCatalogDTO;
+}
+
+export async function fetchPublicCostumeDetail(
+  slug: string,
+  costumeSlug: string,
+  signal?: AbortSignal,
+): Promise<PublicCostumeListingDTO> {
+  const res = await fetch(
+    `${studioFlowClient.getApiBaseUrl()}/api/v1/public/studios/${encodeURIComponent(slug)}/costumes/${encodeURIComponent(costumeSlug)}`,
+    {
+      method: "GET",
+      credentials: "omit",
+      headers: { Accept: "application/json" },
+      signal,
+    },
+  );
+  if (!res.ok) {
+    throw new Error(`Không tìm thấy thông tin trang phục (${res.status})`);
+  }
+  return (await res.json()) as PublicCostumeListingDTO;
+}
+
+export async function submitPublicRentalInquiry(
+  slug: string,
+  payload: CreatePublicRentalInquiryPayload,
+  idempotencyKey: string,
+): Promise<PublicRentalInquiryReceiptDTO> {
+  const res = await fetch(
+    `${studioFlowClient.getApiBaseUrl()}/api/v1/public/studios/${encodeURIComponent(slug)}/rental-inquiries`,
+    {
+      method: "POST",
+      credentials: "omit",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    let code = "RENTAL_INQUIRY_SUBMIT_FAILED";
+    let message = `Không thể gửi yêu cầu thuê trang phục (${res.status})`;
+    try {
+      const body = (await res.json()) as ApiErrorBody;
+      if (body.error?.code) code = body.error.code;
+      if (body.error?.message) message = body.error.message;
+    } catch {
+      // Ignore non-JSON body
+    }
+    throw new PublicInquirySubmitError(message, res.status, code);
+  }
+  return (await res.json()) as PublicRentalInquiryReceiptDTO;
 }

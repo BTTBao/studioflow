@@ -23,6 +23,7 @@ import { OperationsDashboardPage } from "./pages/OperationsDashboardPage";
 import { PhotoDeliveryPage } from "./pages/PhotoDeliveryPage";
 import { PhotoProductionBoardPage } from "./pages/PhotoProductionBoardPage";
 import { PublicWebsiteSettingsPage } from "./pages/PublicWebsiteSettingsPage";
+import { RentalInquiriesPage } from "./pages/RentalInquiriesPage";
 import { RentalPolicyPage } from "./pages/RentalPolicyPage";
 import { ServiceBookingsPage } from "./pages/ServiceBookingsPage";
 import { ServicePackagesPage } from "./pages/ServicePackagesPage";
@@ -143,6 +144,9 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
   }
   if (has("public_inquiry:read")) {
     bookingViews.push({ id: "inquiries", labelKey: "tabInquiries" });
+  }
+  if (has("rental.inquiry:read")) {
+    bookingViews.push({ id: "rental_inquiries", labelKey: "tabRentalInquiries" });
   }
   if (has("studio.booking:read") && role !== "cashier") {
     bookingViews.push({ id: "studio", labelKey: "tabStudio" });
@@ -839,6 +843,12 @@ function StudioFlowShell() {
                   client={client}
                   permissions={tenantCtx.permissions}
                   onOpenBookings={() => navigateToView("service_bookings")}
+                />
+              ) : activeView === "rental_inquiries" ? (
+                <RentalInquiriesPage
+                  client={client}
+                  permissions={tenantCtx.permissions}
+                  onOpenDraftOrders={() => navigateToView("orders")}
                 />
               ) : activeView === "studio" ? (
                 <StudioSchedulingPage client={client} permissions={tenantCtx.permissions} />
