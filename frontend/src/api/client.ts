@@ -1354,6 +1354,7 @@ export class StudioFlowClient {
     endsAt: string;
     resourceType?: StudioResourceType;
     resourceId?: string;
+    signal?: AbortSignal;
   }): Promise<StudioAvailabilityCalendarDTO> {
     const params = new URLSearchParams({
       startsAt: options.startsAt,
@@ -1361,7 +1362,9 @@ export class StudioFlowClient {
     });
     if (options.resourceType) params.set("resourceType", options.resourceType);
     if (options.resourceId) params.set("resourceId", options.resourceId);
-    return this.request(`/api/v1/studio/availability?${params.toString()}`);
+    return this.request(`/api/v1/studio/availability?${params.toString()}`, {
+      signal: options.signal,
+    });
   }
 
   // Batch P10-A: Studio Service Packages
@@ -1455,17 +1458,24 @@ export class StudioFlowClient {
     return this.request(`/api/v1/studio/packages/${packageId}/preview${qs}`);
   }
 
-  // Batch P10-B: Studio Service Bookings
+  // Batch P10-B + MVP v0.3: Studio Service Bookings (with optional half-open date-range overlap)
   listServiceBookings(options?: {
     status?: ServiceBookingStatus;
+    startsAt?: string;
+    endsAt?: string;
     limit?: number;
     offset?: number;
+    signal?: AbortSignal;
   }): Promise<PaginatedResponse<ServiceBookingDTO>> {
     const params = new URLSearchParams();
     if (options?.status) params.set("status", options.status);
+    if (options?.startsAt) params.set("startsAt", options.startsAt);
+    if (options?.endsAt) params.set("endsAt", options.endsAt);
     params.set("limit", String(options?.limit ?? 50));
     params.set("offset", String(options?.offset ?? 0));
-    return this.request(`/api/v1/studio/service-bookings?${params.toString()}`);
+    return this.request(`/api/v1/studio/service-bookings?${params.toString()}`, {
+      signal: options?.signal,
+    });
   }
 
   createServiceBooking(
