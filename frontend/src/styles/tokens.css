@@ -1,0 +1,100 @@
+/* ==========================================================================
+   StudioFlow Design Tokens (Phase 1 — Calm Editorial Studio Operations)
+   Preserves multi-tenant branding contract:
+   --sf-primary, --sf-primary-fg, --sf-accent, --sf-accent-fg, --sf-surface, --sf-text
+   ========================================================================== */
+
+:root {
+  /* Tenant-brandable core tokens (overridden at runtime via BrandingProvider) */
+  --sf-primary: #1f3a5f;
+  --sf-primary-fg: #ffffff;
+  --sf-accent: #b45309;
+  --sf-accent-fg: #ffffff;
+  --sf-surface: #f8fafc;
+  --sf-text: #0f172a;
+  --sf-surface-fg: #0f172a;
+
+  /* Derived tenant-safe brand tints */
+  --sf-primary-hover: color-mix(in srgb, var(--sf-primary) 88%, #000000);
+  --sf-primary-soft: color-mix(in srgb, var(--sf-primary) 9%, #ffffff);
+  --sf-primary-soft-hover: color-mix(in srgb, var(--sf-primary) 14%, #ffffff);
+  --sf-primary-border: color-mix(in srgb, var(--sf-primary) 24%, #ffffff);
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 10%, #ffffff);
+  --sf-focus-ring: color-mix(in srgb, var(--sf-primary) 26%, transparent);
+
+  /* Neutral surface & ink hierarchy */
+  --sf-surface-elevated: #ffffff;
+  --sf-surface-subtle: #f1f5f9;
+  --sf-surface-hover: #f8fafc;
+  --sf-text-secondary: #334155;
+  --sf-muted: #475569;
+  --sf-border: #e2e8f0;
+  --sf-border-strong: #cbd5e1;
+
+  /* Semantic status tokens (WCAG AA >= 4.5:1) */
+  --sf-neutral-bg: #f1f5f9;
+  --sf-neutral-fg: #334155;
+  --sf-neutral-border: #cbd5e1;
+  --sf-neutral-dot: #64748b;
+
+  --sf-info-bg: #eff6ff;
+  --sf-info-fg: #1d4ed8;
+  --sf-info-border: #bfdbfe;
+  --sf-info-dot: #2563eb;
+
+  --sf-success-bg: #ecfdf5;
+  --sf-success-fg: #047857;
+  --sf-success-border: #a7f3d0;
+  --sf-success-dot: #059669;
+
+  --sf-warning-bg: #fffbeb;
+  --sf-warning-fg: #b45309;
+  --sf-warning-border: #fde68a;
+  --sf-warning-dot: #d97706;
+
+  --sf-danger-bg: #fef2f2;
+  --sf-danger-fg: #b91c1c;
+  --sf-danger-border: #fecaca;
+  --sf-danger-dot: #dc2626;
+
+  /* Typography */
+  --sf-font-sans:
+    "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --sf-text-xs: 0.75rem;
+  --sf-text-sm: 0.875rem;
+  --sf-text-base: 0.9375rem;
+  --sf-text-lg: 1.0625rem;
+  --sf-text-xl: 1.25rem;
+  --sf-text-2xl: 1.5rem;
+
+  /* Spacing scale (4px / 8px rhythm) */
+  --sf-space-1: 0.25rem;
+  --sf-space-2: 0.5rem;
+  --sf-space-3: 0.75rem;
+  --sf-space-4: 1rem;
+  --sf-space-5: 1.25rem;
+  --sf-space-6: 1.5rem;
+  --sf-space-8: 2rem;
+
+  /* Radii */
+  --sf-radius-sm: 0.375rem;
+  --sf-radius-md: 0.5rem;
+  --sf-radius-lg: 0.75rem;
+  --sf-radius-pill: 9999px;
+
+  /* Elevation */
+  --sf-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --sf-shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+  --sf-shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.18);
+
+  /* Layout metrics */
+  --sf-topbar-height: 58px;
+  --sf-sidebar-width: 248px;
+  --sf-sidebar-collapsed-width: 68px;
+  --sf-workspace-max-width: 1200px;
+
+  /* Transitions (explicit properties only — never transition: all) */
+  --sf-transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+}
