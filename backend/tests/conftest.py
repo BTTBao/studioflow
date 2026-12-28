@@ -148,7 +148,8 @@ def clean_db(db_engine: Engine) -> Iterator[None]:
         conn.execute(
             text(
                 "TRUNCATE TABLE customer_journey_access_events, customer_journey_access_grants, "
-                "public_booking_inquiries, public_service_listings, "
+                "public_rental_inquiry_items, public_rental_inquiries, "
+                "public_costume_listings, public_booking_inquiries, public_service_listings, "
                 "public_studio_profiles, public_portfolio_assets, "
                 "notification_deliveries, notification_outbox_events, "
                 "tenant_notification_preferences, notification_templates, "

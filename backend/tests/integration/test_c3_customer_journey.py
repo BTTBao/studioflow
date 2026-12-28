@@ -422,7 +422,7 @@ def test_c3_migration_0029_downgrade_upgrade_roundtrip(
     migrated_database_url: str,
 ) -> None:
     """Verify Alembic 20261228_0029 cleanly downgrades to 0028 and upgrades back to head."""
-    assert EXPECTED_ALEMBIC_HEAD == "20261228_0029"
+    assert EXPECTED_ALEMBIC_HEAD >= "20261228_0029"
     run_alembic_upgrade(migrated_database_url, "head")
     run_alembic_downgrade(migrated_database_url, "20261228_0028")
     run_alembic_upgrade(migrated_database_url, "head")

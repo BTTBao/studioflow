@@ -193,3 +193,5 @@ class PublicStudioSiteResponse(_CamelModel):
     published_at: datetime | None = Field(default=None, alias="publishedAt")
     portfolio: list[PublicPortfolioItemView] = Field(default_factory=list)
     services: list[PublicServicePackageView] = Field(default_factory=list)
+    has_public_costumes: bool = Field(default=False, alias="hasPublicCostumes")
+    public_costume_count: int = Field(default=0, alias="publicCostumeCount")

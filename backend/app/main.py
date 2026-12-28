@@ -31,6 +31,10 @@ from app.modules.public_site.inquiry_router import (
     inquiry_manage_router,
     inquiry_public_router,
 )
+from app.modules.public_site.rental_inquiry_router import (
+    rental_inquiry_manage_router,
+    rental_inquiry_public_router,
+)
 from app.modules.public_site.router import (
     manage_router as public_site_manage_router,
 )
@@ -53,7 +57,7 @@ from app.modules.studio_services.router import (
 )
 from app.modules.tenancy.router import router as tenancy_router
 
-EXPECTED_ALEMBIC_HEAD = "20261228_0029"
+EXPECTED_ALEMBIC_HEAD = "20261228_0031"
 
 
 def _probe_notification_outbox(app: FastAPI) -> dict[str, int | bool]:
@@ -187,6 +191,8 @@ def create_app(
     app.include_router(public_site_read_router)
     app.include_router(inquiry_manage_router)
     app.include_router(inquiry_public_router)
+    app.include_router(rental_inquiry_manage_router)
+    app.include_router(rental_inquiry_public_router)
     app.include_router(customer_journey_staff_router)
     app.include_router(customer_journey_portal_router)
     if include_phase0_spike_router:

@@ -13,6 +13,18 @@ from app.core.coordination import RateLimiterProtocol
 from app.core.errors import RateLimitExceededError
 from app.db.session import get_db
 from app.modules.photo_delivery.storage import PhotoStorageAdapter
+from app.modules.public_site.costume_schemas import (
+    OwnerPublicCostumeListingResponse,
+    PublicCostumeCatalogResponse,
+    PublicCostumeListingView,
+    UpsertPublicCostumeListingRequest,
+)
+from app.modules.public_site.costume_service import (
+    get_published_costume_detail_by_slug,
+    list_owner_public_costumes,
+    list_published_costumes_by_slug,
+    upsert_owner_public_costume,
+)
 from app.modules.public_site.schemas import (
     OwnerPortfolioAssetResponse,
     OwnerPublicServiceListingResponse,
@@ -328,6 +340,40 @@ def put_manage_public_service(
     return upsert_owner_public_service(db, ctx, package_id=package_id, payload=payload)
 
 
+@manage_router.get(
+    "/costumes",
+    response_model=list[OwnerPublicCostumeListingResponse],
+    status_code=status.HTTP_200_OK,
+)
+def get_owner_public_costumes(
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[OwnerPublicCostumeListingResponse]:
+    return list_owner_public_costumes(db, ctx)
+
+
+@manage_router.put(
+    "/costumes/{product_id}",
+    response_model=OwnerPublicCostumeListingResponse,
+    status_code=status.HTTP_200_OK,
+)
+def put_owner_public_costume(
+    product_id: UUID,
+    payload: UpsertPublicCostumeListingRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> OwnerPublicCostumeListingResponse:
+    return upsert_owner_public_costume(
+        db, ctx, product_id=product_id, payload=payload
+    )
+
+
 # ---------------------------------------------------------------------------
 # Unauthenticated Read-Only Public Endpoints (/api/v1/public/studios/*)
 # ---------------------------------------------------------------------------
@@ -369,6 +415,56 @@ def get_public_service_detail(
         db,
         raw_slug=slug,
         raw_service_slug=service_slug,
+    )
+
+
+@public_router.get(
+    "/{slug}/costumes",
+    response_model=PublicCostumeCatalogResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_public_costume_catalog(
+    slug: str,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    category: Annotated[str | None, Query(max_length=120)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 12,
+    offset: Annotated[int, Query(ge=0, le=5000)] = 0,
+) -> PublicCostumeCatalogResponse:
+    apply_public_site_rate_limit(request, "public_site_read")
+    for k, v in _PUBLIC_SECURITY_HEADERS.items():
+        response.headers[k] = v
+    return list_published_costumes_by_slug(
+        db,
+        raw_slug=slug,
+        search=search,
+        category_slug=category,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@public_router.get(
+    "/{slug}/costumes/{costume_slug}",
+    response_model=PublicCostumeListingView,
+    status_code=status.HTTP_200_OK,
+)
+def get_public_costume_detail(
+    slug: str,
+    costume_slug: str,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PublicCostumeListingView:
+    apply_public_site_rate_limit(request, "public_site_read")
+    for k, v in _PUBLIC_SECURITY_HEADERS.items():
+        response.headers[k] = v
+    return get_published_costume_detail_by_slug(
+        db,
+        raw_slug=slug,
+        raw_costume_slug=costume_slug,
     )
 
 

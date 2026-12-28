@@ -1,9 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type {
   OwnerPortfolioAssetDTO,
+  OwnerPublicCostumeListingDTO,
   OwnerPublicServiceListingDTO,
   OwnerPublicStudioProfileDTO,
   PublicStudioSiteDTO,
+  ReferencePriceUnit,
   StudioFlowClient,
 } from "../api/client";
 import {
@@ -49,6 +51,23 @@ export function PublicWebsiteSettingsPage({
   const [profile, setProfile] = useState<OwnerPublicStudioProfileDTO | null>(null);
   const [assets, setAssets] = useState<OwnerPortfolioAssetDTO[]>([]);
   const [services, setServices] = useState<OwnerPublicServiceListingDTO[]>([]);
+  const [costumes, setCostumes] = useState<OwnerPublicCostumeListingDTO[]>([]);
+  const [costumeDrafts, setCostumeDrafts] = useState<
+    Record<
+      string,
+      {
+        publicSlug: string;
+        isPublished: boolean;
+        showReferencePrice: boolean;
+        referencePriceVnd: string;
+        referencePriceUnit: ReferencePriceUnit;
+        publicTitle: string;
+        publicDescription: string;
+        coverAssetId: string;
+        displayOrder: number;
+      }
+    >
+  >({});
   const [thumbBlobs, setThumbBlobs] = useState<Record<string, string>>({});
   const blobUrlsRef = useRef<string[]>([]);
 
@@ -165,15 +184,17 @@ export function PublicWebsiteSettingsPage({
     setLoading(true);
     setError(null);
     try {
-      const [prof, assetList, svcList] = await Promise.all([
+      const [prof, assetList, svcList, costumeList] = await Promise.all([
         client.getPublicSiteProfile(),
         client.listPublicPortfolioAssets(),
         client.listOwnerPublicServices(),
+        client.listOwnerPublicCostumes(),
       ]);
       setProfile(prof);
       hydrateProfileForm(prof);
       setAssets(assetList);
       setServices(svcList);
+      setCostumes(costumeList);
       const nextSvcDrafts: typeof svcDrafts = {};
       for (const s of svcList) {
         nextSvcDrafts[s.packageId] = {
@@ -187,6 +208,23 @@ export function PublicWebsiteSettingsPage({
         };
       }
       setSvcDrafts(nextSvcDrafts);
+      const nextCostumeDrafts: typeof costumeDrafts = {};
+      for (const c of costumeList) {
+        nextCostumeDrafts[c.productId] = {
+          publicSlug:
+            c.publicSlug ??
+            c.productSku.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+          isPublished: c.isPublished,
+          showReferencePrice: c.showReferencePrice,
+          referencePriceVnd: c.referencePriceVnd !== null ? String(c.referencePriceVnd) : "",
+          referencePriceUnit: c.referencePriceUnit,
+          publicTitle: c.publicTitle ?? "",
+          publicDescription: c.publicDescription ?? "",
+          coverAssetId: c.coverAssetId ?? "",
+          displayOrder: c.displayOrder,
+        };
+      }
+      setCostumeDrafts(nextCostumeDrafts);
       void loadThumbnails(assetList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể tải cài đặt website studio.");
@@ -393,6 +431,38 @@ export function PublicWebsiteSettingsPage({
       setNotice(`Đã cập nhật hiển thị website cho gói "${updated.packageName}".`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể cập nhật gói chụp công khai.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleSaveCostumeListing(productId: string) {
+    const d = costumeDrafts[productId];
+    if (!d) return;
+    setBusyAction(`save-costume-${productId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const parsedPrice =
+        d.referencePriceVnd.trim() === "" ? null : Number(d.referencePriceVnd.trim());
+      if (parsedPrice !== null && (!Number.isInteger(parsedPrice) || parsedPrice < 0)) {
+        throw new Error("Giá thuê tham khảo phải là số nguyên không âm (VND).");
+      }
+      const updated = await client.upsertOwnerPublicCostume(productId, {
+        publicSlug: d.publicSlug.trim().toLowerCase(),
+        isPublished: d.isPublished,
+        showReferencePrice: d.showReferencePrice,
+        referencePriceVnd: parsedPrice,
+        referencePriceUnit: d.referencePriceUnit,
+        publicTitle: d.publicTitle.trim() || null,
+        publicDescription: d.publicDescription.trim() || null,
+        coverAssetId: d.coverAssetId || null,
+        displayOrder: d.displayOrder,
+      });
+      setCostumes((prev) => prev.map((c) => (c.productId === productId ? updated : c)));
+      setNotice(`Đã cập nhật hiển thị trang phục "${updated.productName}" trên website công khai.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể cập nhật hiển thị trang phục.");
     } finally {
       setBusyAction(null);
     }
@@ -1048,6 +1118,172 @@ export function PublicWebsiteSettingsPage({
                           disabled={busyAction !== null || !svc.canPublishToWebsite}
                         >
                           Lưu hiển thị gói
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          {/* 4. Public DressRent Costume Catalog Controls */}
+          <Card>
+            <SectionHeader
+              title="4. Trang phục cho thuê hiển thị trên Website (DressRent)"
+              subtitle="Mục Trang phục chỉ xuất hiện trên menu website công khai khi bạn bật ít nhất một mẫu trang phục. Số seri vật lý, trạng thái kho, lịch bảo trì và đơn thuê của khách khác tuyệt đối không được công khai."
+            />
+            {costumes.length === 0 ? (
+              <EmptyState
+                title="Chưa có mẫu trang phục nào trong danh mục"
+                description="Tạo sản phẩm và size trong mục Danh mục & Tài sản (DressRent) nếu studio cung cấp dịch vụ cho thuê trang phục."
+              />
+            ) : (
+              <div className="sf-stack" style={{ gap: "0.85rem" }}>
+                {costumes.map((item) => {
+                  const d = costumeDrafts[item.productId];
+                  if (!d) return null;
+                  return (
+                    <div
+                      key={item.productId}
+                      data-testid={`owner-public-costume-${item.productSku}`}
+                      style={{
+                        border: "1px solid var(--sf-border, #e2e8f0)",
+                        borderRadius: "10px",
+                        padding: "1rem",
+                        background: "#fff",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.75rem",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+                        <div>
+                          <strong>{item.productName}</strong>{" "}
+                          <span style={{ color: "#64748b", fontSize: "0.84rem" }}>
+                            ({item.productSku})
+                            {item.categoryName ? ` · ${item.categoryName}` : ""}
+                          </span>
+                          {item.availableSizes.length > 0 && (
+                            <div style={{ fontSize: "0.82rem", color: "#475569", marginTop: "0.15rem" }}>
+                              Các size: {Array.from(new Set(item.availableSizes.map((s) => s.sizeLabel))).join(", ")}
+                            </div>
+                          )}
+                        </div>
+                        <StatusBadge tone={item.isPublished ? "success" : "neutral"}>
+                          {item.isPublished ? "Đang công khai" : "Đang ẩn"}
+                        </StatusBadge>
+                      </div>
+
+                      <div className="sf-form-grid">
+                        <label>
+                          <span>Đường dẫn trang phục (slug)</span>
+                          <input
+                            type="text"
+                            value={d.publicSlug}
+                            onChange={(e) =>
+                              setCostumeDrafts((prev) => ({
+                                ...prev,
+                                [item.productId]: { ...d, publicSlug: e.target.value },
+                              }))
+                            }
+                          />
+                        </label>
+                        <label>
+                          <span>Ảnh đại diện (từ Portfolio đã công khai)</span>
+                          <select
+                            data-testid={`owner-costume-cover-${item.productSku}`}
+                            value={d.coverAssetId}
+                            onChange={(e) =>
+                              setCostumeDrafts((prev) => ({
+                                ...prev,
+                                [item.productId]: { ...d, coverAssetId: e.target.value },
+                              }))
+                            }
+                          >
+                            <option value="">Không chọn ảnh riêng</option>
+                            {assets.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.title || a.altText} ({a.isPublished ? "Công khai" : "Đang ẩn"})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          <span>Giá thuê tham khảo (VND)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={50000}
+                            data-testid={`owner-costume-price-input-${item.productSku}`}
+                            value={d.referencePriceVnd}
+                            placeholder="VD: 1500000"
+                            onChange={(e) =>
+                              setCostumeDrafts((prev) => ({
+                                ...prev,
+                                [item.productId]: { ...d, referencePriceVnd: e.target.value },
+                              }))
+                            }
+                          />
+                        </label>
+                        <label>
+                          <span>Đơn vị giá tham khảo</span>
+                          <select
+                            value={d.referencePriceUnit}
+                            onChange={(e) =>
+                              setCostumeDrafts((prev) => ({
+                                ...prev,
+                                [item.productId]: {
+                                  ...d,
+                                  referencePriceUnit: e.target.value as ReferencePriceUnit,
+                                },
+                              }))
+                            }
+                          >
+                            <option value="per_day">/ ngày</option>
+                            <option value="per_session">/ buổi chụp</option>
+                            <option value="per_event">/ sự kiện</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "1.25rem" }}>
+                        <label style={{ flexDirection: "row", alignItems: "center", gap: "0.45rem" }}>
+                          <input
+                            type="checkbox"
+                            data-testid={`owner-costume-publish-${item.productSku}`}
+                            checked={d.isPublished}
+                            onChange={(e) =>
+                              setCostumeDrafts((prev) => ({
+                                ...prev,
+                                [item.productId]: { ...d, isPublished: e.target.checked },
+                              }))
+                            }
+                          />
+                          <span>Hiển thị mẫu trang phục này trên Website công khai</span>
+                        </label>
+                        <label style={{ flexDirection: "row", alignItems: "center", gap: "0.45rem" }}>
+                          <input
+                            type="checkbox"
+                            data-testid={`owner-costume-show-price-${item.productSku}`}
+                            checked={d.showReferencePrice}
+                            onChange={(e) =>
+                              setCostumeDrafts((prev) => ({
+                                ...prev,
+                                [item.productId]: { ...d, showReferencePrice: e.target.checked },
+                              }))
+                            }
+                          />
+                          <span>Hiển thị giá thuê tham khảo (VND)</span>
+                        </label>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          data-testid={`owner-costume-save-${item.productSku}`}
+                          onClick={() => void handleSaveCostumeListing(item.productId)}
+                          disabled={busyAction !== null}
+                        >
+                          Lưu hiển thị trang phục
                         </Button>
                       </div>
                     </div>
