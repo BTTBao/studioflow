@@ -4383,10 +4383,10 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
 }
 
 .sf-crm-tab-count {
-  font-size: 0.73rem;
+  font-size: 0.78rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  padding: 0.08rem 0.42rem;
+  padding: 0.08rem 0.46rem;
   border-radius: 999px;
   background: var(--sf-surface-hover, #f1f5f9);
   color: var(--sf-muted, #64748b);
@@ -4479,7 +4479,7 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
 
 .sf-crm-list-meta {
   padding: 0.65rem 1rem;
-  font-size: 0.75rem;
+  font-size: 0.79rem;
   font-variant-numeric: tabular-nums;
   color: var(--sf-muted, #64748b);
   border-bottom: 1px solid var(--sf-divider, #e8eef5);
@@ -4589,7 +4589,7 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
 }
 
 .sf-crm-status-text {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -4627,7 +4627,7 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.75rem;
+  font-size: 0.79rem;
   font-variant-numeric: tabular-nums;
   color: var(--sf-muted, #64748b);
 }
@@ -4828,7 +4828,7 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
 }
 
 .sf-crm-dl-item dt {
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   color: var(--sf-muted, #64748b);
 }
 
@@ -4931,6 +4931,23 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
 
   .sf-crm-shell .sf-crm-search-wrap input[type="search"].sf-crm-search-input {
     width: 100%;
+    min-height: 44px;
+    font-size: 0.94rem;
+  }
+
+  .sf-crm-tab {
+    min-height: 44px;
+  }
+
+  .sf-crm-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .sf-crm-danger-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
   }
 
   .sf-crm-split {
@@ -4952,6 +4969,7 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
 
   .sf-crm-mobile-back {
     display: inline-flex;
+    min-height: 44px;
   }
 
   .sf-crm-detail-inner {

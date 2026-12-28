@@ -1016,6 +1016,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center 22%;
   display: block;
 }
 
@@ -1030,11 +1031,11 @@
 .ps-book-coord {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.12rem;
 }
 
 .ps-book-coord-label {
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   color: var(--ps-muted);
 }
 
@@ -1172,17 +1173,19 @@
 }
 
 .ps-svc-thumb {
-  width: 56px;
-  height: 56px;
+  width: 58px;
+  height: 58px;
   border-radius: 4px;
   object-fit: cover;
+  object-position: center 22%;
+  background: color-mix(in srgb, var(--ps-primary) 8%, var(--ps-surface));
   flex-shrink: 0;
   display: block;
 }
 
 .ps-svc-thumb-fallback {
-  width: 56px;
-  height: 56px;
+  width: 58px;
+  height: 58px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--ps-primary) 10%, var(--ps-surface));
   color: var(--ps-primary);
@@ -1200,18 +1203,18 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.18rem;
+  gap: 0.24rem;
 }
 
 .ps-svc-name {
-  font-size: 0.94rem;
-  font-weight: 500;
+  font-size: 0.95rem;
+  font-weight: 600;
   color: var(--ps-ink);
   line-height: 1.35;
 }
 
 .ps-svc-meta {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: var(--ps-muted);
   line-height: 1.4;
 }
@@ -1219,12 +1222,12 @@
 .ps-svc-right {
   display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.8rem;
   flex-shrink: 0;
 }
 
 .ps-svc-price {
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ps-primary);
@@ -1307,13 +1310,13 @@
 }
 
 .ps-slot-title {
-  font-size: 0.86rem;
-  font-weight: 500;
+  font-size: 0.88rem;
+  font-weight: 600;
   color: var(--ps-ink);
 }
 
 .ps-slot-detail {
-  font-size: 0.77rem;
+  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   color: var(--ps-muted);
 }
@@ -1346,7 +1349,7 @@
 }
 
 .ps-char-count {
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   color: var(--ps-muted);
 }
@@ -1441,8 +1444,9 @@
 .ps-consent-row {
   display: flex;
   align-items: flex-start;
-  gap: 0.68rem;
-  font-size: 0.84rem;
+  gap: 0.7rem;
+  padding: 0.35rem 0;
+  font-size: 0.85rem;
   line-height: 1.55;
   color: var(--ps-muted);
   cursor: pointer;
@@ -1631,7 +1635,7 @@
 }
 
 .ps-confirm-ref-label {
-  font-size: 0.77rem;
+  font-size: 0.8rem;
   color: var(--ps-muted);
 }
 
@@ -1644,18 +1648,25 @@
   color: var(--ps-primary);
 }
 
+.ps-confirm-next-step {
+  margin: -0.5rem 0 0;
+  font-size: 0.84rem;
+  color: var(--ps-muted);
+  line-height: 1.55;
+}
+
 .ps-root .ps-copy-btn {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 38px;
-  padding: 0.45rem 0.95rem;
+  min-height: 42px;
+  padding: 0.5rem 1.05rem;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--ps-primary) 35%, transparent);
   background: #ffffff;
   color: var(--ps-primary);
   font-family: var(--ps-font-body);
-  font-size: 0.83rem;
+  font-size: 0.84rem;
   font-weight: 500;
   cursor: pointer;
   box-shadow: none;
@@ -1811,6 +1822,15 @@
 
   .ps-book-canvas {
     padding: 1.5rem 1.2rem;
+  }
+
+  .ps-input,
+  .ps-textarea {
+    font-size: 1rem;
+  }
+
+  .ps-root .ps-copy-btn {
+    min-height: 44px;
   }
 
   .ps-confirm-body {

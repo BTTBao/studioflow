@@ -371,6 +371,7 @@ export function PublicBookingInquiryForm({
                   alt={leadPhoto.alt}
                   width={960}
                   height={320}
+                  decoding="async"
                   className="ps-confirm-banner-img"
                 />
               </div>
@@ -401,9 +402,8 @@ export function PublicBookingInquiryForm({
               </h1>
 
               <p className="ps-confirm-lead">
-                Cảm ơn bạn đã chia sẻ kế hoạch chụp ảnh cùng{" "}
-                <strong translate="no">{receipt.studioDisplayName}</strong>. Đội ngũ studio sẽ kiểm
-                tra lịch trống và liên hệ trực tiếp với bạn để tư vấn chi tiết.
+                Cảm ơn bạn đã gửi yêu cầu chụp ảnh cùng{" "}
+                <strong translate="no">{receipt.studioDisplayName}</strong>.
               </p>
 
               <p className="ps-confirm-notice" data-testid="public-inquiry-disclaimer">
@@ -464,6 +464,10 @@ export function PublicBookingInquiryForm({
                   {copiedCode ? `Đã sao chép mã ${receipt.inquiryCode}` : ""}
                 </span>
               </div>
+
+              <p className="ps-confirm-next-step">
+                Lưu mã tham chiếu này để trao đổi thuận tiện khi studio liên hệ xác nhận lịch chụp.
+              </p>
 
               <dl className="ps-confirm-summary">
                 <div className="ps-confirm-row">
@@ -599,6 +603,7 @@ export function PublicBookingInquiryForm({
                       width={360}
                       height={270}
                       loading="lazy"
+                      decoding="async"
                     />
                   </div>
                 ))}
@@ -744,6 +749,8 @@ export function PublicBookingInquiryForm({
                             aria-hidden="true"
                             width={64}
                             height={64}
+                            loading="lazy"
+                            decoding="async"
                             className="ps-svc-thumb"
                           />
                         ) : (
