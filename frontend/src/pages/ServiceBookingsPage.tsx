@@ -531,24 +531,20 @@ export function ServiceBookingsPage({
   const publishedPackages = packages.filter((p) => p.activeVersionId);
 
   return (
-    <section className="sf-stack" data-testid="service-bookings-page">
-      <header className="sf-page-header">
-        <div className="sf-page-header-main">
-          <div className="sf-cal-heading-row">
-            <span className="sf-cal-heading-icon" aria-hidden="true">
-              <SfIcon name="calendar" size={20} />
-            </span>
-            <h2>{locale === "vi" ? "Lịch chụp Studio" : "Studio Calendar & Bookings"}</h2>
-          </div>
-          <p className="sf-page-subtitle">
-            {locale === "vi"
-              ? "Theo dõi lịch chụp theo tuần, ngày hoặc tháng, kiểm tra xung đột phòng & ekip và thao tác trực tiếp."
-              : "View studio shoots by week, day, or month, detect resource conflicts, and manage bookings directly."}
-          </p>
+    <section className="sf-stack sf-bookings-stack" data-testid="service-bookings-page">
+      <header className="sf-compact-page-bar">
+        <div className="sf-cal-heading-row">
+          <span className="sf-cal-heading-icon" aria-hidden="true">
+            <SfIcon name="calendar" size={18} />
+          </span>
+          <h2>{locale === "vi" ? "Lịch chụp Studio" : "Studio Calendar"}</h2>
+          <span className="sf-count-pill" aria-label={locale === "vi" ? "Tổng số lịch chụp" : "Total bookings"}>
+            {totalBookings}
+          </span>
         </div>
-        <div className="sf-page-header-actions">
+        <div className="sf-compact-page-actions">
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             icon="refresh"
             onClick={() => void refreshAll()}
@@ -723,6 +719,8 @@ export function ServiceBookingsPage({
         onResourceTypeFilterChange={setResourceTypeFilter}
         resourceIdFilter={resourceIdFilter}
         onResourceIdFilterChange={setResourceIdFilter}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
         onSelectBooking={(bk) => setDrawerBookingId(bk.id)}
         onCreateClick={canManage ? handleJumpToCreateForm : undefined}
         canManage={canManage}
