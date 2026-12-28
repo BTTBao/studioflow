@@ -1,27 +1,44 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.coordination import RateLimiterProtocol
 from app.core.errors import RateLimitExceededError
 from app.db.session import get_db
+from app.modules.photo_delivery.storage import PhotoStorageAdapter
 from app.modules.public_site.schemas import (
+    OwnerPortfolioAssetResponse,
+    OwnerPublicServiceListingResponse,
     OwnerPublicStudioProfileResponse,
+    PublicServicePackageView,
     PublicStudioSiteResponse,
+    UpdatePortfolioAssetRequest,
     UpdatePublicStudioProfileRequest,
+    UpsertPublicServiceListingRequest,
 )
 from app.modules.public_site.service import (
+    delete_owner_portfolio_asset,
     get_owner_draft_preview,
     get_owner_public_profile,
+    get_published_service_detail_by_slug,
     get_published_studio_site_by_slug,
+    list_owner_portfolio_assets,
+    list_owner_public_services,
     publish_public_profile,
+    stream_owner_portfolio_asset,
+    stream_published_portfolio_asset,
     unpublish_public_profile,
+    update_owner_portfolio_asset,
+    upload_owner_portfolio_asset,
     upsert_owner_public_profile,
+    upsert_owner_public_service,
 )
 from app.modules.rbac.constants import PermissionCode
 from app.modules.tenancy.context import TenantContext
@@ -40,6 +57,12 @@ _PREVIEW_SECURITY_HEADERS: dict[str, str] = {
 
 _PUBLIC_SECURITY_HEADERS: dict[str, str] = {
     "Cache-Control": "public, max-age=30, must-revalidate",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+_PUBLIC_MEDIA_HEADERS: dict[str, str] = {
+    "Cache-Control": "public, max-age=300",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
 }
@@ -71,6 +94,15 @@ def apply_public_site_rate_limit(request: Request, bucket: str) -> None:
         if metrics is not None:
             metrics.inc("public_site_rate_limit_denied_total", {"bucket": bucket})
         raise
+
+
+def _get_storage(request: Request) -> PhotoStorageAdapter:
+    return request.app.state.photo_storage
+
+
+# ---------------------------------------------------------------------------
+# Owner Management Endpoints (/api/v1/public-site/*)
+# ---------------------------------------------------------------------------
 
 
 @manage_router.get(
@@ -152,6 +184,155 @@ def get_manage_public_preview(
     return get_owner_draft_preview(db, ctx)
 
 
+@manage_router.get(
+    "/assets",
+    response_model=list[OwnerPortfolioAssetResponse],
+    status_code=status.HTTP_200_OK,
+)
+def get_manage_portfolio_assets(
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[OwnerPortfolioAssetResponse]:
+    return list_owner_portfolio_assets(db, ctx)
+
+
+@manage_router.post(
+    "/assets",
+    response_model=OwnerPortfolioAssetResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def post_upload_portfolio_asset(
+    request: Request,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    file: Annotated[UploadFile, File(...)],
+    title: Annotated[str | None, Form()] = None,
+    caption: Annotated[str | None, Form()] = None,
+    category: Annotated[str | None, Form()] = None,
+    alt_text: Annotated[str | None, Form(alias="altText")] = None,
+    is_published: Annotated[bool, Form(alias="isPublished")] = False,
+    display_order: Annotated[int, Form(alias="displayOrder")] = 0,
+) -> OwnerPortfolioAssetResponse:
+    raw_bytes = await file.read()
+    return upload_owner_portfolio_asset(
+        db,
+        ctx,
+        storage=_get_storage(request),
+        raw_bytes=raw_bytes,
+        title=title,
+        caption=caption,
+        category=category,
+        alt_text=alt_text,
+        is_published=is_published,
+        display_order=display_order,
+    )
+
+
+@manage_router.patch(
+    "/assets/{asset_id}",
+    response_model=OwnerPortfolioAssetResponse,
+    status_code=status.HTTP_200_OK,
+)
+def patch_manage_portfolio_asset(
+    asset_id: UUID,
+    payload: UpdatePortfolioAssetRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> OwnerPortfolioAssetResponse:
+    return update_owner_portfolio_asset(db, ctx, asset_id=asset_id, payload=payload)
+
+
+@manage_router.delete(
+    "/assets/{asset_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_manage_portfolio_asset(
+    asset_id: UUID,
+    request: Request,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    delete_owner_portfolio_asset(db, ctx, storage=_get_storage(request), asset_id=asset_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@manage_router.get(
+    "/assets/{asset_id}/content",
+    status_code=status.HTTP_200_OK,
+)
+def get_manage_portfolio_asset_content(
+    asset_id: UUID,
+    request: Request,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    variant: Annotated[Literal["display", "thumb"], Query()] = "display",
+) -> StreamingResponse:
+    stream, mime_type = stream_owner_portfolio_asset(
+        db,
+        ctx,
+        storage=_get_storage(request),
+        asset_id=asset_id,
+        variant=variant,
+    )
+    return StreamingResponse(
+        stream,
+        media_type=mime_type,
+        headers=_PREVIEW_SECURITY_HEADERS,
+    )
+
+
+@manage_router.get(
+    "/services",
+    response_model=list[OwnerPublicServiceListingResponse],
+    status_code=status.HTTP_200_OK,
+)
+def get_manage_public_services(
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[OwnerPublicServiceListingResponse]:
+    return list_owner_public_services(db, ctx)
+
+
+@manage_router.put(
+    "/services/{package_id}",
+    response_model=OwnerPublicServiceListingResponse,
+    status_code=status.HTTP_200_OK,
+)
+def put_manage_public_service(
+    package_id: UUID,
+    payload: UpsertPublicServiceListingRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_tenant_permission(PermissionCode.PUBLIC_SITE_MANAGE)),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> OwnerPublicServiceListingResponse:
+    return upsert_owner_public_service(db, ctx, package_id=package_id, payload=payload)
+
+
+# ---------------------------------------------------------------------------
+# Unauthenticated Read-Only Public Endpoints (/api/v1/public/studios/*)
+# ---------------------------------------------------------------------------
+
+
 @public_router.get(
     "/{slug}",
     response_model=PublicStudioSiteResponse,
@@ -167,3 +348,51 @@ def get_public_studio_site(
     for k, v in _PUBLIC_SECURITY_HEADERS.items():
         response.headers[k] = v
     return get_published_studio_site_by_slug(db, raw_slug=slug)
+
+
+@public_router.get(
+    "/{slug}/services/{service_slug}",
+    response_model=PublicServicePackageView,
+    status_code=status.HTTP_200_OK,
+)
+def get_public_service_detail(
+    slug: str,
+    service_slug: str,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> PublicServicePackageView:
+    apply_public_site_rate_limit(request, "public_site_read")
+    for k, v in _PUBLIC_SECURITY_HEADERS.items():
+        response.headers[k] = v
+    return get_published_service_detail_by_slug(
+        db,
+        raw_slug=slug,
+        raw_service_slug=service_slug,
+    )
+
+
+@public_router.get(
+    "/{slug}/assets/{asset_id}",
+    status_code=status.HTTP_200_OK,
+)
+def get_public_portfolio_asset_content(
+    slug: str,
+    asset_id: UUID,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    variant: Annotated[Literal["display", "thumb"], Query()] = "display",
+) -> StreamingResponse:
+    apply_public_site_rate_limit(request, "public_site_asset")
+    stream, mime_type = stream_published_portfolio_asset(
+        db,
+        storage=_get_storage(request),
+        raw_slug=slug,
+        asset_id=asset_id,
+        variant=variant,
+    )
+    return StreamingResponse(
+        stream,
+        media_type=mime_type,
+        headers=_PUBLIC_MEDIA_HEADERS,
+    )
