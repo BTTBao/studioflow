@@ -255,41 +255,69 @@ export function MyWorkHomePage({
         />
       )}
 
-      {/* 2. Unified 3-Segment Personal Summary Bar */}
+      {/* 2. Unified 3-Segment Personal Summary Bar (permission-safe interactive cells) */}
       <div className="sf-metric-bar sf-metric-bar-3">
-        <button
-          type="button"
-          className="sf-metric-cell"
-          onClick={() => canReadBookings && onNavigateView("service_bookings")}
-        >
-          <span className="sf-metric-label">{t("myWorkUpcomingShoots")}</span>
-          <span className="sf-metric-value">{upcomingBookings.length}</span>
-          <span className="sf-metric-meta">
-            {t("todayGroupNow")}: {todayShoots.length}
-          </span>
-        </button>
+        {canReadBookings ? (
+          <button
+            type="button"
+            className="sf-metric-cell"
+            onClick={() => onNavigateView("service_bookings")}
+          >
+            <span className="sf-metric-label">{t("myWorkUpcomingShoots")}</span>
+            <span className="sf-metric-value">{upcomingBookings.length}</span>
+            <span className="sf-metric-meta">
+              {t("todayGroupNow")}: {todayShoots.length}
+            </span>
+          </button>
+        ) : (
+          <div className="sf-metric-cell">
+            <span className="sf-metric-label">{t("myWorkUpcomingShoots")}</span>
+            <span className="sf-metric-value">{upcomingBookings.length}</span>
+            <span className="sf-metric-meta">
+              {t("todayGroupNow")}: {todayShoots.length}
+            </span>
+          </div>
+        )}
 
-        <button
-          type="button"
-          className="sf-metric-cell"
-          onClick={() => canReadProduction && onNavigateView("production")}
-        >
-          <span className="sf-metric-label">{t("myWorkOpenJobs")}</span>
-          <span className="sf-metric-value">{jobs.length}</span>
-          <span className="sf-metric-meta">
-            {totalPendingTasks} {t("todayTasksLeft")}
-          </span>
-        </button>
+        {canReadProduction ? (
+          <button
+            type="button"
+            className="sf-metric-cell"
+            onClick={() => onNavigateView("production")}
+          >
+            <span className="sf-metric-label">{t("myWorkOpenJobs")}</span>
+            <span className="sf-metric-value">{jobs.length}</span>
+            <span className="sf-metric-meta">
+              {totalPendingTasks} {t("todayTasksLeft")}
+            </span>
+          </button>
+        ) : (
+          <div className="sf-metric-cell">
+            <span className="sf-metric-label">{t("myWorkOpenJobs")}</span>
+            <span className="sf-metric-value">{jobs.length}</span>
+            <span className="sf-metric-meta">
+              {totalPendingTasks} {t("todayTasksLeft")}
+            </span>
+          </div>
+        )}
 
-        <button
-          type="button"
-          className="sf-metric-cell"
-          onClick={() => canReadNotifications && onNavigateView("notifications")}
-        >
-          <span className="sf-metric-label">{t("myWorkUnreadNotifs")}</span>
-          <span className="sf-metric-value">{unreadNotifs.length}</span>
-          <span className="sf-metric-meta">{t("kpiUnread")}</span>
-        </button>
+        {canReadNotifications ? (
+          <button
+            type="button"
+            className="sf-metric-cell"
+            onClick={() => onNavigateView("notifications")}
+          >
+            <span className="sf-metric-label">{t("myWorkUnreadNotifs")}</span>
+            <span className="sf-metric-value">{unreadNotifs.length}</span>
+            <span className="sf-metric-meta">{t("kpiUnread")}</span>
+          </button>
+        ) : (
+          <div className="sf-metric-cell">
+            <span className="sf-metric-label">{t("myWorkUnreadNotifs")}</span>
+            <span className="sf-metric-value">{unreadNotifs.length}</span>
+            <span className="sf-metric-meta">{t("kpiUnread")}</span>
+          </div>
+        )}
       </div>
 
       {/* 3. Main Actionable Two-Column Workspace */}

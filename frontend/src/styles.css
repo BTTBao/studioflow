@@ -1599,6 +1599,295 @@ button.sf-metric-cell-warn:hover:not(:disabled) {
 }
 
 /* ==========================================================================
+   Workflow Cards, Filter Pills & Production Board (Branch 1)
+   ========================================================================== */
+.sf-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.sf-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.sf-filter-pill {
+  min-height: 36px;
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--sf-radius-pill);
+  border: 1px solid var(--sf-border);
+  background: var(--sf-surface-elevated);
+  color: var(--sf-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.sf-filter-pill:hover:not(:disabled) {
+  background: var(--sf-surface-subtle);
+  border-color: var(--sf-border-strong);
+  color: var(--sf-text);
+}
+
+.sf-filter-pill.active {
+  background: var(--sf-primary-soft);
+  border-color: var(--sf-primary-border);
+  color: var(--sf-primary);
+  font-weight: 600;
+}
+
+.sf-prod-create-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.sf-prod-create-grid > label,
+.sf-prod-reopen-form > label,
+.sf-wf-compact-label,
+.sf-wf-grow-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  font-size: var(--sf-text-xs);
+  font-weight: 500;
+  color: var(--sf-muted);
+}
+
+.sf-prod-reopen-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+
+.sf-reopen-card {
+  border-color: var(--sf-warning-border);
+  background: #fffef9;
+}
+
+.sf-wf-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.sf-wf-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem 1rem;
+  flex-wrap: wrap;
+  padding: 1.05rem 1.25rem;
+  border-bottom: 1px solid var(--sf-divider);
+}
+
+.sf-wf-card-identity {
+  min-width: 0;
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.sf-wf-customer {
+  font-size: var(--sf-text-lg);
+  font-weight: 600;
+  color: var(--sf-text);
+}
+
+.sf-wf-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.sf-wf-card-body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.1rem;
+  padding: 1.05rem 1.25rem;
+}
+
+.sf-wf-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.sf-wf-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: var(--sf-text-xs);
+  font-weight: 600;
+  color: var(--sf-text-secondary);
+}
+
+.sf-wf-inline-control {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.sf-wf-compact-label {
+  width: 140px;
+  max-width: 100%;
+}
+
+.sf-wf-grow-label {
+  flex: 1 1 180px;
+}
+
+.sf-wf-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--sf-divider);
+}
+
+.sf-task-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sf-task-check-item {
+  font-size: var(--sf-text-sm);
+}
+
+.sf-task-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  cursor: pointer;
+  color: var(--sf-text);
+  font-weight: 400;
+}
+
+.sf-task-done-text {
+  text-decoration: line-through;
+  color: var(--sf-muted);
+}
+
+.sf-task-type-tag {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--sf-radius-sm);
+  background: var(--sf-surface-subtle);
+  color: var(--sf-muted);
+  font-weight: 500;
+}
+
+.sf-wf-add-task {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding-top: 0.3rem;
+}
+
+.sf-wf-album-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--sf-radius-md);
+  background: var(--sf-surface-hover);
+  border: 1px solid var(--sf-divider);
+}
+
+.sf-wf-readiness {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--sf-divider);
+}
+
+.sf-blocker-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--sf-text-xs);
+  color: var(--sf-warning-fg);
+}
+
+.sf-wf-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1.25rem;
+  background: var(--sf-surface-hover);
+  border-top: 1px solid var(--sf-divider);
+}
+
+.sf-wf-meta-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-size: var(--sf-text-xs);
+  color: var(--sf-text-secondary);
+}
+
+.sf-wf-audit-drawer {
+  padding: 0.75rem 1.25rem 0.95rem;
+  background: var(--sf-surface-hover);
+  border-top: 1px solid var(--sf-divider);
+}
+
+.sf-audit-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: var(--sf-text-xs);
+  color: var(--sf-text-secondary);
+}
+
+@media (min-width: 768px) {
+  .sf-prod-create-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  }
+}
+
+@media (min-width: 1024px) {
+  .sf-wf-card-body {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+
+  .sf-wf-col-divider {
+    border-left: 1px solid var(--sf-divider);
+    padding-left: 1.5rem;
+  }
+}
+
+/* ==========================================================================
    Auth Login Card & Legacy Modules Support
    ========================================================================== */
 .sf-login {
