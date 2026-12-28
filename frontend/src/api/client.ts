@@ -2013,6 +2013,55 @@ export class StudioFlowClient {
       body: JSON.stringify(payload),
     });
   }
+
+  // Batch C3: Staff Customer Journey Portal Access & Customer Preparation
+  getBookingJourneyAccess(bookingId: string): Promise<BookingJourneyAccessOverviewDTO> {
+    return this.request(`/api/v1/studio/service-bookings/${bookingId}/journey-access`);
+  }
+
+  createBookingJourneyAccess(
+    bookingId: string,
+    payload: { label?: string | null; expiresInDays?: number; replaceActive?: boolean },
+  ): Promise<CreatedJourneyAccessGrantDTO> {
+    return this.request(`/api/v1/studio/service-bookings/${bookingId}/journey-access`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  revokeBookingJourneyAccess(
+    bookingId: string,
+    grantId: string,
+  ): Promise<JourneyAccessGrantDTO> {
+    return this.request(
+      `/api/v1/studio/service-bookings/${bookingId}/journey-access/${grantId}/revoke`,
+      { method: "POST" },
+    );
+  }
+
+  replaceBookingJourneyAccess(
+    bookingId: string,
+    grantId: string,
+    payload: { label?: string | null; expiresInDays?: number },
+  ): Promise<CreatedJourneyAccessGrantDTO> {
+    return this.request(
+      `/api/v1/studio/service-bookings/${bookingId}/journey-access/${grantId}/replace`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  updateBookingCustomerPreparation(
+    bookingId: string,
+    customerPreparationNotes: string | null,
+  ): Promise<BookingJourneyAccessOverviewDTO> {
+    return this.request(`/api/v1/studio/service-bookings/${bookingId}/customer-preparation`, {
+      method: "PATCH",
+      body: JSON.stringify({ customerPreparationNotes }),
+    });
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -3075,4 +3124,30 @@ export async function submitPublicBookingInquiry(
     throw new PublicInquirySubmitError(message, res.status, code);
   }
   return (await res.json()) as PublicBookingInquiryReceiptDTO;
+}
+
+// Batch C3: Customer Journey Portal Staff Access DTOs
+export interface JourneyAccessGrantDTO {
+  id: string;
+  serviceBookingId: string;
+  label: string | null;
+  status: "active" | "expired" | "revoked";
+  expiresAt: string;
+  revokedAt: string | null;
+  replacedByGrantId: string | null;
+  createdAt: string;
+  lastAccessedAt: string | null;
+}
+
+export interface CreatedJourneyAccessGrantDTO {
+  grant: JourneyAccessGrantDTO;
+  accessToken: string;
+  portalPath: string;
+}
+
+export interface BookingJourneyAccessOverviewDTO {
+  serviceBookingId: string;
+  bookingCode: string;
+  customerPreparationNotes: string | null;
+  grants: JourneyAccessGrantDTO[];
 }

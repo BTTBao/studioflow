@@ -63,6 +63,8 @@ class PermissionCode(StrEnum):
     PUBLIC_INQUIRY_READ = "public_inquiry:read"
     PUBLIC_INQUIRY_MANAGE = "public_inquiry:manage"
     PUBLIC_INQUIRY_CONVERT = "public_inquiry:convert"
+    CUSTOMER_JOURNEY_READ = "customer_journey:read"
+    CUSTOMER_JOURNEY_MANAGE = "customer_journey:manage"
 
 
 ROLE_METADATA: dict[RoleCode, tuple[str, str]] = {
@@ -205,6 +207,12 @@ PERMISSION_DESCRIPTIONS: dict[PermissionCode, str] = {
     PermissionCode.PUBLIC_INQUIRY_CONVERT: (
         "Convert eligible online booking inquiries into draft studio service bookings."
     ),
+    PermissionCode.CUSTOMER_JOURNEY_READ: (
+        "View customer journey portal access links and status for tenant service bookings."
+    ),
+    PermissionCode.CUSTOMER_JOURNEY_MANAGE: (
+        "Issue, replace, and revoke booking-scoped customer journey portal access links."
+    ),
 }
 
 ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
@@ -264,6 +272,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PUBLIC_INQUIRY_READ,
             PermissionCode.PUBLIC_INQUIRY_MANAGE,
             PermissionCode.PUBLIC_INQUIRY_CONVERT,
+            PermissionCode.CUSTOMER_JOURNEY_READ,
+            PermissionCode.CUSTOMER_JOURNEY_MANAGE,
         }
     ),
     RoleCode.MANAGER: frozenset(
@@ -317,6 +327,8 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PUBLIC_INQUIRY_READ,
             PermissionCode.PUBLIC_INQUIRY_MANAGE,
             PermissionCode.PUBLIC_INQUIRY_CONVERT,
+            PermissionCode.CUSTOMER_JOURNEY_READ,
+            PermissionCode.CUSTOMER_JOURNEY_MANAGE,
         }
     ),
     RoleCode.STAFF: frozenset(
@@ -349,6 +361,7 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.PUBLIC_INQUIRY_READ,
             PermissionCode.PUBLIC_INQUIRY_MANAGE,
             PermissionCode.PUBLIC_INQUIRY_CONVERT,
+            PermissionCode.CUSTOMER_JOURNEY_READ,
         }
     ),
     RoleCode.CASHIER: frozenset(

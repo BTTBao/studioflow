@@ -252,3 +252,24 @@ source_modules = [
 forbidden_modules = [
     "app.modules.public_site",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Other modules do not depend on Customer Portal"
+type = "forbidden"
+source_modules = [
+    "app.modules.identity",
+    "app.modules.rbac",
+    "app.modules.tenancy",
+    "app.modules.catalog",
+    "app.modules.rental",
+    "app.modules.finance",
+    "app.modules.photo_delivery",
+    "app.modules.scheduling",
+    "app.modules.studio_services",
+    "app.modules.notifications",
+    "app.modules.analytics",
+    "app.modules.public_site",
+]
+forbidden_modules = [
+    "app.modules.customer_portal",
+]

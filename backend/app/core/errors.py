@@ -256,6 +256,24 @@ class PortalAccessDeniedError(AppError):
     message = "Album access link or session is invalid, expired, revoked, or not permitted."
 
 
+class JourneyAccessDeniedError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "JOURNEY_ACCESS_DENIED"
+    message = "Customer journey access link or session is invalid or not permitted."
+
+
+class JourneyAccessExpiredError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "JOURNEY_ACCESS_EXPIRED"
+    message = "Customer journey access link has expired."
+
+
+class JourneyAccessRevokedError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "JOURNEY_ACCESS_REVOKED"
+    message = "Customer journey access link has been revoked."
+
+
 class RateLimitExceededError(AppError):
     status_code = status.HTTP_429_TOO_MANY_REQUESTS
     code = "RATE_LIMIT_EXCEEDED"
