@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, pool
 from app.core.config import normalize_postgres_url
 from app.db.base import Base
 from app.modules.catalog import models as _catalog_models  # noqa: F401
+from app.modules.customer_portal import models as _customer_portal_models  # noqa: F401
 from app.modules.finance import models as _finance_models  # noqa: F401
 from app.modules.identity import models as _identity_models  # noqa: F401
 from app.modules.notifications import models as _notifications_models  # noqa: F401

@@ -338,6 +338,23 @@ class Settings(BaseSettings):
         le=1000,
         alias="PUBLIC_INQUIRY_RATE_LIMIT_PER_MINUTE",
     )
+    # Customer Journey Portal session cookie, TTL & rate limiting (isolated from album portal)
+    customer_journey_cookie_name: str = Field(
+        default="sf_journey_session",
+        alias="CUSTOMER_JOURNEY_COOKIE_NAME",
+    )
+    customer_journey_session_ttl_seconds: int = Field(
+        default=900,
+        ge=60,
+        le=3600,
+        alias="CUSTOMER_JOURNEY_SESSION_TTL_SECONDS",
+    )
+    customer_journey_rate_limit_per_minute: int = Field(
+        default=60,
+        ge=1,
+        le=10_000,
+        alias="CUSTOMER_JOURNEY_RATE_LIMIT_PER_MINUTE",
+    )
 
     @property
     def is_sandbox_confirmation_allowed(self) -> bool:

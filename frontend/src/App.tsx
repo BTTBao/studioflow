@@ -897,8 +897,12 @@ function StudioFlowShell() {
 }
 
 const LazyPublicStudioSite = lazy(() => import("./pages/public/PublicStudioSite"));
+const LazyCustomerJourneyPortal = lazy(
+  () => import("./pages/portal/CustomerJourneyPortal"),
+);
 
 const PORTAL_ALBUM_PATH_RE = /^\/portal\/albums\/([0-9a-fA-F-]+)\/?$/;
+const PORTAL_JOURNEY_PATH_RE = /^\/portal\/journey\/([0-9a-fA-F-]+)\/?$/;
 const ACCEPT_INVITE_PATH_RE = /^\/accept-invite\/?$/;
 const PUBLIC_STUDIO_PATH_RE = /^\/s\/([a-zA-Z0-9-]+)(?:\/.*)?$/;
 
@@ -915,6 +919,32 @@ export function App() {
       >
         <LazyPublicStudioSite slug={publicStudioMatch[1].toLowerCase()} />
       </Suspense>
+    );
+  }
+
+  const journeyMatch = PORTAL_JOURNEY_PATH_RE.exec(window.location.pathname);
+  if (journeyMatch) {
+    return (
+      <I18nProvider>
+        <TenantBrandingProvider>
+          <Suspense
+            fallback={
+              <div
+                style={{
+                  padding: "4rem 1.5rem",
+                  textAlign: "center",
+                  fontFamily: "sans-serif",
+                  color: "#535b66",
+                }}
+              >
+                Đang tải không gian khách hàng…
+              </div>
+            }
+          >
+            <LazyCustomerJourneyPortal journeyId={journeyMatch[1]} />
+          </Suspense>
+        </TenantBrandingProvider>
+      </I18nProvider>
     );
   }
 

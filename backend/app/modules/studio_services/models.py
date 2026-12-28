@@ -361,6 +361,7 @@ class StudioServiceBooking(Base):
         Integer, nullable=False, default=1, server_default=text("1")
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    customer_preparation_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False

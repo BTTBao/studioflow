@@ -1490,6 +1490,17 @@ export function ServiceBookingsPage({
                         </Button>
                       )}
                     <Button
+                      variant="secondary"
+                      size="sm"
+                      data-testid={`open-drawer-${b.bookingCode}`}
+                      onClick={(e) => {
+                        drawerTriggerRef.current = e.currentTarget;
+                        setDrawerBookingId(b.id);
+                      }}
+                    >
+                      {locale === "vi" ? "Quản lý & Cổng khách" : "Manage & Portal"}
+                    </Button>
+                    <Button
                       variant="ghost"
                       size="sm"
                       aria-expanded={isExpanded}
@@ -1548,6 +1559,7 @@ export function ServiceBookingsPage({
       {/* Reusable Booking Detail Drawer (Desktop Right Slide-Over / Mobile Full Sheet) */}
       {drawerBooking && (
         <BookingDetailDrawer
+          client={client}
           booking={drawerBooking}
           conflicts={drawerBooking.sessions
             .filter((s) => s.isCurrent)
@@ -1556,6 +1568,8 @@ export function ServiceBookingsPage({
           canManage={canManage}
           canConfirm={canConfirm}
           canManageProduction={canManageProduction}
+          canReadJourney={permissions.includes("customer_journey:read")}
+          canManageJourney={permissions.includes("customer_journey:manage")}
           busyId={busyId}
           returnFocusTo={drawerTriggerRef.current}
           onClose={() => setDrawerBookingId(null)}
