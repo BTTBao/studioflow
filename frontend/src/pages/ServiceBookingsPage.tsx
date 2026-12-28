@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type {
   CustomerItem,
   RentalOrderDTO,
@@ -6,9 +6,19 @@ import type {
   ServiceBookingSessionDTO,
   ServiceBookingStatus,
   ServicePackageDTO,
+  StudioAvailabilityCalendarDTO,
   StudioFlowClient,
   StudioResourceDTO,
+  StudioResourceType,
 } from "../api/client";
+import {
+  BookingCalendarPanel,
+  buildBookingConflictMap,
+  getCalendarWindowIso,
+  todayTenantDateParts,
+  type CalendarDateParts,
+  type CalendarViewMode,
+} from "../components/booking/BookingCalendarPanel";
 import { SfIcon } from "../components/ui/Icons";
 import {
   AlertBanner,
@@ -109,6 +119,7 @@ export function ServiceBookingsPage({
   const { locale, t, statusLabel, resourceTypeLabel } = useI18n();
   const canManage = permissions.includes("studio.service_booking:manage");
   const canConfirm = permissions.includes("studio.service_booking:confirm");
+  const canReadAvailability = permissions.includes("studio.booking:read");
   const canCreateCustomer = permissions.includes("rental.customer:write");
   const canManageProduction = permissions.includes("photo.production:manage");
 
@@ -124,6 +135,20 @@ export function ServiceBookingsPage({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Calendar-first state (reuses real backend /api/v1/studio/availability)
+  const [calendarView, setCalendarView] = useState<CalendarViewMode>("week");
+  const [anchorDate, setAnchorDate] = useState<CalendarDateParts>(() => todayTenantDateParts());
+  const [resourceTypeFilter, setResourceTypeFilter] = useState<"all" | StudioResourceType>("all");
+  const [resourceIdFilter, setResourceIdFilter] = useState<string>("all");
+  const [availability, setAvailability] = useState<StudioAvailabilityCalendarDTO | null>(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+
+  // Booking detail slide-over drawer
+  const [drawerBookingId, setDrawerBookingId] = useState<string | null>(null);
+  const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const createSectionRef = useRef<HTMLDivElement | null>(null);
+  const createCodeInputRef = useRef<HTMLInputElement | null>(null);
 
   // Create form (dynamic tenant-local dates: tomorrow 09:00–11:00 +07:00)
   const [bookingCode, setBookingCode] = useState("");
@@ -141,7 +166,7 @@ export function ServiceBookingsPage({
   const [quickCustPhone, setQuickCustPhone] = useState("");
   const [quickCustBusy, setQuickCustBusy] = useState(false);
 
-  // Confirmation modal/panel for destructive cancel
+  // Confirmation panel for destructive cancel
   const [cancelTarget, setCancelTarget] = useState<ServiceBookingDTO | null>(null);
   const [cancelReason, setCancelReason] = useState("Khách hàng yêu cầu hủy lịch");
 
@@ -156,6 +181,25 @@ export function ServiceBookingsPage({
   const [reschedResourceIds, setReschedResourceIds] = useState<string[]>([]);
   const [reschedBusy, setReschedBusy] = useState(false);
 
+  const loadAvailability = useCallback(async () => {
+    if (!canReadAvailability) return;
+    setAvailabilityLoading(true);
+    try {
+      const range = getCalendarWindowIso(calendarView, anchorDate);
+      const avail = await client.getStudioAvailability({
+        startsAt: range.startsAt,
+        endsAt: range.endsAt,
+        resourceType: resourceTypeFilter !== "all" ? resourceTypeFilter : undefined,
+        resourceId: resourceIdFilter !== "all" ? resourceIdFilter : undefined,
+      });
+      setAvailability(avail);
+    } catch {
+      // Availability overlay is informational; keep core booking schedule usable if unavailable
+    } finally {
+      setAvailabilityLoading(false);
+    }
+  }, [anchorDate, calendarView, canReadAvailability, client, resourceIdFilter, resourceTypeFilter]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -163,7 +207,7 @@ export function ServiceBookingsPage({
       const [bkRes, pkgRes, resList, custRes, ordRes] = await Promise.all([
         client.listServiceBookings({
           status: statusFilter !== "all" ? statusFilter : undefined,
-          limit: 50,
+          limit: 100,
           offset: 0,
         }),
         client.listServicePackages({ status: "active", limit: 50, offset: 0 }),
@@ -199,11 +243,39 @@ export function ServiceBookingsPage({
   }, [loadData]);
 
   useEffect(() => {
+    void loadAvailability();
+  }, [loadAvailability]);
+
+  useEffect(() => {
     if (prefillCustomerId && customers.some((c) => c.id === prefillCustomerId)) {
       setCustomerId(prefillCustomerId);
       onPrefillConsumed?.();
+      createSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [customers, prefillCustomerId, onPrefillConsumed]);
+
+  // Escape-to-close for Booking Detail Drawer
+  useEffect(() => {
+    if (!drawerBookingId) return;
+    drawerCloseBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDrawerBookingId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerBookingId]);
+
+  const conflictMap = useMemo(
+    () => buildBookingConflictMap(availability, locale),
+    [availability, locale],
+  );
+
+  const drawerBooking = useMemo(
+    () => (drawerBookingId ? bookings.find((b) => b.id === drawerBookingId) ?? null : null),
+    [bookings, drawerBookingId],
+  );
 
   const selectedPackageDuration = useMemo(() => {
     const pkg = packages.find((p) => p.activeVersionId === packageVersionId);
@@ -220,6 +292,13 @@ export function ServiceBookingsPage({
     }
     return Array.from(groups.entries());
   }, [resources]);
+
+  function handleJumpToCreateForm() {
+    createSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.setTimeout(() => {
+      createCodeInputRef.current?.focus();
+    }, 220);
+  }
 
   function handlePackageChange(nextVersionId: string) {
     setPackageVersionId(nextVersionId);
@@ -242,6 +321,10 @@ export function ServiceBookingsPage({
     setSelectedResourceIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
+  }
+
+  async function refreshAll() {
+    await Promise.all([loadData(), loadAvailability()]);
   }
 
   async function handleQuickCreateCustomer(e: FormEvent) {
@@ -305,7 +388,7 @@ export function ServiceBookingsPage({
       setNotice(
         `Đã tạo lịch chụp nháp ${created.bookingCode}. Nhấn "Xác nhận lịch" để chính thức giữ phòng & ekip.`,
       );
-      await loadData();
+      await refreshAll();
     } catch (err) {
       setError(
         formatBookingError(
@@ -327,7 +410,7 @@ export function ServiceBookingsPage({
       setNotice(
         `Đã xác nhận lịch chụp ${updated.bookingCode} và giữ chỗ phòng/nhân sự thành công.`,
       );
-      await loadData();
+      await refreshAll();
     } catch (err) {
       setError(
         formatBookingError(
@@ -347,7 +430,7 @@ export function ServiceBookingsPage({
     try {
       await client.completeServiceBookingSession(b.id, studioBookingId, b.version);
       setNotice(`Session completed for ${b.bookingCode}. Đã sẵn sàng chuyển sang Hậu kỳ ảnh.`);
-      await loadData();
+      await refreshAll();
     } catch (err) {
       setError(
         formatBookingError(
@@ -373,8 +456,11 @@ export function ServiceBookingsPage({
         cancelReason.trim() || "Khách hàng yêu cầu hủy lịch",
       );
       setNotice(`Đã hủy lịch chụp ${cancelTarget.bookingCode} và giải phóng phòng/nhân sự.`);
+      if (drawerBookingId === cancelTarget.id) {
+        setDrawerBookingId(null);
+      }
       setCancelTarget(null);
-      await loadData();
+      await refreshAll();
     } catch (err) {
       setError(
         formatBookingError(
@@ -391,6 +477,7 @@ export function ServiceBookingsPage({
     setError(null);
     setNotice(null);
     setCancelTarget(null);
+    setDrawerBookingId(null);
     setReschedTarget({ booking, session });
     setReschedStartsAt(isoToTenantDateTimeLocal(session.studioBooking.startsAt));
     setReschedEndsAt(isoToTenantDateTimeLocal(session.studioBooking.endsAt));
@@ -425,7 +512,7 @@ export function ServiceBookingsPage({
         `resched-${reschedTarget.booking.id}-v${reschedTarget.booking.version}-${Date.now()}`,
       );
       setReschedTarget(null);
-      await loadData();
+      await refreshAll();
       setNotice(`Rescheduled session for ${updated.bookingCode} — Đã dời lịch chụp thành công.`);
     } catch (err) {
       setError(
@@ -447,19 +534,24 @@ export function ServiceBookingsPage({
     <section className="sf-stack" data-testid="service-bookings-page">
       <header className="sf-page-header">
         <div className="sf-page-header-main">
-          <h2>{locale === "vi" ? "Đặt lịch chụp Studio" : "Studio Photo Bookings"}</h2>
+          <div className="sf-cal-heading-row">
+            <span className="sf-cal-heading-icon" aria-hidden="true">
+              <SfIcon name="calendar" size={20} />
+            </span>
+            <h2>{locale === "vi" ? "Lịch chụp Studio" : "Studio Calendar & Bookings"}</h2>
+          </div>
           <p className="sf-page-subtitle">
             {locale === "vi"
-              ? "Tạo lịch chụp, xác nhận giữ phòng & ekip, đổi giờ an toàn và bàn giao sang hậu kỳ."
-              : "Schedule shoots, confirm rooms & crew, reschedule safely, and hand off to production."}
+              ? "Theo dõi lịch chụp theo tuần, ngày hoặc tháng, kiểm tra xung đột phòng & ekip và thao tác trực tiếp."
+              : "View studio shoots by week, day, or month, detect resource conflicts, and manage bookings directly."}
           </p>
         </div>
         <div className="sf-page-header-actions">
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
             icon="refresh"
-            onClick={() => void loadData()}
+            onClick={() => void refreshAll()}
             disabled={loading}
           >
             {t("refresh")}
@@ -468,278 +560,10 @@ export function ServiceBookingsPage({
       </header>
 
       {error && (
-        <AlertBanner
-          tone="danger"
-          message={error}
-          testId="service-bookings-error"
-        />
+        <AlertBanner tone="danger" message={error} testId="service-bookings-error" />
       )}
       {notice && (
-        <AlertBanner
-          tone="success"
-          message={notice}
-          testId="service-bookings-notice"
-        />
-      )}
-
-      {/* Create Booking Form */}
-      {canManage && (
-        <Card>
-          <SectionHeader
-            title={locale === "vi" ? "Tạo lịch chụp mới" : "New Photo Booking"}
-            subtitle={
-              locale === "vi"
-                ? "Chọn khách hàng, gói chụp (tự động tính thời lượng), giờ chụp và phân công phòng / ekip."
-                : "Select customer, published package, shoot time, and studio room / crew."
-            }
-            action={
-              canCreateCustomer && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={showQuickCustomer ? "close" : "plus"}
-                  data-testid="quick-add-customer-toggle"
-                  onClick={() => setShowQuickCustomer((v) => !v)}
-                >
-                  {showQuickCustomer
-                    ? t("btnHideQuickCustomer")
-                    : locale === "vi"
-                      ? "Khách mới"
-                      : "New Customer"}
-                </Button>
-              )
-            }
-          />
-
-          {showQuickCustomer && canCreateCustomer && (
-            <form
-              className="sf-quick-customer-box sf-quick-cust-grid"
-              onSubmit={(e) => void handleQuickCreateCustomer(e)}
-              data-testid="quick-add-customer-form"
-            >
-              <label>
-                {locale === "vi" ? "Họ tên khách hàng mới" : "New customer name"}
-                <input
-                  type="text"
-                  name="quickCustomerName"
-                  data-testid="quick-cust-name"
-                  placeholder="VD: Nguyễn Thu Trang…"
-                  value={quickCustName}
-                  onChange={(e) => setQuickCustName(e.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                {locale === "vi" ? "Số điện thoại" : "Phone number"}
-                <input
-                  type="tel"
-                  name="quickCustomerPhone"
-                  data-testid="quick-cust-phone"
-                  placeholder="VD: 0909123456…"
-                  value={quickCustPhone}
-                  onChange={(e) => setQuickCustPhone(e.target.value)}
-                  required
-                />
-              </label>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                data-testid="quick-cust-submit"
-                disabled={quickCustBusy}
-              >
-                {quickCustBusy ? "Đang lưu…" : "Lưu & chọn ngay"}
-              </Button>
-            </form>
-          )}
-
-          {publishedPackages.length === 0 && (
-            <div style={{ marginBottom: "0.85rem" }}>
-              <AlertBanner
-                tone="warning"
-                message={
-                  locale === "vi"
-                    ? "Chưa có gói chụp nào được phát hành. Hãy phát hành ít nhất 1 gói chụp để đặt lịch."
-                    : "No published photo packages yet. Publish a package before creating a booking."
-                }
-                action={
-                  onOpenPackages ? (
-                    <Button variant="secondary" size="sm" onClick={onOpenPackages}>
-                      {locale === "vi" ? "Mở quản lý Gói chụp" : "Open Packages"}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            </div>
-          )}
-
-          <form className="sf-stack" onSubmit={(e) => void handleCreate(e)}>
-            <div className="sf-form-grid-3">
-              <label>
-                {locale === "vi" ? "Khách hàng" : "Customer"}
-                <select
-                  name="bookingCustomerId"
-                  data-testid="svcbk-customer-select"
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  required
-                >
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.fullName} ({c.phone})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {locale === "vi" ? "Gói chụp đã phát hành" : "Published Package"}
-                <select
-                  name="bookingPackageVersionId"
-                  data-testid="svcbk-package-select"
-                  value={packageVersionId}
-                  onChange={(e) => handlePackageChange(e.target.value)}
-                  required
-                >
-                  <option value="">
-                    {locale === "vi" ? "Chọn gói chụp…" : "Select package…"}
-                  </option>
-                  {publishedPackages.map((p) => (
-                    <option key={p.id} value={p.activeVersionId!}>
-                      {p.code} — {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {locale === "vi"
-                  ? "Mã lịch chụp (tự tạo nếu để trống)"
-                  : "Booking code (auto if blank)"}
-                <input
-                  type="text"
-                  name="bookingCode"
-                  spellCheck={false}
-                  data-testid="svcbk-code-input"
-                  value={bookingCode}
-                  onChange={(e) => setBookingCode(e.target.value)}
-                  placeholder={generateSuggestedBookingCode(bookings.length)}
-                />
-              </label>
-            </div>
-
-            <div className="sf-form-grid-2">
-              <label>
-                {locale === "vi" ? "Bắt đầu (+07:00)" : "Starts (+07:00)"}
-                <input
-                  name="bookingStartsAt"
-                  data-testid="svcbk-starts-input"
-                  type="datetime-local"
-                  value={startsAt}
-                  onChange={(e) => handleStartChange(e.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                {locale === "vi" ? "Kết thúc (+07:00)" : "Ends (+07:00)"}
-                <input
-                  name="bookingEndsAt"
-                  data-testid="svcbk-ends-input"
-                  type="datetime-local"
-                  value={endsAt}
-                  onChange={(e) => {
-                    setEndsAt(e.target.value);
-                    setFormValidationError(null);
-                  }}
-                  required
-                />
-              </label>
-            </div>
-
-            {formValidationError && <AlertBanner tone="danger" message={formValidationError} />}
-
-            <fieldset className="sf-fieldset">
-              <legend>
-                {locale === "vi" ? "Phân công phòng chụp & ekip" : "Assign Room & Crew"}
-              </legend>
-              {groupedResources.length === 0 ? (
-                <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
-                  {locale === "vi"
-                    ? 'Chưa có phòng chụp hoặc nhân sự. Hãy thêm tại tab "Phòng & Nhân sự".'
-                    : 'No active studio resources. Add rooms or crew in "Rooms & Crew".'}
-                </p>
-              ) : (
-                <div className="sf-resource-groups-wrap">
-                  {groupedResources.map(([resType, items]) => (
-                    <div key={resType} className="sf-resource-group">
-                      <StatusBadge tone="neutral" dot={false}>
-                        {resourceTypeLabel(resType)}
-                      </StatusBadge>
-                      {items.map((r) => (
-                        <label key={r.id} className="sf-check-chip">
-                          <input
-                            type="checkbox"
-                            data-testid={`svcbk-res-${r.code}`}
-                            checked={selectedResourceIds.includes(r.id)}
-                            onChange={() => toggleResource(r.id)}
-                          />
-                          <span>
-                            {r.name} <span className="sf-muted">({r.code})</span>
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </fieldset>
-
-            {/* Progressive Disclosure: Optional DressRent Linkage */}
-            {rentalOrders.length > 0 && (
-              <details className="sf-analytics-disclosure">
-                <summary className="sf-analytics-summary">
-                  <SfIcon name="chevronDown" size={15} />
-                  <span>
-                    {locale === "vi"
-                      ? "Tùy chọn nâng cao: Liên kết đơn thuê trang phục DressRent"
-                      : "Advanced: Link DressRent rental order"}
-                  </span>
-                </summary>
-                <div style={{ marginTop: "0.65rem", maxWidth: "420px" }}>
-                  <label>
-                    {locale === "vi" ? "Đơn thuê nháp DressRent" : "Draft Rental Order"}
-                    <select
-                      name="linkedRentalOrderId"
-                      value={linkedRentalOrderId}
-                      onChange={(e) => setLinkedRentalOrderId(e.target.value)}
-                    >
-                      <option value="">
-                        {locale === "vi"
-                          ? "Không liên kết (độc lập với lịch chụp)"
-                          : "Do not link (independent booking)"}
-                      </option>
-                      {rentalOrders.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.orderCode} ({statusLabel(o.status)})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              </details>
-            )}
-
-            <div>
-              <Button
-                type="submit"
-                variant="primary"
-                icon="plus"
-                data-testid="create-svcbk-btn"
-                disabled={busyId === "create" || publishedPackages.length === 0}
-              >
-                {locale === "vi" ? "Tạo lịch chụp nháp" : "Create Draft Booking"}
-              </Button>
-            </div>
-          </form>
-        </Card>
+        <AlertBanner tone="success" message={notice} testId="service-bookings-notice" />
       )}
 
       {/* Destructive Action Confirmation Panel (Cancel Booking) */}
@@ -885,6 +709,288 @@ export function ServiceBookingsPage({
         </Card>
       )}
 
+      {/* Calendar-First Studio Workspace */}
+      <BookingCalendarPanel
+        bookings={bookings}
+        resources={resources}
+        availability={availability}
+        availabilityLoading={availabilityLoading}
+        viewMode={calendarView}
+        onViewModeChange={setCalendarView}
+        anchorDate={anchorDate}
+        onAnchorDateChange={setAnchorDate}
+        resourceTypeFilter={resourceTypeFilter}
+        onResourceTypeFilterChange={setResourceTypeFilter}
+        resourceIdFilter={resourceIdFilter}
+        onResourceIdFilterChange={setResourceIdFilter}
+        onSelectBooking={(bk) => setDrawerBookingId(bk.id)}
+        onCreateClick={canManage ? handleJumpToCreateForm : undefined}
+        canManage={canManage}
+      />
+
+      {/* Create Booking Form */}
+      {canManage && (
+        <div id="create-booking-section" ref={createSectionRef}>
+          <Card>
+            <SectionHeader
+              title={locale === "vi" ? "Tạo lịch chụp mới" : "New Photo Booking"}
+              subtitle={
+                locale === "vi"
+                  ? "Chọn khách hàng, gói chụp (tự động tính thời lượng), giờ chụp và phân công phòng / ekip."
+                  : "Select customer, published package, shoot time, and studio room / crew."
+              }
+              action={
+                canCreateCustomer && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={showQuickCustomer ? "close" : "plus"}
+                    data-testid="quick-add-customer-toggle"
+                    onClick={() => setShowQuickCustomer((v) => !v)}
+                  >
+                    {showQuickCustomer
+                      ? t("btnHideQuickCustomer")
+                      : locale === "vi"
+                        ? "Khách mới"
+                        : "New Customer"}
+                  </Button>
+                )
+              }
+            />
+
+            {showQuickCustomer && canCreateCustomer && (
+              <form
+                className="sf-quick-customer-box sf-quick-cust-grid"
+                onSubmit={(e) => void handleQuickCreateCustomer(e)}
+                data-testid="quick-add-customer-form"
+              >
+                <label>
+                  {locale === "vi" ? "Họ tên khách hàng mới" : "New customer name"}
+                  <input
+                    type="text"
+                    name="quickCustomerName"
+                    data-testid="quick-cust-name"
+                    placeholder="VD: Nguyễn Thu Trang…"
+                    value={quickCustName}
+                    onChange={(e) => setQuickCustName(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  {locale === "vi" ? "Số điện thoại" : "Phone number"}
+                  <input
+                    type="tel"
+                    name="quickCustomerPhone"
+                    data-testid="quick-cust-phone"
+                    placeholder="VD: 0909123456…"
+                    value={quickCustPhone}
+                    onChange={(e) => setQuickCustPhone(e.target.value)}
+                    required
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  data-testid="quick-cust-submit"
+                  disabled={quickCustBusy}
+                >
+                  {quickCustBusy ? "Đang lưu…" : "Lưu & chọn ngay"}
+                </Button>
+              </form>
+            )}
+
+            {publishedPackages.length === 0 && (
+              <div style={{ marginBottom: "0.85rem" }}>
+                <AlertBanner
+                  tone="warning"
+                  message={
+                    locale === "vi"
+                      ? "Chưa có gói chụp nào được phát hành. Hãy phát hành ít nhất 1 gói chụp để đặt lịch."
+                      : "No published photo packages yet. Publish a package before creating a booking."
+                  }
+                  action={
+                    onOpenPackages ? (
+                      <Button variant="secondary" size="sm" onClick={onOpenPackages}>
+                        {locale === "vi" ? "Mở quản lý Gói chụp" : "Open Packages"}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </div>
+            )}
+
+            <form className="sf-stack" onSubmit={(e) => void handleCreate(e)}>
+              <div className="sf-form-grid-3">
+                <label>
+                  {locale === "vi" ? "Khách hàng" : "Customer"}
+                  <select
+                    name="bookingCustomerId"
+                    data-testid="svcbk-customer-select"
+                    value={customerId}
+                    onChange={(e) => setCustomerId(e.target.value)}
+                    required
+                  >
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.fullName} ({c.phone})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {locale === "vi" ? "Gói chụp đã phát hành" : "Published Package"}
+                  <select
+                    name="bookingPackageVersionId"
+                    data-testid="svcbk-package-select"
+                    value={packageVersionId}
+                    onChange={(e) => handlePackageChange(e.target.value)}
+                    required
+                  >
+                    <option value="">
+                      {locale === "vi" ? "Chọn gói chụp…" : "Select package…"}
+                    </option>
+                    {publishedPackages.map((p) => (
+                      <option key={p.id} value={p.activeVersionId!}>
+                        {p.code} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {locale === "vi"
+                    ? "Mã lịch chụp (tự tạo nếu để trống)"
+                    : "Booking code (auto if blank)"}
+                  <input
+                    ref={createCodeInputRef}
+                    type="text"
+                    name="bookingCode"
+                    spellCheck={false}
+                    data-testid="svcbk-code-input"
+                    value={bookingCode}
+                    onChange={(e) => setBookingCode(e.target.value)}
+                    placeholder={generateSuggestedBookingCode(bookings.length)}
+                  />
+                </label>
+              </div>
+
+              <div className="sf-form-grid-2">
+                <label>
+                  {locale === "vi" ? "Bắt đầu (+07:00)" : "Starts (+07:00)"}
+                  <input
+                    name="bookingStartsAt"
+                    data-testid="svcbk-starts-input"
+                    type="datetime-local"
+                    value={startsAt}
+                    onChange={(e) => handleStartChange(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  {locale === "vi" ? "Kết thúc (+07:00)" : "Ends (+07:00)"}
+                  <input
+                    name="bookingEndsAt"
+                    data-testid="svcbk-ends-input"
+                    type="datetime-local"
+                    value={endsAt}
+                    onChange={(e) => {
+                      setEndsAt(e.target.value);
+                      setFormValidationError(null);
+                    }}
+                    required
+                  />
+                </label>
+              </div>
+
+              {formValidationError && <AlertBanner tone="danger" message={formValidationError} />}
+
+              <fieldset className="sf-fieldset">
+                <legend>
+                  {locale === "vi" ? "Phân công phòng chụp & ekip" : "Assign Room & Crew"}
+                </legend>
+                {groupedResources.length === 0 ? (
+                  <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
+                    {locale === "vi"
+                      ? 'Chưa có phòng chụp hoặc nhân sự. Hãy thêm tại tab "Phòng & Nhân sự".'
+                      : 'No active studio resources. Add rooms or crew in "Rooms & Crew".'}
+                  </p>
+                ) : (
+                  <div className="sf-resource-groups-wrap">
+                    {groupedResources.map(([resType, items]) => (
+                      <div key={resType} className="sf-resource-group">
+                        <StatusBadge tone="neutral" dot={false}>
+                          {resourceTypeLabel(resType)}
+                        </StatusBadge>
+                        {items.map((r) => (
+                          <label key={r.id} className="sf-check-chip">
+                            <input
+                              type="checkbox"
+                              data-testid={`svcbk-res-${r.code}`}
+                              checked={selectedResourceIds.includes(r.id)}
+                              onChange={() => toggleResource(r.id)}
+                            />
+                            <span>
+                              {r.name} <span className="sf-muted">({r.code})</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+
+              {/* Progressive Disclosure: Optional DressRent Linkage */}
+              {rentalOrders.length > 0 && (
+                <details className="sf-analytics-disclosure">
+                  <summary className="sf-analytics-summary">
+                    <SfIcon name="chevronDown" size={15} />
+                    <span>
+                      {locale === "vi"
+                        ? "Tùy chọn nâng cao: Liên kết đơn thuê trang phục DressRent"
+                        : "Advanced: Link DressRent rental order"}
+                    </span>
+                  </summary>
+                  <div style={{ marginTop: "0.65rem", maxWidth: "420px" }}>
+                    <label>
+                      {locale === "vi" ? "Đơn thuê nháp DressRent" : "Draft Rental Order"}
+                      <select
+                        name="linkedRentalOrderId"
+                        value={linkedRentalOrderId}
+                        onChange={(e) => setLinkedRentalOrderId(e.target.value)}
+                      >
+                        <option value="">
+                          {locale === "vi"
+                            ? "Không liên kết (độc lập với lịch chụp)"
+                            : "Do not link (independent booking)"}
+                        </option>
+                        {rentalOrders.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.orderCode} ({statusLabel(o.status)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </details>
+              )}
+
+              <div>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon="plus"
+                  data-testid="create-svcbk-btn"
+                  disabled={busyId === "create" || publishedPackages.length === 0}
+                >
+                  {locale === "vi" ? "Tạo lịch chụp nháp" : "Create Draft Booking"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
+
       {/* Status Filter Toolbar */}
       <div className="sf-toolbar-row">
         <div
@@ -914,7 +1020,7 @@ export function ServiceBookingsPage({
         </span>
       </div>
 
-      {/* Bookings List + Expandable Detail */}
+      {/* Bookings List + Detail Drawer Trigger */}
       <Card data-testid="service-bookings-table">
         <SectionHeader
           title={locale === "vi" ? "Danh sách lịch chụp" : "Bookings List"}
@@ -954,6 +1060,9 @@ export function ServiceBookingsPage({
               const isExpanded = expandedBookingId === b.id;
               const isDraft = b.status === "draft";
               const rentalNotice = localizeRentalNotice(b.linkedRental?.notice, locale);
+              const bookingConflicts = currentSessions.flatMap(
+                (s) => conflictMap.get(s.studioBooking.id) ?? [],
+              );
 
               return (
                 <li
@@ -974,6 +1083,11 @@ export function ServiceBookingsPage({
                       >
                         {statusLabel(b.status)}
                       </StatusBadge>
+                      {bookingConflicts.length > 0 && (
+                        <StatusBadge tone="danger">
+                          {locale === "vi" ? "Xung đột lịch" : "Conflict"}
+                        </StatusBadge>
+                      )}
                     </div>
 
                     <div className="sf-schedule-meta">
@@ -1035,7 +1149,7 @@ export function ServiceBookingsPage({
                       })}
                     </div>
 
-                    {/* Expandable Detail Drawer (separated from scan row) */}
+                    {/* Expandable Detail Section */}
                     {isExpanded && (
                       <div className="sf-detail-inset" data-testid={`svcbk-detail-${b.bookingCode}`}>
                         <div className="sf-detail-kv-grid">
@@ -1139,6 +1253,236 @@ export function ServiceBookingsPage({
           </ul>
         )}
       </Card>
+
+      {/* Booking Detail Slide-Over Drawer (opened from Calendar events) */}
+      {drawerBooking && (
+        <div
+          className="sf-sheet-backdrop"
+          data-testid="booking-detail-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDrawerBookingId(null);
+          }}
+        >
+          <aside
+            className="sf-sheet-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="booking-drawer-title"
+            data-testid="booking-detail-drawer"
+          >
+            <div className="sf-sheet-header">
+              <div className="sf-sheet-title-group">
+                <div className="sf-schedule-title-line">
+                  <h3 id="booking-drawer-title">{drawerBooking.customerName}</h3>
+                  <StatusBadge tone={statusTone(drawerBooking.status)}>
+                    {statusLabel(drawerBooking.status)}
+                  </StatusBadge>
+                </div>
+                <span className="sf-schedule-code" translate="no">
+                  {drawerBooking.bookingCode}
+                </span>
+              </div>
+              <button
+                ref={drawerCloseBtnRef}
+                type="button"
+                className="sf-drawer-close-btn"
+                data-testid="booking-drawer-close"
+                aria-label={locale === "vi" ? "Đóng chi tiết lịch chụp" : "Close booking details"}
+                onClick={() => setDrawerBookingId(null)}
+              >
+                <SfIcon name="close" size={18} />
+              </button>
+            </div>
+
+            <div className="sf-sheet-body">
+              {/* Real backend conflicts affecting this booking */}
+              {(() => {
+                const drawerConflicts = drawerBooking.sessions
+                  .filter((s) => s.isCurrent)
+                  .flatMap((s) => conflictMap.get(s.studioBooking.id) ?? []);
+                if (drawerConflicts.length === 0) return null;
+                return (
+                  <AlertBanner
+                    tone="danger"
+                    testId="drawer-conflict-alert"
+                    message={
+                      locale === "vi"
+                        ? `Cảnh báo xung đột tài nguyên: ${drawerConflicts.join(" · ")}. Nên đổi giờ hoặc phân công lại phòng/ekip.`
+                        : `Resource conflict warning: ${drawerConflicts.join(" · ")}. Consider rescheduling or reassigning.`
+                    }
+                  />
+                );
+              })()}
+
+              {/* Package & Metadata */}
+              <div className="sf-sheet-section">
+                <h4 className="sf-sheet-section-title">
+                  {locale === "vi" ? "Thông tin gói chụp" : "Package & Details"}
+                </h4>
+                <dl className="sf-sheet-dl">
+                  <div>
+                    <dt>{locale === "vi" ? "Gói dịch vụ" : "Package"}</dt>
+                    <dd>
+                      {drawerBooking.packageSnapshot.packageName} (v
+                      {drawerBooking.packageSnapshot.versionNumber})
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{locale === "vi" ? "Giá tham khảo" : "Reference Price"}</dt>
+                    <dd className="sf-num">
+                      {(drawerBooking.packageSnapshot.referencePriceVnd ?? 0).toLocaleString(
+                        "vi-VN",
+                      )}{" "}
+                      VND
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{locale === "vi" ? "Vận hành" : "Operational"}</dt>
+                    <dd>{statusLabel(drawerBooking.operationalCompletionStatus)}</dd>
+                  </div>
+                  <div>
+                    <dt>{locale === "vi" ? "Thanh toán" : "Settlement"}</dt>
+                    <dd>{statusLabel(drawerBooking.financialSettlementStatus)}</dd>
+                  </div>
+                  <div>
+                    <dt>{locale === "vi" ? "Tạo lúc" : "Created"}</dt>
+                    <dd className="sf-num">
+                      {formatTenantDisplayDateTime(drawerBooking.createdAt)}
+                    </dd>
+                  </div>
+                </dl>
+                {localizeRentalNotice(drawerBooking.linkedRental?.notice, locale) && (
+                  <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)", marginTop: "0.5rem" }}>
+                    {localizeRentalNotice(drawerBooking.linkedRental?.notice, locale)}
+                  </p>
+                )}
+              </div>
+
+              {/* Sessions & Crew */}
+              <div className="sf-sheet-section">
+                <h4 className="sf-sheet-section-title">
+                  {locale === "vi" ? "Buổi chụp & phân công" : "Sessions & Crew"}
+                </h4>
+                <div className="sf-stack" style={{ gap: "0.65rem" }}>
+                  {drawerBooking.sessions
+                    .filter((s) => s.isCurrent)
+                    .map((s) => {
+                      const sb = s.studioBooking;
+                      return (
+                        <div key={s.id} className="sf-sheet-session-card">
+                          <div className="sf-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                            <span className="sf-time-chip">
+                              <SfIcon name="clock" size={14} />
+                              <span>
+                                S{s.sessionSequence} · {formatTenantShortDate(sb.startsAt)}{" "}
+                                {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
+                              </span>
+                            </span>
+                            <StatusBadge tone={statusTone(sb.status)} dot={false}>
+                              {statusLabel(sb.status)}
+                            </StatusBadge>
+                          </div>
+
+                          {sb.assignments.length > 0 ? (
+                            <div className="sf-sheet-crew-chips">
+                              {sb.assignments.map((a) => (
+                                <span key={a.id} className="sf-sheet-crew-pill">
+                                  {a.resourceName}{" "}
+                                  <span className="sf-muted">({a.resourceCode})</span>
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
+                              {locale === "vi"
+                                ? "Chưa phân công phòng / ekip."
+                                : "No room or crew assigned yet."}
+                            </span>
+                          )}
+
+                          <div className="sf-row" style={{ gap: "0.45rem", marginTop: "0.25rem" }}>
+                            {sb.status === "confirmed" && canConfirm && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                data-testid={`drawer-reschedule-${drawerBooking.bookingCode}`}
+                                onClick={() => openReschedule(drawerBooking, s)}
+                              >
+                                {locale === "vi" ? "Đổi giờ" : "Reschedule"}
+                              </Button>
+                            )}
+                            {sb.status === "confirmed" && canManage && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                icon="checkCircle"
+                                data-testid={`drawer-complete-${drawerBooking.bookingCode}`}
+                                disabled={busyId === `complete-${sb.id}`}
+                                onClick={() => void handleCompleteSession(drawerBooking, sb.id)}
+                              >
+                                {locale === "vi" ? "Hoàn thành buổi chụp" : "Complete Session"}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+
+            <div className="sf-sheet-footer">
+              {drawerBooking.status === "draft" && canConfirm && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-testid={`drawer-confirm-${drawerBooking.bookingCode}`}
+                  disabled={busyId === `confirm-${drawerBooking.id}`}
+                  onClick={() => void handleConfirm(drawerBooking)}
+                >
+                  {locale === "vi" ? "Xác nhận lịch" : "Confirm Booking"}
+                </Button>
+              )}
+              {(drawerBooking.status === "confirmed" ||
+                drawerBooking.status === "in_production") &&
+                drawerBooking.sessions.some(
+                  (s) => s.isCurrent && s.studioBooking.status === "completed",
+                ) &&
+                canManageProduction &&
+                onStartProduction && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon="arrowRight"
+                    data-testid={`drawer-production-${drawerBooking.bookingCode}`}
+                    onClick={() => {
+                      setDrawerBookingId(null);
+                      onStartProduction(drawerBooking.id);
+                    }}
+                  >
+                    {t("btnStartProduction")}
+                  </Button>
+                )}
+              {(drawerBooking.status === "draft" || drawerBooking.status === "confirmed") &&
+                canManage && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    data-testid={`drawer-cancel-${drawerBooking.bookingCode}`}
+                    onClick={() => {
+                      setDrawerBookingId(null);
+                      setReschedTarget(null);
+                      setCancelTarget(drawerBooking);
+                      setCancelReason("Khách hàng yêu cầu hủy lịch");
+                    }}
+                  >
+                    {locale === "vi" ? "Hủy lịch" : "Cancel Booking"}
+                  </Button>
+                )}
+            </div>
+          </aside>
+        </div>
+      )}
     </section>
   );
 }
