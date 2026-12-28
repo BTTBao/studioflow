@@ -906,6 +906,66 @@ def exchange_access_token_for_portal_session(
     return portal_jwt, album.id, ttl, allow_dl
 
 
+def issue_portal_session_for_active_grant(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    album_id: UUID,
+    grant_id: UUID,
+    settings: Settings,
+    client_ip: str | None,
+) -> tuple[str, UUID, int, bool]:
+    """Issue a standard ADR-009 album-scoped portal JWT for a verified active album grant.
+
+    Used by the Customer Journey Portal bridge only after verifying explicit booking-album linkage
+    and live album publication + non-revoked/non-expired album grant state.
+    """
+    now = datetime.now(UTC)
+    album = db.scalar(
+        select(PhotoAlbum).where(
+            PhotoAlbum.tenant_id == tenant_id,
+            PhotoAlbum.id == album_id,
+        )
+    )
+    grant = db.scalar(
+        select(PhotoAlbumAccessToken).where(
+            PhotoAlbumAccessToken.tenant_id == tenant_id,
+            PhotoAlbumAccessToken.album_id == album_id,
+            PhotoAlbumAccessToken.id == grant_id,
+        )
+    )
+    if (
+        album is None
+        or grant is None
+        or grant.revoked_at is not None
+        or grant.expires_at <= now
+        or album.status != PhotoAlbumStatus.PUBLISHED.value
+    ):
+        raise PortalAccessDeniedError()
+
+    grant.last_accessed_at = now
+    _record_event(
+        db,
+        tenant_id=album.tenant_id,
+        album_id=album.id,
+        access_token_id=grant.id,
+        event_type=PhotoDeliveryEventType.PORTAL_SESSION_EXCHANGED,
+        actor_type=PhotoEventActorType.CUSTOMER,
+        client_ip=client_ip,
+        details="Issued via authorized customer journey session.",
+    )
+    db.commit()
+
+    portal_jwt, ttl = _create_portal_jwt(
+        settings,
+        tenant_id=album.tenant_id,
+        album_id=album.id,
+        access_token_id=grant.id,
+    )
+    allow_dl = bool(album.allow_full_res_download and grant.allow_download)
+    return portal_jwt, album.id, ttl, allow_dl
+
+
 def _validate_live_portal_grant(
     db: Session,
     *,
