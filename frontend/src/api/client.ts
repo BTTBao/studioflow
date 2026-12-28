@@ -1954,6 +1954,65 @@ export class StudioFlowClient {
       body: JSON.stringify(payload),
     });
   }
+
+  // Batch C2: Studio Booking Inquiries Inbox & Conversion
+  listBookingInquiries(options?: {
+    status?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+    signal?: AbortSignal;
+  }): Promise<StaffBookingInquiryListDTO> {
+    const params = new URLSearchParams();
+    if (options?.status && options.status !== "all") params.set("status", options.status);
+    if (options?.search && options.search.trim()) params.set("search", options.search.trim());
+    params.set("limit", String(options?.limit ?? 50));
+    params.set("offset", String(options?.offset ?? 0));
+    return this.request(`/api/v1/studio/inquiries?${params.toString()}`, {
+      signal: options?.signal,
+    });
+  }
+
+  getBookingInquiryDetail(inquiryId: string): Promise<StaffBookingInquiryDTO> {
+    return this.request(`/api/v1/studio/inquiries/${inquiryId}`);
+  }
+
+  updateBookingInquiry(
+    inquiryId: string,
+    payload: {
+      expectedVersion: number;
+      status?: "new" | "contacting" | "rejected" | "cancelled";
+      assignedStaffUserId?: string | null;
+      consultationNotes?: string | null;
+      rejectionReason?: string | null;
+    },
+  ): Promise<StaffBookingInquiryDTO> {
+    return this.request(`/api/v1/studio/inquiries/${inquiryId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  convertBookingInquiryToDraft(
+    inquiryId: string,
+    payload: {
+      expectedVersion: number;
+      existingCustomerId?: string | null;
+      packageVersionId?: string | null;
+      bookingCode?: string | null;
+      startsAt: string;
+      endsAt: string;
+      studioTimezone?: string;
+      notes?: string | null;
+    },
+    idempotencyKey: string,
+  ): Promise<ConvertInquiryToDraftBookingDTO> {
+    return this.request(`/api/v1/studio/inquiries/${inquiryId}/convert`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  }
 }
 
 export interface FinancialJournalLineDTO {
@@ -2884,4 +2943,136 @@ export async function fetchPublicStudioSite(
     throw new Error(`Không thể tải trang studio (${res.status})`);
   }
   return (await res.json()) as PublicStudioSiteDTO;
+}
+
+// ---------------------------------------------------------------------------
+// Batch C2: Public Booking Inquiries DTOs & Anonymous Submission Helper
+// ---------------------------------------------------------------------------
+
+export interface CreatePublicBookingInquiryPayload {
+  serviceSlug?: string | null;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string | null;
+  preferredDate: string; // YYYY-MM-DD
+  preferredTimeSlot?: string | null;
+  customerMessage?: string | null;
+  privacyConsentAccepted: boolean;
+  website?: string;
+}
+
+export interface PublicBookingInquiryReceiptDTO {
+  inquiryCode: string;
+  status: string;
+  studioDisplayName: string;
+  serviceName: string | null;
+  preferredDate: string;
+  preferredTimeSlot: string | null;
+  createdAt: string;
+  disclaimer: string;
+}
+
+export interface MatchingCustomerCandidateDTO {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+}
+
+export type BookingInquiryStatusType =
+  | "new"
+  | "contacting"
+  | "converted"
+  | "rejected"
+  | "cancelled";
+
+export interface StaffBookingInquiryDTO {
+  id: string;
+  inquiryCode: string;
+  status: BookingInquiryStatusType;
+  requestSource: string;
+  publicServiceListingId: string | null;
+  packageId: string | null;
+  packageVersionId: string | null;
+  serviceNameSnapshot: string | null;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string | null;
+  preferredDate: string;
+  preferredTimeSlot: string | null;
+  customerMessage: string | null;
+  assignedStaffUserId: string | null;
+  assignedStaffName: string | null;
+  consultationNotes: string | null;
+  rejectionReason: string | null;
+  linkedCustomerId: string | null;
+  linkedServiceBookingId: string | null;
+  linkedBookingCode: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  matchingCustomers: MatchingCustomerCandidateDTO[];
+}
+
+export interface StaffBookingInquiryListDTO {
+  items: StaffBookingInquiryDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  countsByStatus: Record<string, number>;
+}
+
+export interface ConvertInquiryToDraftBookingDTO {
+  inquiry: StaffBookingInquiryDTO;
+  serviceBookingId: string;
+  bookingCode: string;
+  bookingStatus: string;
+  customerId: string;
+  createdNewCustomer: boolean;
+}
+
+export class PublicInquirySubmitError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(message: string, status: number, code: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/**
+ * Strictly unauthenticated public inquiry submission (credentials: "omit").
+ */
+export async function submitPublicBookingInquiry(
+  slug: string,
+  payload: CreatePublicBookingInquiryPayload,
+  idempotencyKey: string,
+): Promise<PublicBookingInquiryReceiptDTO> {
+  const res = await fetch(
+    `${studioFlowClient.getApiBaseUrl()}/api/v1/public/studios/${encodeURIComponent(slug)}/booking-requests`,
+    {
+      method: "POST",
+      credentials: "omit",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    let code = "INQUIRY_SUBMIT_FAILED";
+    let message = `Không thể gửi yêu cầu (${res.status})`;
+    try {
+      const body = (await res.json()) as ApiErrorBody;
+      if (body.error?.code) code = body.error.code;
+      if (body.error?.message) message = body.error.message;
+    } catch {
+      // Ignore non-JSON body
+    }
+    throw new PublicInquirySubmitError(message, res.status, code);
+  }
+  return (await res.json()) as PublicBookingInquiryReceiptDTO;
 }
