@@ -299,7 +299,6 @@ ROLE_PERMISSION_MATRIX: dict[RoleCode, frozenset[PermissionCode]] = {
             PermissionCode.NOTIFICATION_READ,
             PermissionCode.NOTIFICATION_MANAGE,
             PermissionCode.ANALYTICS_READ,
-            PermissionCode.PUBLIC_SITE_MANAGE,
         }
     ),
     RoleCode.STAFF: frozenset(
