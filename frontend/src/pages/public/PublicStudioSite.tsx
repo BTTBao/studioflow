@@ -14,6 +14,7 @@ import {
   type PublicStudioSiteDTO,
 } from "../../api/client";
 import "../../styles/public-site.css";
+import { PublicBookingInquiryForm } from "./PublicBookingInquiryForm";
 
 export type PublicPageSection =
   | { kind: "home" }
@@ -21,6 +22,7 @@ export type PublicPageSection =
   | { kind: "portfolio" }
   | { kind: "services" }
   | { kind: "service_detail"; serviceSlug: string }
+  | { kind: "book"; serviceSlug?: string | null }
   | { kind: "contact" };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -72,6 +74,10 @@ function parsePublicSubpath(pathname: string, slug: string): PublicPageSection {
   if (rest === "portfolio") return { kind: "portfolio" };
   if (rest === "services") return { kind: "services" };
   if (rest === "contact") return { kind: "contact" };
+  if (rest === "book") {
+    const params = new URLSearchParams(window.location.search);
+    return { kind: "book", serviceSlug: params.get("service") };
+  }
   if (rest.startsWith("services/")) {
     const svcSlug = decodeURIComponent(rest.slice("services/".length).split("/")[0] || "");
     if (svcSlug) return { kind: "service_detail", serviceSlug: svcSlug };
@@ -91,6 +97,10 @@ function buildPublicPath(slug: string, section: PublicPageSection): string {
       return `/s/${slug}/services`;
     case "service_detail":
       return `/s/${slug}/services/${encodeURIComponent(section.serviceSlug)}`;
+    case "book":
+      return section.serviceSlug
+        ? `/s/${slug}/book?service=${encodeURIComponent(section.serviceSlug)}`
+        : `/s/${slug}/book`;
     case "contact":
       return `/s/${slug}/contact`;
   }
@@ -138,6 +148,7 @@ export function PublicStudioRenderer({
       portfolio: `Bộ sưu tập — ${site.displayName}`,
       services: `Gói chụp — ${site.displayName}`,
       service_detail: `Chi tiết gói chụp — ${site.displayName}`,
+      book: `Gửi yêu cầu đặt lịch — ${site.displayName}`,
       contact: `Liên hệ — ${site.displayName}`,
     };
     document.title = site.isPreview
@@ -354,7 +365,7 @@ export function PublicStudioRenderer({
                     </li>
                   )}
                 </ul>
-                <div className="ps-service-actions">
+                <div className="ps-service-actions" style={{ display: "flex", gap: "1.1rem", alignItems: "center", flexWrap: "wrap" }}>
                   <button
                     type="button"
                     className="ps-text-link"
@@ -364,6 +375,16 @@ export function PublicStudioRenderer({
                     }
                   >
                     Xem chi tiết gói chụp
+                  </button>
+                  <button
+                    type="button"
+                    className="ps-text-link"
+                    data-testid={`public-service-inquire-btn-${svc.slug}`}
+                    onClick={() =>
+                      navigateAndClose({ kind: "book", serviceSlug: svc.slug })
+                    }
+                  >
+                    Gửi yêu cầu đặt lịch
                   </button>
                 </div>
               </div>
@@ -534,9 +555,10 @@ export function PublicStudioRenderer({
             <button
               type="button"
               className="ps-nav-cta"
-              onClick={() => navigateAndClose({ kind: "contact" })}
+              data-testid="public-nav-book-cta"
+              onClick={() => navigateAndClose({ kind: "book" })}
             >
-              Liên hệ tư vấn
+              Gửi yêu cầu đặt lịch
             </button>
           </nav>
 
@@ -574,6 +596,15 @@ export function PublicStudioRenderer({
               {item.label}
             </button>
           ))}
+          <button
+            type="button"
+            className="ps-mobile-nav-link"
+            aria-current={section.kind === "book" ? "page" : undefined}
+            data-testid="public-mobile-nav-book"
+            onClick={() => navigateAndClose({ kind: "book" })}
+          >
+            Gửi yêu cầu đặt lịch
+          </button>
         </nav>
       </header>
 
@@ -902,35 +933,38 @@ export function PublicStudioRenderer({
                     </div>
 
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", paddingTop: "0.5rem" }}>
-                      {site.contact.phone ? (
+                      <button
+                        type="button"
+                        className="ps-btn-primary"
+                        data-testid="public-service-detail-inquire-btn"
+                        onClick={() =>
+                          navigateAndClose({ kind: "book", serviceSlug: selectedService.slug })
+                        }
+                      >
+                        Gửi yêu cầu đặt lịch gói này
+                      </button>
+                      {site.contact.phone && (
                         <a
                           href={`tel:${site.contact.phone.replace(/\s+/g, "")}`}
-                          className="ps-btn-primary"
+                          className="ps-btn-outline"
                         >
                           Gọi tư vấn: {site.contact.phone}
                         </a>
-                      ) : (
-                        <button
-                          type="button"
-                          className="ps-btn-primary"
-                          onClick={() => navigateAndClose({ kind: "contact" })}
-                        >
-                          Liên hệ tư vấn gói chụp
-                        </button>
                       )}
-                      <button
-                        type="button"
-                        className="ps-btn-outline"
-                        onClick={() => navigateAndClose({ kind: "contact" })}
-                      >
-                        Xem tất cả kênh liên hệ
-                      </button>
                     </div>
                   </div>
                 </div>
               )}
             </div>
           </section>
+        )}
+
+        {section.kind === "book" && (
+          <PublicBookingInquiryForm
+            site={site}
+            initialServiceSlug={section.serviceSlug}
+            onBackToHome={() => navigateAndClose({ kind: "home" })}
+          />
         )}
 
         {section.kind === "contact" && renderContactSection(true)}

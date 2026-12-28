@@ -9,6 +9,7 @@ import {
 import { I18nProvider, useI18n, type TranslationKey } from "./i18n";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { AvailabilityCalendarPage } from "./pages/AvailabilityCalendarPage";
+import { BookingInquiriesPage } from "./pages/BookingInquiriesPage";
 import { BrandingSettingsPage } from "./pages/BrandingSettingsPage";
 import { CatalogAssetsPage } from "./pages/CatalogAssetsPage";
 import { CustodyIncidentsPage } from "./pages/CustodyIncidentsPage";
@@ -135,10 +136,13 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     });
   }
 
-  // 2. Lịch chụp (Bookings & Photo Sessions + Rooms & Crew)
+  // 2. Lịch chụp (Bookings & Photo Sessions + Booking Inquiries + Rooms & Crew)
   const bookingViews: Array<{ id: ActiveView; labelKey: TranslationKey }> = [];
   if (has("studio.service_booking:read")) {
     bookingViews.push({ id: "service_bookings", labelKey: "tabServiceBookings" });
+  }
+  if (has("public_inquiry:read")) {
+    bookingViews.push({ id: "inquiries", labelKey: "tabInquiries" });
   }
   if (has("studio.booking:read") && role !== "cashier") {
     bookingViews.push({ id: "studio", labelKey: "tabStudio" });
@@ -829,6 +833,12 @@ function StudioFlowShell() {
                   onPrefillConsumed={() => setPrefillBookingCustomerId(null)}
                   onStartProduction={handleStartProductionForBooking}
                   onOpenPackages={() => navigateToView("packages")}
+                />
+              ) : activeView === "inquiries" ? (
+                <BookingInquiriesPage
+                  client={client}
+                  permissions={tenantCtx.permissions}
+                  onOpenBookings={() => navigateToView("service_bookings")}
                 />
               ) : activeView === "studio" ? (
                 <StudioSchedulingPage client={client} permissions={tenantCtx.permissions} />

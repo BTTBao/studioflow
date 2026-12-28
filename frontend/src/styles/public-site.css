@@ -310,6 +310,7 @@
   padding-top: 0.5rem;
 }
 
+.ps-site .ps-btn-primary,
 .ps-btn-primary {
   display: inline-flex;
   align-items: center;
@@ -328,10 +329,15 @@
   transition: opacity 150ms ease;
 }
 
-.ps-btn-primary:hover {
+.ps-site .ps-btn-primary:hover:not(:disabled),
+.ps-btn-primary:hover:not(:disabled) {
+  background: var(--ps-primary);
+  color: var(--ps-primary-fg);
+  border-color: var(--ps-primary);
   opacity: 0.9;
 }
 
+.ps-site .ps-btn-outline,
 .ps-btn-outline {
   display: inline-flex;
   align-items: center;
@@ -350,8 +356,10 @@
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 
-.ps-btn-outline:hover {
+.ps-site .ps-btn-outline:hover:not(:disabled),
+.ps-btn-outline:hover:not(:disabled) {
   border-color: var(--ps-primary);
+  color: var(--ps-ink);
   background: color-mix(in srgb, var(--ps-primary) 5%, transparent);
 }
 
@@ -878,11 +886,181 @@
   gap: 1rem;
 }
 
+/* Booking Inquiry Editorial Form (Batch C2) */
+.ps-inquiry-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+  gap: 2.75rem;
+  align-items: start;
+}
+
+.ps-inquiry-card {
+  background: var(--ps-card);
+  border: 1px solid var(--ps-border-soft);
+  border-radius: 4px;
+  padding: 2.25rem;
+}
+
+.ps-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+
+.ps-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+
+.ps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ps-field label {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--ps-ink);
+}
+
+.ps-req {
+  color: #b42318;
+}
+
+.ps-input,
+.ps-select,
+.ps-textarea {
+  width: 100%;
+  font-family: var(--ps-font-body);
+  font-size: 0.94rem;
+  color: var(--ps-ink);
+  background: #ffffff;
+  border: 1px solid var(--ps-border);
+  border-radius: 4px;
+  padding: 0.72rem 0.85rem;
+  line-height: 1.45;
+  transition: border-color 150ms ease;
+}
+
+.ps-input:focus,
+.ps-select:focus,
+.ps-textarea:focus {
+  outline: none;
+  border-color: var(--ps-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ps-primary) 16%, transparent);
+}
+
+.ps-input[aria-invalid="true"],
+.ps-select[aria-invalid="true"],
+.ps-textarea[aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+.ps-field-hint {
+  font-size: 0.79rem;
+  color: var(--ps-muted);
+}
+
+.ps-field-error {
+  font-size: 0.8rem;
+  color: #b42318;
+}
+
+.ps-consent-box {
+  background: color-mix(in srgb, var(--ps-surface) 80%, #ffffff);
+  border: 1px solid var(--ps-border-soft);
+  border-radius: 4px;
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ps-consent-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--ps-ink);
+  cursor: pointer;
+}
+
+.ps-consent-label input {
+  margin-top: 0.2rem;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ps-primary);
+  flex-shrink: 0;
+}
+
+.ps-honeypot {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ps-alert-error {
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  color: #912018;
+  border-radius: 4px;
+  padding: 0.9rem 1rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.ps-receipt-card {
+  background: var(--ps-card);
+  border: 1px solid var(--ps-border);
+  border-radius: 4px;
+  padding: 2.5rem;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.ps-receipt-code-box {
+  background: color-mix(in srgb, var(--ps-primary) 7%, var(--ps-surface));
+  border: 1px solid color-mix(in srgb, var(--ps-primary) 24%, transparent);
+  border-radius: 4px;
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ps-receipt-code {
+  font-family: var(--ps-font-body);
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ps-primary);
+}
+
+.ps-receipt-disclaimer {
+  margin: 0;
+  padding: 0.95rem 1.1rem;
+  background: color-mix(in srgb, var(--ps-surface) 85%, #ffffff);
+  border-left: 3px solid var(--ps-primary);
+  font-size: 0.9rem;
+  color: var(--ps-ink);
+  line-height: 1.6;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 960px) {
   .ps-hero-grid,
   .ps-detail-layout,
-  .ps-about-grid {
+  .ps-about-grid,
+  .ps-inquiry-layout {
     grid-template-columns: 1fr;
     gap: 2rem;
   }
@@ -926,6 +1104,15 @@
   .ps-hero-actions {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .ps-form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .ps-inquiry-card,
+  .ps-receipt-card {
+    padding: 1.4rem;
   }
 }
 

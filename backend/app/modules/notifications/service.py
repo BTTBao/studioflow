@@ -83,6 +83,11 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Asset {assetCode} remains in customer custody past scheduled return ({endsAt}). "
         "Operational reminder only; no late fees are automatically assessed.",
     ),
+    NotificationEventType.PUBLIC_BOOKING_INQUIRY_RECEIVED.value: (
+        "Yêu cầu đặt lịch mới từ Website: {inquiryCode}",
+        "Studio vừa nhận yêu cầu đặt lịch {inquiryCode} cho dịch vụ {serviceName} "
+        "(ngày dự kiến: {preferredDate}). Mở Hộp thư yêu cầu để tư vấn khách hàng.",
+    ),
 }
 
 
