@@ -527,103 +527,107 @@ function StudioFlowShell() {
         {t("skipToMain")}
       </a>
 
-      <header className="sf-topbar" data-testid="app-topbar">
-        <div className="sf-topbar-left">
-          {tenantCtx && (
-            <>
-              <button
-                ref={mobileMenuBtnRef}
-                type="button"
-                className="sf-icon-btn sf-mobile-only"
-                data-testid="mobile-menu-btn"
-                aria-label={t("openMenu")}
-                aria-expanded={mobileDrawerOpen}
-                onClick={() => setMobileDrawerOpen(true)}
-              >
-                <SfIcon name="menu" size={18} />
-              </button>
-              <button
-                type="button"
-                className="sf-icon-btn sf-desktop-only"
-                data-testid="sidebar-collapse-btn"
-                aria-label={sidebarCollapsed ? t("expandSidebar") : t("collapseSidebar")}
-                onClick={() => setSidebarCollapsed((v) => !v)}
-              >
-                <SfIcon name={sidebarCollapsed ? "chevronRight" : "chevronLeft"} size={17} />
-              </button>
-            </>
-          )}
-          <div className="sf-topbar-brand">
-            {branding.logoUrl ? (
-              <img
-                src={branding.logoUrl}
-                alt={`${branding.studioName} logo`}
-                width={34}
-                height={34}
-                className="sf-brand-logo"
-              />
-            ) : (
-              <span className="sf-brand-mark" aria-hidden="true" translate="no">
-                SF
-              </span>
+      <div className="sf-topbar-wrap">
+        <header className="sf-topbar" data-testid="app-topbar">
+          <div className="sf-topbar-left">
+            {tenantCtx && (
+              <>
+                <button
+                  ref={mobileMenuBtnRef}
+                  type="button"
+                  className="sf-icon-btn sf-mobile-only"
+                  data-testid="mobile-menu-btn"
+                  aria-label={t("openMenu")}
+                  aria-expanded={mobileDrawerOpen}
+                  onClick={() => setMobileDrawerOpen(true)}
+                >
+                  <SfIcon name="menu" size={18} />
+                </button>
+                <button
+                  type="button"
+                  className="sf-icon-btn sf-desktop-only"
+                  data-testid="sidebar-collapse-btn"
+                  aria-label={sidebarCollapsed ? t("expandSidebar") : t("collapseSidebar")}
+                  title={sidebarCollapsed ? t("expandSidebar") : t("collapseSidebar")}
+                  onClick={() => setSidebarCollapsed((v) => !v)}
+                >
+                  <SfIcon name={sidebarCollapsed ? "chevronRight" : "chevronLeft"} size={17} />
+                </button>
+              </>
             )}
-            <div className="sf-topbar-brand-text">
-              <h1 data-testid="studio-brand-name" translate="no">
-                {branding.studioName}
-              </h1>
-              <p className="sf-topbar-subtitle" data-testid="app-product-subtitle">
-                {t("appSubtitle")}
-              </p>
+            <div className="sf-topbar-brand">
+              {branding.logoUrl ? (
+                <img
+                  src={branding.logoUrl}
+                  alt={`${branding.studioName} logo`}
+                  width={34}
+                  height={34}
+                  className="sf-brand-logo"
+                />
+              ) : (
+                <span className="sf-brand-mark" aria-hidden="true" translate="no">
+                  SF
+                </span>
+              )}
+              <div className="sf-topbar-brand-text">
+                <h1 data-testid="studio-brand-name" translate="no">
+                  {branding.studioName}
+                </h1>
+                <p className="sf-topbar-subtitle" data-testid="app-product-subtitle">
+                  {t("appSubtitle")}
+                </p>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="sf-topbar-actions">
-          <button
-            type="button"
-            className="sf-icon-btn sf-topbar-lang"
-            data-testid="lang-toggle-btn"
-            onClick={toggleLocale}
-            title="Switch Vietnamese / English"
-            aria-label={locale === "vi" ? "Chuyển sang tiếng Anh" : "Switch to Vietnamese"}
-          >
-            {locale.toUpperCase()}
-          </button>
-          {tenantCtx && tenantCtx.permissions.includes("notification:read") && (
+          <div className="sf-topbar-actions">
             <button
               type="button"
-              className="sf-icon-btn"
-              data-testid="topbar-notifications-btn"
-              aria-label={t("notificationsShortcut")}
-              onClick={() => navigateToView("notifications")}
+              className="sf-icon-btn sf-topbar-lang"
+              data-testid="lang-toggle-btn"
+              onClick={toggleLocale}
+              title={locale === "vi" ? "Switch to English" : "Chuyển sang tiếng Việt"}
+              aria-label={locale === "vi" ? "Chuyển sang tiếng Anh" : "Switch to Vietnamese"}
             >
-              <SfIcon name="bell" size={16} />
-              <span className="sf-hide-xs">{t("notificationsShortcut")}</span>
+              {locale.toUpperCase()}
             </button>
-          )}
-          {tenantCtx && (
-            <>
-              <span className="sf-topbar-divider sf-hide-xs" aria-hidden="true" />
-              <span
-                className="sf-role-pill sf-hide-xs"
-                data-testid="session-role-badge"
-                data-role={tenantCtx.role.toLowerCase()}
-              >
-                {roleLabel(tenantCtx.role)}
-              </span>
+            {tenantCtx && tenantCtx.permissions.includes("notification:read") && (
               <button
                 type="button"
-                className="sf-icon-btn"
-                data-testid="sign-out-btn"
-                onClick={() => void handleSignOut()}
+                className="sf-icon-btn sf-topbar-bell"
+                data-testid="topbar-notifications-btn"
+                aria-label={t("notificationsShortcut")}
+                title={t("notificationsShortcut")}
+                onClick={() => navigateToView("notifications")}
               >
-                <SfIcon name="logOut" size={15} className="sf-hide-xs" />
-                <span className="sf-signout-label">{t("signOutBtn")}</span>
+                <SfIcon name="bell" size={17} />
               </button>
-            </>
-          )}
-        </div>
-      </header>
+            )}
+            {tenantCtx && (
+              <>
+                <span className="sf-topbar-divider sf-hide-xs" aria-hidden="true" />
+                <span
+                  className="sf-role-pill sf-hide-xs"
+                  data-testid="session-role-badge"
+                  data-role={tenantCtx.role.toLowerCase()}
+                >
+                  {roleLabel(tenantCtx.role)}
+                </span>
+                <button
+                  type="button"
+                  className="sf-icon-btn sf-topbar-signout"
+                  data-testid="sign-out-btn"
+                  title={t("signOutBtn")}
+                  onClick={() => void handleSignOut()}
+                >
+                  <SfIcon name="logOut" size={16} className="sf-hide-xs" />
+                  <span className="sf-signout-label">{t("signOutBtn")}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </header>
+      </div>
 
       {mobileDrawerOpen && tenantCtx && (
         <div

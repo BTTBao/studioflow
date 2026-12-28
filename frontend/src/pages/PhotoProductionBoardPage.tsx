@@ -564,6 +564,7 @@ export function PhotoProductionBoardPage({
               Math.round((job.editedPhotosCompletedCount / target) * 100),
             );
             const isAuditOpen = expandedAuditJobId === job.id;
+            const isJobBusy = busyActionId !== null && busyActionId.endsWith(job.id);
 
             return (
               <article
@@ -613,7 +614,7 @@ export function PhotoProductionBoardPage({
                         size="sm"
                         icon="arrowRight"
                         data-testid={`prod-advance-${job.serviceBookingCode}`}
-                        disabled={busyActionId === `advance-${job.id}`}
+                        disabled={isJobBusy}
                         onClick={() => void handleTransition(job, nextStatus)}
                       >
                         {locale === "vi"
@@ -627,7 +628,7 @@ export function PhotoProductionBoardPage({
                         size="sm"
                         icon="checkCircle"
                         data-testid={`prod-deliver-${job.serviceBookingCode}`}
-                        disabled={busyActionId === `deliver-${job.id}`}
+                        disabled={isJobBusy}
                         onClick={() => void handleDeliver(job)}
                       >
                         {locale === "vi" ? "Hoàn tất giao ảnh" : "Complete Delivery"}
@@ -697,7 +698,7 @@ export function PhotoProductionBoardPage({
                           variant="secondary"
                           size="sm"
                           data-testid={`prod-save-edited-${job.serviceBookingCode}`}
-                          disabled={busyActionId === `edit-${job.id}`}
+                          disabled={isJobBusy}
                           onClick={() => void handleSaveProgress(job)}
                         >
                           {locale === "vi" ? "Lưu tiến độ" : "Save Progress"}
@@ -897,7 +898,7 @@ export function PhotoProductionBoardPage({
                           size="sm"
                           data-testid={`prod-link-album-${job.serviceBookingCode}`}
                           disabled={
-                            busyActionId === `link-${job.id}` ||
+                            isJobBusy ||
                             !(albumSelectionByJob[job.id] ?? job.photoAlbumId)
                           }
                           onClick={() => void handleLinkAlbum(job)}
