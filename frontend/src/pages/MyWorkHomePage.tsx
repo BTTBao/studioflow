@@ -1,28 +1,49 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   NotificationDeliveryDTO,
   PhotoProductionJobDTO,
   ServiceBookingDTO,
   StudioFlowClient,
 } from "../api/client";
+import { SfIcon } from "../components/ui/Icons";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  EmptyState,
+  SectionHeader,
+  SkeletonLines,
+  StatusBadge,
+  statusTone,
+} from "../components/ui/Primitives";
 import { useI18n } from "../i18n";
-import { formatTenantDisplayDateTime } from "../utils/dates";
+import {
+  formatTenantDisplayDateTime,
+  formatTenantFullDate,
+  formatTenantShortDate,
+  formatTenantTimeRange,
+  isSameTenantDate,
+} from "../utils/dates";
 
 interface MyWorkHomePageProps {
   client: StudioFlowClient;
   permissions: string[];
+  userId?: string;
   onNavigateView: (view: string) => void;
 }
 
 export function MyWorkHomePage({
   client,
   permissions,
+  userId,
   onNavigateView,
 }: MyWorkHomePageProps) {
-  const { t, statusLabel } = useI18n();
+  const { locale, t, statusLabel, notificationEventLabel } = useI18n();
   const canReadProduction = permissions.includes("photo.production:read");
   const canReadBookings = permissions.includes("studio.service_booking:read");
   const canReadNotifications = permissions.includes("notification:read");
+  const canReadPhotos = permissions.includes("photo.album:read");
+  const canReadCustomers = permissions.includes("rental.customer:read");
 
   const [jobs, setJobs] = useState<PhotoProductionJobDTO[]>([]);
   const [upcomingBookings, setUpcomingBookings] = useState<ServiceBookingDTO[]>([]);
@@ -47,11 +68,15 @@ export function MyWorkHomePage({
       ]);
       setJobs(jobsRes.items.filter((j) => j.status !== "delivered"));
       setUpcomingBookings(
-        bookingsRes.items.filter((b) => b.status === "confirmed" || b.status === "in_production"),
+        bookingsRes.items.filter(
+          (b) => b.status === "confirmed" || b.status === "in_production",
+        ),
       );
       setUnreadNotifs(notifRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải danh sách công việc hôm nay.");
+      setError(
+        err instanceof Error ? err.message : "Không thể tải danh sách công việc hôm nay.",
+      );
     } finally {
       setLoading(false);
     }
@@ -70,136 +95,415 @@ export function MyWorkHomePage({
     }
   }
 
+  const { todayShoots, laterShoots } = useMemo(() => {
+    const today: ServiceBookingDTO[] = [];
+    const later: ServiceBookingDTO[] = [];
+    for (const b of upcomingBookings) {
+      const currentSession = b.sessions.find((s) => s.isCurrent) ?? b.sessions[0];
+      const startsAt = currentSession?.studioBooking.startsAt;
+      if (startsAt && isSameTenantDate(startsAt)) {
+        today.push(b);
+      } else {
+        later.push(b);
+      }
+    }
+    const byStart = (a: ServiceBookingDTO, b: ServiceBookingDTO) => {
+      const sa = (a.sessions.find((s) => s.isCurrent) ?? a.sessions[0])?.studioBooking.startsAt ?? "";
+      const sb = (b.sessions.find((s) => s.isCurrent) ?? b.sessions[0])?.studioBooking.startsAt ?? "";
+      return sa.localeCompare(sb);
+    };
+    today.sort(byStart);
+    later.sort(byStart);
+    return { todayShoots: today, laterShoots: later };
+  }, [upcomingBookings]);
+
+  const totalPendingTasks = useMemo(
+    () =>
+      jobs.reduce(
+        (acc, job) => acc + job.tasks.filter((tk) => tk.status !== "done").length,
+        0,
+      ),
+    [jobs],
+  );
+
+  const todayDateLabel = useMemo(() => formatTenantFullDate(locale), [locale]);
+
+  function renderShootRow(b: ServiceBookingDTO, isToday: boolean) {
+    const currentSession = b.sessions.find((s) => s.isCurrent) ?? b.sessions[0];
+    const sb = currentSession?.studioBooking;
+    const crewNames = sb?.assignments.map((a) => a.resourceName) ?? [];
+
+    return (
+      <li key={b.id} className={`sf-ed-row${isToday ? " sf-ed-row-today" : ""}`}>
+        <div className="sf-ed-row-main">
+          <div className="sf-schedule-title-line">
+            <span className="sf-schedule-customer">{b.customerName}</span>
+            <span className="sf-schedule-code" translate="no">
+              {b.bookingCode}
+            </span>
+            <StatusBadge tone={statusTone(b.status)}>{statusLabel(b.status)}</StatusBadge>
+          </div>
+          <div className="sf-schedule-meta">
+            {sb && (
+              <span className="sf-time-chip">
+                <SfIcon name="clock" size={14} />
+                <span>
+                  {!isToday && `${formatTenantShortDate(sb.startsAt)} · `}
+                  {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
+                </span>
+              </span>
+            )}
+            {b.packageSnapshot.packageName && <span>{b.packageSnapshot.packageName}</span>}
+          </div>
+          {crewNames.length > 0 && <div className="sf-crew-line">{crewNames.join(" · ")}</div>}
+        </div>
+        <div className="sf-ed-row-action">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => onNavigateView("service_bookings")}
+          >
+            {t("openWorkflow")}
+          </Button>
+        </div>
+      </li>
+    );
+  }
+
   return (
     <section className="sf-stack" data-testid="my-work-home-page">
-      <div className="sf-card">
-        <div className="sf-card-header">
-          <div>
-            <h2>{t("myWorkTitle")}</h2>
-            <p className="sf-muted">{t("myWorkSubtitle")}</p>
-          </div>
-          <button type="button" onClick={() => void loadWork()} disabled={loading}>
+      {/* 1. Single-Focus Staff Today Header */}
+      <header className="sf-page-header">
+        <div className="sf-page-header-main">
+          <p className="sf-page-date">{todayDateLabel}</p>
+          <h2>{t("myWorkTitle")}</h2>
+          <p className="sf-page-subtitle">{t("myWorkSubtitle")}</p>
+        </div>
+        <div className="sf-page-header-actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="refresh"
+            onClick={() => void loadWork()}
+            disabled={loading}
+          >
             {t("refresh")}
-          </button>
-        </div>
-
-        {error && <div className="sf-alert">{error}</div>}
-
-        <div className="sf-quick-actions" data-testid="my-work-quick-actions">
-          {canReadBookings && (
-            <button type="button" onClick={() => onNavigateView("service_bookings")}>
-              {t("hubBookings")}
-            </button>
-          )}
-          {canReadProduction && (
-            <button type="button" onClick={() => onNavigateView("production")}>
+          </Button>
+          {canReadProduction ? (
+            <Button
+              variant="primary"
+              icon="camera"
+              onClick={() => onNavigateView("production")}
+            >
               {t("qaProduction")}
-            </button>
-          )}
-          {permissions.includes("photo.album:read") && (
-            <button type="button" onClick={() => onNavigateView("photos")}>
-              {t("qaPhotoDelivery")}
-            </button>
-          )}
-          {permissions.includes("rental.customer:read") && (
-            <button type="button" onClick={() => onNavigateView("customers")}>
-              {t("hubCustomers")}
-            </button>
-          )}
+            </Button>
+          ) : canReadBookings ? (
+            <Button
+              variant="primary"
+              icon="calendar"
+              onClick={() => onNavigateView("service_bookings")}
+            >
+              {t("hubBookings")}
+            </Button>
+          ) : null}
+        </div>
+      </header>
+
+      {/* Whisper-quiet quick workflow shortcuts */}
+      <div className="sf-shortcut-row" data-testid="my-work-quick-actions">
+        {canReadBookings && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateView("service_bookings")}
+          >
+            <SfIcon name="calendar" size={15} />
+            <span>{t("hubBookings")}</span>
+          </button>
+        )}
+        {canReadPhotos && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateView("photos")}
+          >
+            <SfIcon name="arrowRight" size={15} />
+            <span>{t("qaPhotoDelivery")}</span>
+          </button>
+        )}
+        {canReadCustomers && (
+          <button
+            type="button"
+            className="sf-shortcut-btn"
+            onClick={() => onNavigateView("customers")}
+          >
+            <SfIcon name="users" size={15} />
+            <span>{t("hubCustomers")}</span>
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <AlertBanner
+          tone="danger"
+          message={error}
+          action={
+            <Button variant="secondary" size="sm" onClick={() => void loadWork()}>
+              {t("todayRetry")}
+            </Button>
+          }
+        />
+      )}
+
+      {/* 2. Unified 3-Segment Personal Summary Bar */}
+      <div className="sf-metric-bar sf-metric-bar-3">
+        <button
+          type="button"
+          className="sf-metric-cell"
+          onClick={() => canReadBookings && onNavigateView("service_bookings")}
+        >
+          <span className="sf-metric-label">{t("myWorkUpcomingShoots")}</span>
+          <span className="sf-metric-value">{upcomingBookings.length}</span>
+          <span className="sf-metric-meta">
+            {t("todayGroupNow")}: {todayShoots.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="sf-metric-cell"
+          onClick={() => canReadProduction && onNavigateView("production")}
+        >
+          <span className="sf-metric-label">{t("myWorkOpenJobs")}</span>
+          <span className="sf-metric-value">{jobs.length}</span>
+          <span className="sf-metric-meta">
+            {totalPendingTasks} {t("todayTasksLeft")}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="sf-metric-cell"
+          onClick={() => canReadNotifications && onNavigateView("notifications")}
+        >
+          <span className="sf-metric-label">{t("myWorkUnreadNotifs")}</span>
+          <span className="sf-metric-value">{unreadNotifs.length}</span>
+          <span className="sf-metric-meta">{t("kpiUnread")}</span>
+        </button>
+      </div>
+
+      {/* 3. Main Actionable Two-Column Workspace */}
+      <div className="sf-today-grid">
+        <div className="sf-today-col">
+          <Card data-testid="my-work-shoots-card">
+            <SectionHeader
+              title={t("myWorkUpcomingShoots")}
+              count={upcomingBookings.length}
+              action={
+                canReadBookings && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onNavigateView("service_bookings")}
+                  >
+                    {t("todayViewAllBookings")}
+                  </Button>
+                )
+              }
+            />
+            {loading ? (
+              <SkeletonLines rows={2} label={t("loadingMetrics")} />
+            ) : upcomingBookings.length === 0 ? (
+              <EmptyState icon="calendar" title={t("myWorkNoShoots")} />
+            ) : (
+              <div>
+                {todayShoots.length > 0 && (
+                  <>
+                    <h4 className="sf-group-heading">
+                      <span>{t("todayGroupNow")}</span>{" "}
+                      <span className="sf-count-pill">{todayShoots.length}</span>
+                    </h4>
+                    <ul className="sf-ed-list">
+                      {todayShoots.slice(0, 4).map((b) => renderShootRow(b, true))}
+                    </ul>
+                  </>
+                )}
+                {laterShoots.length > 0 && (
+                  <>
+                    <h4 className="sf-group-heading">
+                      <span>{t("todayGroupUpcoming")}</span>{" "}
+                      <span className="sf-count-pill">{laterShoots.length}</span>
+                    </h4>
+                    <ul className="sf-ed-list">
+                      {laterShoots.slice(0, 5).map((b) => renderShootRow(b, false))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
+          </Card>
+        </div>
+
+        <div className="sf-today-col">
+          <Card data-testid="my-work-jobs-card">
+            <SectionHeader
+              title={t("todayProductionSection")}
+              count={jobs.length}
+              action={
+                canReadProduction && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onNavigateView("production")}
+                  >
+                    {t("todayViewAllProd")}
+                  </Button>
+                )
+              }
+            />
+            {loading ? (
+              <SkeletonLines rows={2} label={t("loadingMetrics")} />
+            ) : jobs.length === 0 ? (
+              <EmptyState
+                icon="camera"
+                title={t("myWorkNoJobs")}
+                description={t("myWorkNoJobsDesc")}
+              />
+            ) : (
+              <ul className="sf-ed-list">
+                {jobs.map((job) => {
+                  const pendingTasks = job.tasks.filter((tk) => tk.status !== "done");
+                  const isMine =
+                    Boolean(userId) &&
+                    (job.assignedStaffUserId === userId ||
+                      pendingTasks.some((tk) => tk.assignedStaffUserId === userId));
+                  const target = Math.max(job.requiredEditedPhotosCount, 1);
+                  const pct = Math.min(
+                    100,
+                    Math.round((job.editedPhotosCompletedCount / target) * 100),
+                  );
+                  return (
+                    <li key={job.id} className="sf-ed-row sf-job-row">
+                      <div className="sf-job-top">
+                        <div className="sf-ed-row-main">
+                          <div className="sf-schedule-title-line">
+                            <span className="sf-schedule-customer">{job.customerName}</span>
+                            <span className="sf-schedule-code" translate="no">
+                              {job.serviceBookingCode}
+                            </span>
+                          </div>
+                          <div className="sf-schedule-meta">
+                            <StatusBadge tone={statusTone(job.status)}>
+                              {statusLabel(job.status)}
+                            </StatusBadge>
+                            {isMine && (
+                              <StatusBadge tone="info" dot={false}>
+                                {t("todayAssignedToMe")}
+                              </StatusBadge>
+                            )}
+                            <span className="sf-num">
+                              {job.editedPhotosCompletedCount}/{job.requiredEditedPhotosCount}{" "}
+                              {t("todayPhotosEdited")}
+                            </span>
+                            <span className="sf-num">
+                              {pendingTasks.length} {t("todayTasksLeft")}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="sf-ed-row-action">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => onNavigateView("production")}
+                          >
+                            {t("openWorkflow")}
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div
+                        className="sf-progress-track"
+                        role="progressbar"
+                        aria-valuenow={pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${job.serviceBookingCode} ${pct}%`}
+                      >
+                        <div className="sf-progress-fill" style={{ width: `${pct}%` }} />
+                      </div>
+
+                      {pendingTasks.length > 0 && (
+                        <div className="sf-job-tasks-preview">
+                          {pendingTasks.slice(0, 3).map((task) => (
+                            <div key={task.id} className="sf-task-line">
+                              <span className="sf-task-bullet" aria-hidden="true" />
+                              <span>{task.title}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
         </div>
       </div>
 
-      <div className="sf-two-col">
-        <div className="sf-card" data-testid="my-work-shoots-card">
-          <h3>
-            {t("myWorkUpcomingShoots")} ({upcomingBookings.length})
-          </h3>
-          {loading ? (
-            <p className="sf-muted">{t("loadingMetrics")}</p>
-          ) : upcomingBookings.length === 0 ? (
-            <p className="sf-muted">{t("myWorkNoShoots")}</p>
-          ) : (
-            <ul className="sf-list">
-              {upcomingBookings.slice(0, 6).map((b) => {
-                const currentSession = b.sessions.find((s) => s.isCurrent);
-                return (
-                  <li key={b.id} className="sf-work-row">
-                    <div>
-                      <strong>{b.bookingCode}</strong> — {b.customerName}
-                      <div className="sf-muted">
-                        <span className="sf-badge">{statusLabel(b.status)}</span>
-                        {currentSession && (
-                          <> · {formatTenantDisplayDateTime(currentSession.studioBooking.startsAt)}</>
-                        )}
-                      </div>
-                    </div>
-                    <button type="button" onClick={() => onNavigateView("service_bookings")}>
-                      {t("openWorkflow")}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        <div className="sf-card" data-testid="my-work-jobs-card">
-          <h3>
-            {t("myWorkOpenJobs")} ({jobs.length})
-          </h3>
-          {loading ? (
-            <p className="sf-muted">{t("loadingMetrics")}</p>
-          ) : jobs.length === 0 ? (
-            <p className="sf-muted">{t("myWorkNoJobs")}</p>
-          ) : (
-            <ul className="sf-list">
-              {jobs.map((job) => {
-                const pendingTasks = job.tasks.filter((tk) => tk.status !== "done").length;
-                return (
-                  <li key={job.id} className="sf-work-row">
-                    <div>
-                      <strong>{job.serviceBookingCode}</strong> — {job.customerName}
-                      <div className="sf-muted">
-                        <span className="sf-badge">{statusLabel(job.status)}</span> ·{" "}
-                        {job.editedPhotosCompletedCount}/{job.requiredEditedPhotosCount} ·{" "}
-                        {pendingTasks} việc còn lại
-                      </div>
-                    </div>
-                    <button type="button" onClick={() => onNavigateView("production")}>
-                      {t("openWorkflow")}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </div>
-
-      <div className="sf-card">
-        <h3>
-          {t("myWorkUnreadNotifs")} ({unreadNotifs.length})
-        </h3>
+      {/* 4. Unread Notifications Feed */}
+      <Card data-testid="my-work-notifications-card">
+        <SectionHeader
+          title={t("myWorkUnreadNotifs")}
+          count={unreadNotifs.length}
+          action={
+            canReadNotifications && (
+              <Button variant="ghost" size="sm" onClick={() => onNavigateView("notifications")}>
+                {t("notificationsShortcut")}
+              </Button>
+            )
+          }
+        />
         {loading ? (
-          <p className="sf-muted">{t("loadingMetrics")}</p>
+          <SkeletonLines rows={2} label={t("loadingMetrics")} />
         ) : unreadNotifs.length === 0 ? (
-          <p className="sf-muted">{t("myWorkNoUnread")}</p>
+          <EmptyState
+            icon="checkCircle"
+            title={t("myWorkNoUnread")}
+            description={t("myWorkNoUnreadDesc")}
+          />
         ) : (
-          <ul className="sf-list">
+          <ul className="sf-ed-list">
             {unreadNotifs.map((n) => (
-              <li key={n.id} className="sf-work-row">
-                <div>
-                  <strong>{n.subject}</strong>
-                  <div className="sf-muted">{n.body}</div>
+              <li key={n.id} className="sf-ed-row sf-ed-row-unread">
+                <div className="sf-ed-row-main">
+                  <div className="sf-attention-header">
+                    <StatusBadge tone="info" dot={false}>
+                      {notificationEventLabel(n.eventType)}
+                    </StatusBadge>
+                    <span className="sf-attention-category">{n.subject}</span>
+                  </div>
+                  <div className="sf-attention-detail">{n.body}</div>
+                  {n.createdAt && (
+                    <div className="sf-attention-detail sf-num">
+                      {formatTenantDisplayDateTime(n.createdAt)}
+                    </div>
+                  )}
                 </div>
-                <button type="button" onClick={() => void handleQuickMarkRead(n.id)}>
-                  {t("markRead")}
-                </button>
+                <div className="sf-ed-row-action">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleQuickMarkRead(n.id)}
+                  >
+                    {t("markReadShort")}
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </Card>
     </section>
   );
 }

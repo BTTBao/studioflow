@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { studioFlowClient, type TenantContextInfo } from "./api/client";
+import { SfIcon, type SfIconName } from "./components/ui/Icons";
 import {
   isAdvancedNavPinnedByDefault,
   isAdvancedView,
@@ -35,14 +36,14 @@ type PrimaryHubId = "today" | "cashier" | "bookings" | "customers" | "photos" | 
 interface HubDefinition {
   id: PrimaryHubId;
   section: "operations" | "studio_photo" | "admin";
-  icon: string;
+  icon: SfIconName;
   labelKey: TranslationKey;
   views: Array<{ id: ActiveView; labelKey: TranslationKey }>;
 }
 
 interface AdvancedNavItem {
   id: ActiveView;
-  icon: string;
+  icon: SfIconName;
   labelKey: TranslationKey;
 }
 
@@ -99,7 +100,7 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     hubs.push({
       id: "cashier",
       section: "operations",
-      icon: "₫",
+      icon: "wallet",
       labelKey: "hubCashier",
       views: cashierViews,
     });
@@ -113,7 +114,7 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     hubs.push({
       id: "today",
       section: "operations",
-      icon: "◉",
+      icon: "today",
       labelKey: "hubToday",
       views: opsViews,
     });
@@ -127,7 +128,7 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     hubs.push({
       id: "today",
       section: "operations",
-      icon: "✓",
+      icon: "checkSquare",
       labelKey: "hubMyWork",
       views: staffViews,
     });
@@ -145,7 +146,7 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     hubs.push({
       id: "bookings",
       section: "studio_photo",
-      icon: "◷",
+      icon: "calendar",
       labelKey: "hubBookings",
       views: bookingViews,
     });
@@ -156,7 +157,7 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     hubs.push({
       id: "customers",
       section: "studio_photo",
-      icon: "☺",
+      icon: "users",
       labelKey: "hubCustomers",
       views: [{ id: "customers", labelKey: "tabCustomers" }],
     });
@@ -174,7 +175,7 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     hubs.push({
       id: "photos",
       section: "studio_photo",
-      icon: "▣",
+      icon: "camera",
       labelKey: "hubPhotos",
       views: photoViews,
     });
@@ -192,7 +193,7 @@ function buildPrimaryHubs(ctx: TenantContextInfo): HubDefinition[] {
     hubs.push({
       id: "admin",
       section: "admin",
-      icon: "⚙",
+      icon: "settings",
       labelKey: "hubAdmin",
       views: adminViews,
     });
@@ -211,17 +212,17 @@ function buildAdvancedViews(ctx: TenantContextInfo): AdvancedNavItem[] {
   const role = ctx.role.toLowerCase();
 
   const items: AdvancedNavItem[] = [];
-  items.push({ id: "calendar", icon: "◫", labelKey: "tabCalendar" });
-  items.push({ id: "custody", icon: "⇄", labelKey: "tabCustody" });
+  items.push({ id: "calendar", icon: "calendar", labelKey: "tabCalendar" });
+  items.push({ id: "custody", icon: "alert", labelKey: "tabCustody" });
   if (role !== "cashier") {
-    items.push({ id: "orders", icon: "▤", labelKey: "tabOrders" });
+    items.push({ id: "orders", icon: "layers", labelKey: "tabOrders" });
   }
-  items.push({ id: "catalog", icon: "❖", labelKey: "tabCatalog" });
+  items.push({ id: "catalog", icon: "layers", labelKey: "tabCatalog" });
   if (has("rental.policy:manage")) {
-    items.push({ id: "policy", icon: "§", labelKey: "tabPolicy" });
+    items.push({ id: "policy", icon: "sliders", labelKey: "tabPolicy" });
   }
   if (role !== "cashier" && has("finance.ledger:read")) {
-    items.push({ id: "finance", icon: "₫", labelKey: "tabFinance" });
+    items.push({ id: "finance", icon: "wallet", labelKey: "tabFinance" });
   }
   return items;
 }
@@ -264,6 +265,8 @@ function StudioFlowShell() {
   const [hydrating, setHydrating] = useState(true);
 
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const drawerWasOpenRef = useRef(false);
 
   const hubs = useMemo(() => (tenantCtx ? buildPrimaryHubs(tenantCtx) : []), [tenantCtx]);
   const advancedViews = useMemo(
@@ -280,17 +283,23 @@ function StudioFlowShell() {
     return null;
   }, [hubs, activeView]);
 
-  // Accessible Escape-to-close and focus management for mobile drawer
+  // Accessible Escape-to-close and focus restoration for mobile drawer
   useEffect(() => {
-    if (!mobileDrawerOpen) return;
-    drawerCloseBtnRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMobileDrawerOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    if (mobileDrawerOpen) {
+      drawerWasOpenRef.current = true;
+      drawerCloseBtnRef.current?.focus();
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          setMobileDrawerOpen(false);
+        }
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    }
+    if (drawerWasOpenRef.current) {
+      drawerWasOpenRef.current = false;
+      mobileMenuBtnRef.current?.focus();
+    }
   }, [mobileDrawerOpen]);
 
   const hydrateTenantAndBranding = useCallback(
@@ -435,7 +444,7 @@ function StudioFlowShell() {
                       onClick={() => navigateToView(hub.views[0].id)}
                       title={t(hub.labelKey)}
                     >
-                      <span aria-hidden="true">{hub.icon}</span>
+                      <SfIcon name={hub.icon} size={18} />
                       <span className="sf-hub-label">{t(hub.labelKey)}</span>
                     </button>
                   );
@@ -451,10 +460,11 @@ function StudioFlowShell() {
               type="button"
               data-testid={inDrawer ? "drawer-hub-sessions" : "nav-hub-sessions"}
               className={`sf-hub-btn${activeView === "sessions" ? " active" : ""}`}
+              aria-current={activeView === "sessions" ? "page" : undefined}
               onClick={() => navigateToView("sessions")}
               title={t("tabSessions")}
             >
-              <span aria-hidden="true">⚿</span>
+              <SfIcon name="key" size={18} />
               <span className="sf-hub-label">{t("tabSessions")}</span>
             </button>
           )}
@@ -469,12 +479,18 @@ function StudioFlowShell() {
                 }
                 aria-expanded={advancedOpen}
                 onClick={() => setAdvancedOpen((prev) => !prev)}
-                title={t("advancedToggleShow")}
+                title={advancedOpen ? t("advancedToggleHide") : t("advancedToggleShow")}
               >
                 <span className="sf-hub-label">
                   {advancedOpen ? t("advancedToggleHide") : t("advancedToggleShow")}
                 </span>
-                <span aria-hidden="true">{advancedOpen ? "▴" : "▾"}</span>
+                <SfIcon
+                  name="chevronDown"
+                  size={15}
+                  style={{
+                    transform: advancedOpen ? "rotate(180deg)" : undefined,
+                  }}
+                />
               </button>
 
               {advancedOpen && (
@@ -492,7 +508,7 @@ function StudioFlowShell() {
                       onClick={() => navigateToView(item.id)}
                       title={t(item.labelKey)}
                     >
-                      <span aria-hidden="true">{item.icon}</span>
+                      <SfIcon name={item.icon} size={17} />
                       <span className="sf-hub-label">{t(item.labelKey)}</span>
                     </button>
                   ))}
@@ -507,11 +523,16 @@ function StudioFlowShell() {
 
   return (
     <div className="sf-shell">
+      <a href="#main-content" className="sf-skip-link">
+        {t("skipToMain")}
+      </a>
+
       <header className="sf-topbar" data-testid="app-topbar">
         <div className="sf-topbar-left">
           {tenantCtx && (
             <>
               <button
+                ref={mobileMenuBtnRef}
                 type="button"
                 className="sf-icon-btn sf-mobile-only"
                 data-testid="mobile-menu-btn"
@@ -519,7 +540,7 @@ function StudioFlowShell() {
                 aria-expanded={mobileDrawerOpen}
                 onClick={() => setMobileDrawerOpen(true)}
               >
-                ☰
+                <SfIcon name="menu" size={18} />
               </button>
               <button
                 type="button"
@@ -528,7 +549,7 @@ function StudioFlowShell() {
                 aria-label={sidebarCollapsed ? t("expandSidebar") : t("collapseSidebar")}
                 onClick={() => setSidebarCollapsed((v) => !v)}
               >
-                {sidebarCollapsed ? "»" : "«"}
+                <SfIcon name={sidebarCollapsed ? "chevronRight" : "chevronLeft"} size={17} />
               </button>
             </>
           )}
@@ -537,13 +558,19 @@ function StudioFlowShell() {
               <img
                 src={branding.logoUrl}
                 alt={`${branding.studioName} logo`}
+                width={34}
+                height={34}
                 className="sf-brand-logo"
               />
             ) : (
-              <span className="sf-brand-mark">SF</span>
+              <span className="sf-brand-mark" aria-hidden="true" translate="no">
+                SF
+              </span>
             )}
-            <div style={{ minWidth: 0 }}>
-              <h1 data-testid="studio-brand-name">{branding.studioName}</h1>
+            <div className="sf-topbar-brand-text">
+              <h1 data-testid="studio-brand-name" translate="no">
+                {branding.studioName}
+              </h1>
               <p className="sf-topbar-subtitle" data-testid="app-product-subtitle">
                 {t("appSubtitle")}
               </p>
@@ -554,10 +581,11 @@ function StudioFlowShell() {
         <div className="sf-topbar-actions">
           <button
             type="button"
-            className="sf-icon-btn"
+            className="sf-icon-btn sf-topbar-lang"
             data-testid="lang-toggle-btn"
             onClick={toggleLocale}
             title="Switch Vietnamese / English"
+            aria-label={locale === "vi" ? "Chuyển sang tiếng Anh" : "Switch to Vietnamese"}
           >
             {locale.toUpperCase()}
           </button>
@@ -569,13 +597,15 @@ function StudioFlowShell() {
               aria-label={t("notificationsShortcut")}
               onClick={() => navigateToView("notifications")}
             >
-              🔔 <span className="sf-hide-xs">{t("notificationsShortcut")}</span>
+              <SfIcon name="bell" size={16} />
+              <span className="sf-hide-xs">{t("notificationsShortcut")}</span>
             </button>
           )}
           {tenantCtx && (
             <>
+              <span className="sf-topbar-divider sf-hide-xs" aria-hidden="true" />
               <span
-                className="sf-badge sf-hide-xs"
+                className="sf-role-pill sf-hide-xs"
                 data-testid="session-role-badge"
                 data-role={tenantCtx.role.toLowerCase()}
               >
@@ -587,7 +617,8 @@ function StudioFlowShell() {
                 data-testid="sign-out-btn"
                 onClick={() => void handleSignOut()}
               >
-                {t("signOutBtn")}
+                <SfIcon name="logOut" size={15} className="sf-hide-xs" />
+                <span className="sf-signout-label">{t("signOutBtn")}</span>
               </button>
             </>
           )}
@@ -611,8 +642,8 @@ function StudioFlowShell() {
           >
             <div>
               <div className="sf-drawer-header">
-                <div>
-                  <strong>{branding.studioName}</strong>
+                <div style={{ minWidth: 0 }}>
+                  <strong translate="no">{branding.studioName}</strong>
                   <div className="sf-muted" style={{ fontSize: "0.8rem" }}>
                     {roleLabel(tenantCtx.role)}
                   </div>
@@ -620,11 +651,12 @@ function StudioFlowShell() {
                 <button
                   ref={drawerCloseBtnRef}
                   type="button"
+                  className="sf-drawer-close-btn"
                   data-testid="mobile-drawer-close"
                   aria-label={t("closeMenu")}
                   onClick={() => setMobileDrawerOpen(false)}
                 >
-                  ✕
+                  <SfIcon name="close" size={18} />
                 </button>
               </div>
               {renderNavItems(true)}
@@ -644,21 +676,39 @@ function StudioFlowShell() {
           </aside>
         )}
 
-        <main className={tenantCtx ? "sf-main-workspace" : "sf-main"}>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className={tenantCtx ? "sf-main-workspace" : "sf-main"}
+        >
           {hydrating ? (
-            <div className="sf-card">{t("restoringSession")}</div>
+            <div className="sf-workspace-inner">
+              <div className="sf-card" role="status" aria-busy="true">
+                {t("restoringSession")}
+              </div>
+            </div>
           ) : !tenantCtx ? (
             <form
               className="sf-card sf-login"
               onSubmit={handleLogin}
               data-testid="login-form"
             >
-              <h2 data-testid="login-heading">{t("signInTitle")}</h2>
-              {loginError && <div className="sf-alert">{loginError}</div>}
+              <div className="sf-login-header">
+                <h2 data-testid="login-heading">{t("signInTitle")}</h2>
+                <p className="sf-muted">{t("appSubtitle")}</p>
+              </div>
+              {loginError && (
+                <div className="sf-alert" role="alert">
+                  {loginError}
+                </div>
+              )}
               <label>
                 {t("email")}
                 <input
                   type="email"
+                  name="email"
+                  autoComplete="username"
+                  spellCheck={false}
                   data-testid="login-email-input"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -669,6 +719,8 @@ function StudioFlowShell() {
                 {t("password")}
                 <input
                   type="password"
+                  name="password"
+                  autoComplete="current-password"
                   data-testid="login-password-input"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -679,18 +731,21 @@ function StudioFlowShell() {
                 {t("tenantIdOptional")}
                 <input
                   type="text"
+                  name="tenantId"
+                  autoComplete="off"
+                  spellCheck={false}
                   data-testid="login-tenant-input"
                   placeholder={t("tenantIdPlaceholder")}
                   value={tenantIdInput}
                   onChange={(e) => setTenantIdInput(e.target.value)}
                 />
               </label>
-              <button type="submit" data-testid="login-submit-btn">
+              <button type="submit" className="sf-btn sf-btn-primary" data-testid="login-submit-btn">
                 {t("signInBtn")}
               </button>
             </form>
           ) : (
-            <>
+            <div className="sf-workspace-inner">
               {activeHub &&
                 activeHub.views.length > 1 &&
                 activeHub.views.some((v) => v.id === activeView) && (
@@ -715,14 +770,19 @@ function StudioFlowShell() {
                 )}
 
               {isAdvancedView(activeView) &&
-                !(tenantCtx.role.toLowerCase() === "cashier" && (activeView === "finance" || activeView === "orders")) && (
-                  <div className="sf-workflow-banner" style={{ marginBottom: "0.75rem" }} data-testid="advanced-view-banner">
+                !(
+                  tenantCtx.role.toLowerCase() === "cashier" &&
+                  (activeView === "finance" || activeView === "orders")
+                ) && (
+                  <div className="sf-workflow-banner" data-testid="advanced-view-banner">
                     <span className="sf-muted">{t("advancedBannerNotice")}</span>
                     <button
                       type="button"
+                      className="sf-btn sf-btn-secondary sf-btn-sm"
                       onClick={() => navigateToView(resolveDefaultView(tenantCtx, hubs))}
                     >
-                      ← {t("hubToday")}
+                      <SfIcon name="chevronLeft" size={15} />
+                      <span>{t("hubToday")}</span>
                     </button>
                   </div>
                 )}
@@ -730,12 +790,15 @@ function StudioFlowShell() {
               {activeView === "analytics" ? (
                 <OperationsDashboardPage
                   client={client}
+                  permissions={tenantCtx.permissions}
+                  userId={tenantCtx.userId}
                   onNavigateTab={(tab) => navigateToView(tab as ActiveView)}
                 />
               ) : activeView === "my_work" ? (
                 <MyWorkHomePage
                   client={client}
                   permissions={tenantCtx.permissions}
+                  userId={tenantCtx.userId}
                   onNavigateView={(v) => navigateToView(v as ActiveView)}
                 />
               ) : activeView === "customers" ? (
@@ -801,7 +864,7 @@ function StudioFlowShell() {
                   onCurrentSessionRevoked={() => void handleSignOut()}
                 />
               )}
-            </>
+            </div>
           )}
         </main>
       </div>
