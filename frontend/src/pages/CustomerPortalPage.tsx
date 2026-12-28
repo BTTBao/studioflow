@@ -18,6 +18,7 @@ import { useTenantBranding } from "../theme/BrandingProvider";
 
 interface Props {
   albumId: string;
+  onBackToJourney?: () => void;
 }
 
 // Capture and clear URL hash grant token once outside StrictMode double-effects so the raw
@@ -39,7 +40,7 @@ function consumeGrantTokenFromLocation(): string | null {
   return null;
 }
 
-export function CustomerPortalPage({ albumId }: Props) {
+export function CustomerPortalPage({ albumId, onBackToJourney }: Props) {
   const apiBase = studioFlowClient.getApiBaseUrl();
   const { branding, setBranding, resetBranding } = useTenantBranding();
   const { locale, toggleLocale, t, statusLabel } = useI18n();
@@ -318,6 +319,18 @@ export function CustomerPortalPage({ albumId }: Props) {
 
       <header className="sf-topbar">
         <div className="sf-topbar-brand">
+          {onBackToJourney && (
+            <button
+              type="button"
+              className="sf-btn sf-btn-ghost sf-btn-sm"
+              data-testid="portal-back-to-journey"
+              onClick={onBackToJourney}
+              style={{ marginRight: "0.25rem" }}
+            >
+              <SfIcon name="chevronLeft" size={16} />
+              <span>Hành trình</span>
+            </button>
+          )}
           {branding.logoUrl ? (
             <img
               src={branding.logoUrl}

@@ -3151,3 +3151,234 @@ export interface BookingJourneyAccessOverviewDTO {
   customerPreparationNotes: string | null;
   grants: JourneyAccessGrantDTO[];
 }
+
+// Batch C3: Customer-Facing Journey Portal DTOs & Cookie-Scoped Helpers
+export type JourneyStageCode =
+  | "inquiry_received"
+  | "draft_booking"
+  | "confirmed_booking"
+  | "scheduled_session"
+  | "completed_session"
+  | "production_in_progress"
+  | "customer_review_available"
+  | "album_ready"
+  | "delivered"
+  | "cancelled";
+
+export type AlbumAvailabilityState =
+  | "unavailable"
+  | "preparing"
+  | "access_revoked"
+  | "ready"
+  | "delivered";
+
+export interface JourneyStudioContactDTO {
+  displayName: string;
+  tagline: string | null;
+  publicSlug: string | null;
+  heroImageUrl: string | null;
+  phone: string | null;
+  email: string | null;
+  businessAddress: string | null;
+  openingHours: string | null;
+  socialLinks: Record<string, string>;
+}
+
+export interface JourneyCustomerGreetingDTO {
+  greetingName: string;
+}
+
+export interface JourneyPackageSnapshotDTO {
+  packageName: string;
+  category: string | null;
+  customerDescription: string | null;
+  plannedDurationMinutes: number | null;
+  requiredSessionsCount: number;
+  includedEditedPhotosCount: number;
+  includedDeliveredPhotosCount: number;
+  includesMakeup: boolean;
+  includesCostumeRental: boolean;
+  costumeAllowanceCount: number;
+  highlights: string[];
+}
+
+export interface JourneySessionDTO {
+  sessionSequence: number;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  status: "draft" | "confirmed" | "completed" | "cancelled";
+  locationName: string | null;
+  locationAddress: string | null;
+  wasRescheduled: boolean;
+  rescheduledAt: string | null;
+}
+
+export interface JourneyProductionDTO {
+  hasJob: boolean;
+  status:
+    | "not_started"
+    | "in_progress"
+    | "ready_for_review"
+    | "ready_for_delivery"
+    | "delivered"
+    | null;
+  updatedAt: string | null;
+  deliveredAt: string | null;
+}
+
+export interface JourneyMilestoneDTO {
+  key: JourneyStageCode;
+  state: "completed" | "current" | "upcoming" | "cancelled";
+  occurredAt: string | null;
+}
+
+export interface JourneyAlbumSummaryDTO {
+  albumId: string;
+  title: string;
+  description: string | null;
+  publishedAt: string | null;
+  photoCount: number;
+  favoriteCount: number;
+  allowDownload: boolean;
+  accessState: "ready" | "delivered";
+  coverThumbnailUrl: string | null;
+}
+
+export interface JourneyBookingDTO {
+  bookingCode: string;
+  status: "draft" | "confirmed" | "in_production" | "completed" | "cancelled";
+  createdAt: string;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  completedAt: string | null;
+  hasInquiryOrigin: boolean;
+  inquiryCode: string | null;
+  inquiryCreatedAt: string | null;
+  preparationInstructions: string | null;
+}
+
+export interface CustomerJourneyOverviewDTO {
+  journeyId: string;
+  expiresAt: string;
+  branding: TenantBrandingDTO;
+  studio: JourneyStudioContactDTO;
+  customer: JourneyCustomerGreetingDTO;
+  booking: JourneyBookingDTO;
+  packageSummary: JourneyPackageSnapshotDTO;
+  sessions: JourneySessionDTO[];
+  production: JourneyProductionDTO;
+  journeyStage: JourneyStageCode;
+  timeline: JourneyMilestoneDTO[];
+  albumAvailability: AlbumAvailabilityState;
+  albums: JourneyAlbumSummaryDTO[];
+}
+
+export interface JourneyAlbumOpenSessionDTO {
+  albumId: string;
+  expiresIn: number;
+  allowDownload: boolean;
+}
+
+export class JourneyPortalError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(message: string, status: number, code: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function _parseJourneyError(res: Response, fallbackMsg: string): Promise<JourneyPortalError> {
+  let code = "JOURNEY_ACCESS_DENIED";
+  let message = fallbackMsg;
+  try {
+    const body = (await res.json()) as ApiErrorBody;
+    if (body.error?.code) code = body.error.code;
+    if (body.error?.message) message = body.error.message;
+  } catch {
+    // Ignore non-JSON body
+  }
+  return new JourneyPortalError(message, res.status, code);
+}
+
+/**
+ * Exchange opaque journey grant token for HttpOnly customer journey session cookie.
+ * Never attaches staff Authorization headers.
+ */
+export async function exchangeCustomerJourneyToken(
+  journeyId: string,
+  accessToken: string,
+): Promise<{ journeyId: string; expiresIn: number }> {
+  const res = await fetch(
+    `${studioFlowClient.getApiBaseUrl()}/api/v1/portal/journey/${encodeURIComponent(journeyId)}/exchange`,
+    {
+      method: "POST",
+      credentials: "include",
+      referrerPolicy: "no-referrer",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ accessToken }),
+    },
+  );
+  if (!res.ok) {
+    throw await _parseJourneyError(
+      res,
+      "Liên kết truy cập hành trình không hợp lệ, đã hết hạn hoặc đã bị thu hồi.",
+    );
+  }
+  return (await res.json()) as { journeyId: string; expiresIn: number };
+}
+
+/**
+ * Load strict allowlisted customer journey overview using HttpOnly journey cookie.
+ */
+export async function fetchCustomerJourneyOverview(
+  journeyId: string,
+): Promise<CustomerJourneyOverviewDTO> {
+  const res = await fetch(
+    `${studioFlowClient.getApiBaseUrl()}/api/v1/portal/journey/${encodeURIComponent(journeyId)}`,
+    {
+      method: "GET",
+      credentials: "include",
+      referrerPolicy: "no-referrer",
+      headers: { Accept: "application/json" },
+    },
+  );
+  if (!res.ok) {
+    throw await _parseJourneyError(
+      res,
+      "Phiên xem hành trình đã hết hạn hoặc quyền truy cập đã được thu hồi.",
+    );
+  }
+  return (await res.json()) as CustomerJourneyOverviewDTO;
+}
+
+/**
+ * Bridge an authorized journey session into an explicitly linked & authorized photo album.
+ */
+export async function openCustomerJourneyAlbumSession(
+  journeyId: string,
+  albumId: string,
+): Promise<JourneyAlbumOpenSessionDTO> {
+  const res = await fetch(
+    `${studioFlowClient.getApiBaseUrl()}/api/v1/portal/journey/${encodeURIComponent(journeyId)}/albums/${encodeURIComponent(albumId)}/open-session`,
+    {
+      method: "POST",
+      credentials: "include",
+      referrerPolicy: "no-referrer",
+      headers: { Accept: "application/json" },
+    },
+  );
+  if (!res.ok) {
+    throw await _parseJourneyError(
+      res,
+      "Bộ ảnh này chưa được mở chia sẻ hoặc quyền truy cập album đã bị thu hồi.",
+    );
+  }
+  return (await res.json()) as JourneyAlbumOpenSessionDTO;
+}
