@@ -19,6 +19,7 @@ import {
   type CalendarDateParts,
   type CalendarViewMode,
 } from "../components/booking/BookingCalendarPanel";
+import { BookingDetailDrawer } from "../components/booking/BookingDetailDrawer";
 import { SfIcon } from "../components/ui/Icons";
 import {
   AlertBanner,
@@ -144,11 +145,12 @@ export function ServiceBookingsPage({
   const [availability, setAvailability] = useState<StudioAvailabilityCalendarDTO | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
-  // Booking detail slide-over drawer
+  // Booking detail slide-over drawer with return-focus support
   const [drawerBookingId, setDrawerBookingId] = useState<string | null>(null);
-  const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const drawerTriggerRef = useRef<HTMLElement | null>(null);
   const createSectionRef = useRef<HTMLDivElement | null>(null);
   const createCodeInputRef = useRef<HTMLInputElement | null>(null);
+  const endsAtInputRef = useRef<HTMLInputElement | null>(null);
 
   // Create form (dynamic tenant-local dates: tomorrow 09:00–11:00 +07:00)
   const [bookingCode, setBookingCode] = useState("");
@@ -170,7 +172,7 @@ export function ServiceBookingsPage({
   const [cancelTarget, setCancelTarget] = useState<ServiceBookingDTO | null>(null);
   const [cancelReason, setCancelReason] = useState("Khách hàng yêu cầu hủy lịch");
 
-  // Reschedule panel state
+  // Reschedule panel state (with dirty tracking for unsaved-change protection)
   const [reschedTarget, setReschedTarget] = useState<{
     booking: ServiceBookingDTO;
     session: ServiceBookingSessionDTO;
@@ -180,6 +182,8 @@ export function ServiceBookingsPage({
   const [reschedReason, setReschedReason] = useState("Khách hàng yêu cầu đổi giờ chụp");
   const [reschedResourceIds, setReschedResourceIds] = useState<string[]>([]);
   const [reschedBusy, setReschedBusy] = useState(false);
+  const [reschedValidationError, setReschedValidationError] = useState<string | null>(null);
+  const [confirmDiscardResched, setConfirmDiscardResched] = useState(false);
 
   const loadAvailability = useCallback(async () => {
     if (!canReadAvailability) return;
@@ -254,18 +258,30 @@ export function ServiceBookingsPage({
     }
   }, [customers, prefillCustomerId, onPrefillConsumed]);
 
-  // Escape-to-close for Booking Detail Drawer
+  const isCreateDirty = Boolean(bookingCode.trim() || selectedResourceIds.length > 0);
+  const isReschedDirty = useMemo(() => {
+    if (!reschedTarget) return false;
+    const origStart = isoToTenantDateTimeLocal(reschedTarget.session.studioBooking.startsAt);
+    const origEnd = isoToTenantDateTimeLocal(reschedTarget.session.studioBooking.endsAt);
+    const origRes = reschedTarget.session.studioBooking.assignments.map((a) => a.resourceId).sort().join(",");
+    const currRes = [...reschedResourceIds].sort().join(",");
+    return (
+      reschedStartsAt !== origStart ||
+      reschedEndsAt !== origEnd ||
+      currRes !== origRes
+    );
+  }, [reschedEndsAt, reschedResourceIds, reschedStartsAt, reschedTarget]);
+
+  // Warn before unloading page if user has unsaved booking edits
   useEffect(() => {
-    if (!drawerBookingId) return;
-    drawerCloseBtnRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setDrawerBookingId(null);
-      }
+    if (!isCreateDirty && !isReschedDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerBookingId]);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isCreateDirty, isReschedDirty]);
 
   const conflictMap = useMemo(
     () => buildBookingConflictMap(availability, locale),
@@ -364,6 +380,7 @@ export function ServiceBookingsPage({
           ? "Giờ kết thúc phải sau giờ bắt đầu buổi chụp."
           : "End time must be after start time.",
       );
+      endsAtInputRef.current?.focus();
       return;
     }
 
@@ -478,11 +495,23 @@ export function ServiceBookingsPage({
     setNotice(null);
     setCancelTarget(null);
     setDrawerBookingId(null);
+    setReschedValidationError(null);
+    setConfirmDiscardResched(false);
     setReschedTarget({ booking, session });
     setReschedStartsAt(isoToTenantDateTimeLocal(session.studioBooking.startsAt));
     setReschedEndsAt(isoToTenantDateTimeLocal(session.studioBooking.endsAt));
     setReschedReason("Khách hàng yêu cầu đổi giờ chụp");
     setReschedResourceIds(session.studioBooking.assignments.map((a) => a.resourceId));
+  }
+
+  function handleRequestCloseReschedule() {
+    if (isReschedDirty && !confirmDiscardResched) {
+      setConfirmDiscardResched(true);
+      return;
+    }
+    setConfirmDiscardResched(false);
+    setReschedValidationError(null);
+    setReschedTarget(null);
   }
 
   function toggleReschedResource(id: string) {
@@ -494,6 +523,17 @@ export function ServiceBookingsPage({
   async function handleSubmitReschedule(e: FormEvent) {
     e.preventDefault();
     if (!reschedTarget) return;
+    setReschedValidationError(null);
+    const rs = new Date(toVnIsoFromLocalInput(reschedStartsAt));
+    const re = new Date(toVnIsoFromLocalInput(reschedEndsAt));
+    if (Number.isNaN(rs.getTime()) || Number.isNaN(re.getTime()) || re <= rs) {
+      setReschedValidationError(
+        locale === "vi"
+          ? "Giờ kết thúc mới phải sau giờ bắt đầu mới."
+          : "New end time must be after new start time.",
+      );
+      return;
+    }
     setReschedBusy(true);
     setError(null);
     setNotice(null);
@@ -512,6 +552,7 @@ export function ServiceBookingsPage({
         `resched-${reschedTarget.booking.id}-v${reschedTarget.booking.version}-${Date.now()}`,
       );
       setReschedTarget(null);
+      setConfirmDiscardResched(false);
       await refreshAll();
       setNotice(`Rescheduled session for ${updated.bookingCode} — Đã dời lịch chụp thành công.`);
     } catch (err) {
@@ -579,7 +620,10 @@ export function ServiceBookingsPage({
           />
           <form className="sf-prod-reopen-form" onSubmit={(e) => void handleConfirmCancel(e)}>
             <label style={{ flex: 1 }}>
-              {locale === "vi" ? "Lý do hủy lịch" : "Cancellation reason"}
+              <span>
+                {locale === "vi" ? "Lý do hủy lịch" : "Cancellation reason"}{" "}
+                <span className="sf-req" aria-hidden="true">*</span>
+              </span>
               <input
                 type="text"
                 name="cancelReason"
@@ -596,7 +640,13 @@ export function ServiceBookingsPage({
                 data-testid="confirm-cancel-booking-btn"
                 disabled={busyId === `cancel-${cancelTarget.id}`}
               >
-                {locale === "vi" ? "Xác nhận hủy lịch" : "Confirm Cancel"}
+                {busyId === `cancel-${cancelTarget.id}`
+                  ? locale === "vi"
+                    ? "Đang hủy lịch…"
+                    : "Cancelling…"
+                  : locale === "vi"
+                    ? "Xác nhận hủy lịch"
+                    : "Confirm Cancel"}
               </Button>
               <Button variant="secondary" onClick={() => setCancelTarget(null)}>
                 {locale === "vi" ? "Giữ lại lịch" : "Keep Booking"}
@@ -624,29 +674,47 @@ export function ServiceBookingsPage({
           <form className="sf-stack" onSubmit={(e) => void handleSubmitReschedule(e)}>
             <div className="sf-form-grid-3">
               <label>
-                {locale === "vi" ? "Bắt đầu mới (+07:00)" : "New Start (+07:00)"}
+                <span>
+                  {locale === "vi" ? "Bắt đầu mới (+07:00)" : "New Start (+07:00)"}{" "}
+                  <span className="sf-req" aria-hidden="true">*</span>
+                </span>
                 <input
                   type="datetime-local"
                   name="rescheduleStartsAt"
                   data-testid="reschedule-starts-input"
                   value={reschedStartsAt}
-                  onChange={(e) => setReschedStartsAt(e.target.value)}
+                  onChange={(e) => {
+                    setReschedStartsAt(e.target.value);
+                    setReschedValidationError(null);
+                    setConfirmDiscardResched(false);
+                  }}
                   required
                 />
               </label>
               <label>
-                {locale === "vi" ? "Kết thúc mới (+07:00)" : "New End (+07:00)"}
+                <span>
+                  {locale === "vi" ? "Kết thúc mới (+07:00)" : "New End (+07:00)"}{" "}
+                  <span className="sf-req" aria-hidden="true">*</span>
+                </span>
                 <input
                   type="datetime-local"
                   name="rescheduleEndsAt"
                   data-testid="reschedule-ends-input"
+                  aria-invalid={Boolean(reschedValidationError)}
                   value={reschedEndsAt}
-                  onChange={(e) => setReschedEndsAt(e.target.value)}
+                  onChange={(e) => {
+                    setReschedEndsAt(e.target.value);
+                    setReschedValidationError(null);
+                    setConfirmDiscardResched(false);
+                  }}
                   required
                 />
               </label>
               <label>
-                {locale === "vi" ? "Lý do đổi lịch" : "Reschedule reason"}
+                <span>
+                  {locale === "vi" ? "Lý do đổi lịch" : "Reschedule reason"}{" "}
+                  <span className="sf-req" aria-hidden="true">*</span>
+                </span>
                 <input
                   type="text"
                   name="rescheduleReason"
@@ -657,6 +725,11 @@ export function ServiceBookingsPage({
                 />
               </label>
             </div>
+            {reschedValidationError && (
+              <p className="sf-field-error" role="alert">
+                {reschedValidationError}
+              </p>
+            )}
             <fieldset className="sf-fieldset">
               <legend>
                 {locale === "vi" ? "Phân công phòng & nhân sự" : "Assigned Room & Crew"}
@@ -668,7 +741,10 @@ export function ServiceBookingsPage({
                       type="checkbox"
                       data-testid={`resched-res-${r.code}`}
                       checked={reschedResourceIds.includes(r.id)}
-                      onChange={() => toggleReschedResource(r.id)}
+                      onChange={() => {
+                        toggleReschedResource(r.id);
+                        setConfirmDiscardResched(false);
+                      }}
                     />
                     <span>
                       {r.name} <span className="sf-muted">({r.code})</span>
@@ -677,7 +753,35 @@ export function ServiceBookingsPage({
                 ))}
               </div>
             </fieldset>
-            <div className="sf-row" style={{ gap: "0.5rem" }}>
+            {confirmDiscardResched && (
+              <div className="sf-unsaved-bar" role="status" data-testid="reschedule-discard-guard">
+                <span>
+                  {locale === "vi"
+                    ? "Bạn có thay đổi giờ chụp chưa lưu. Bạn chắc chắn muốn đóng?"
+                    : "You have unsaved schedule changes. Discard them?"}
+                </span>
+                <div className="sf-row" style={{ gap: "0.4rem" }}>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      setConfirmDiscardResched(false);
+                      setReschedTarget(null);
+                    }}
+                  >
+                    {locale === "vi" ? "Bỏ thay đổi" : "Discard"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setConfirmDiscardResched(false)}
+                  >
+                    {locale === "vi" ? "Tiếp tục sửa" : "Keep editing"}
+                  </Button>
+                </div>
+              </div>
+            )}
+            <div className="sf-row" style={{ gap: "0.5rem", alignItems: "center" }}>
               <Button
                 type="submit"
                 variant="primary"
@@ -695,11 +799,16 @@ export function ServiceBookingsPage({
               <Button
                 variant="secondary"
                 data-testid="reschedule-cancel-btn"
-                onClick={() => setReschedTarget(null)}
+                onClick={handleRequestCloseReschedule}
                 disabled={reschedBusy}
               >
                 {locale === "vi" ? "Đóng" : "Close"}
               </Button>
+              {isReschedDirty && (
+                <span className="sf-dirty-pill">
+                  {locale === "vi" ? "Có thay đổi chưa lưu" : "Unsaved changes"}
+                </span>
+              )}
             </div>
           </form>
         </Card>
@@ -721,7 +830,10 @@ export function ServiceBookingsPage({
         onResourceIdFilterChange={setResourceIdFilter}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
-        onSelectBooking={(bk) => setDrawerBookingId(bk.id)}
+        onSelectBooking={(bk, triggerEl) => {
+          drawerTriggerRef.current = triggerEl ?? null;
+          setDrawerBookingId(bk.id);
+        }}
         onCreateClick={canManage ? handleJumpToCreateForm : undefined}
         canManage={canManage}
       />
@@ -821,7 +933,10 @@ export function ServiceBookingsPage({
             <form className="sf-stack" onSubmit={(e) => void handleCreate(e)}>
               <div className="sf-form-grid-3">
                 <label>
-                  {locale === "vi" ? "Khách hàng" : "Customer"}
+                  <span>
+                    {locale === "vi" ? "Khách hàng" : "Customer"}{" "}
+                    <span className="sf-req" aria-hidden="true">*</span>
+                  </span>
                   <select
                     name="bookingCustomerId"
                     data-testid="svcbk-customer-select"
@@ -837,7 +952,10 @@ export function ServiceBookingsPage({
                   </select>
                 </label>
                 <label>
-                  {locale === "vi" ? "Gói chụp đã phát hành" : "Published Package"}
+                  <span>
+                    {locale === "vi" ? "Gói chụp đã phát hành" : "Published Package"}{" "}
+                    <span className="sf-req" aria-hidden="true">*</span>
+                  </span>
                   <select
                     name="bookingPackageVersionId"
                     data-testid="svcbk-package-select"
@@ -856,13 +974,16 @@ export function ServiceBookingsPage({
                   </select>
                 </label>
                 <label>
-                  {locale === "vi"
-                    ? "Mã lịch chụp (tự tạo nếu để trống)"
-                    : "Booking code (auto if blank)"}
+                  <span>
+                    {locale === "vi"
+                      ? "Mã lịch chụp (tự tạo nếu để trống)"
+                      : "Booking code (auto if blank)"}
+                  </span>
                   <input
                     ref={createCodeInputRef}
                     type="text"
                     name="bookingCode"
+                    autoComplete="off"
                     spellCheck={false}
                     data-testid="svcbk-code-input"
                     value={bookingCode}
@@ -874,22 +995,32 @@ export function ServiceBookingsPage({
 
               <div className="sf-form-grid-2">
                 <label>
-                  {locale === "vi" ? "Bắt đầu (+07:00)" : "Starts (+07:00)"}
+                  <span>
+                    {locale === "vi" ? "Bắt đầu (+07:00)" : "Starts (+07:00)"}{" "}
+                    <span className="sf-req" aria-hidden="true">*</span>
+                  </span>
                   <input
                     name="bookingStartsAt"
                     data-testid="svcbk-starts-input"
                     type="datetime-local"
+                    aria-invalid={Boolean(formValidationError)}
                     value={startsAt}
                     onChange={(e) => handleStartChange(e.target.value)}
                     required
                   />
                 </label>
                 <label>
-                  {locale === "vi" ? "Kết thúc (+07:00)" : "Ends (+07:00)"}
+                  <span>
+                    {locale === "vi" ? "Kết thúc (+07:00)" : "Ends (+07:00)"}{" "}
+                    <span className="sf-req" aria-hidden="true">*</span>
+                  </span>
                   <input
+                    ref={endsAtInputRef}
                     name="bookingEndsAt"
                     data-testid="svcbk-ends-input"
                     type="datetime-local"
+                    aria-invalid={Boolean(formValidationError)}
+                    aria-describedby={formValidationError ? "svcbk-time-error" : undefined}
                     value={endsAt}
                     onChange={(e) => {
                       setEndsAt(e.target.value);
@@ -897,10 +1028,13 @@ export function ServiceBookingsPage({
                     }}
                     required
                   />
+                  {formValidationError && (
+                    <span id="svcbk-time-error" className="sf-field-error" role="alert">
+                      {formValidationError}
+                    </span>
+                  )}
                 </label>
               </div>
-
-              {formValidationError && <AlertBanner tone="danger" message={formValidationError} />}
 
               <fieldset className="sf-fieldset">
                 <legend>
@@ -973,7 +1107,7 @@ export function ServiceBookingsPage({
                 </details>
               )}
 
-              <div>
+              <div className="sf-row" style={{ alignItems: "center", gap: "0.75rem" }}>
                 <Button
                   type="submit"
                   variant="primary"
@@ -981,8 +1115,19 @@ export function ServiceBookingsPage({
                   data-testid="create-svcbk-btn"
                   disabled={busyId === "create" || publishedPackages.length === 0}
                 >
-                  {locale === "vi" ? "Tạo lịch chụp nháp" : "Create Draft Booking"}
+                  {busyId === "create"
+                    ? locale === "vi"
+                      ? "Đang tạo lịch…"
+                      : "Creating…"
+                    : locale === "vi"
+                      ? "Tạo lịch chụp nháp"
+                      : "Create Draft Booking"}
                 </Button>
+                {isCreateDirty && (
+                  <span className="sf-dirty-pill">
+                    {locale === "vi" ? "Biểu mẫu chưa lưu" : "Draft form unsaved"}
+                  </span>
+                )}
               </div>
             </form>
           </Card>
@@ -1252,234 +1397,31 @@ export function ServiceBookingsPage({
         )}
       </Card>
 
-      {/* Booking Detail Slide-Over Drawer (opened from Calendar events) */}
+      {/* Reusable Booking Detail Drawer (Desktop Right Slide-Over / Mobile Full Sheet) */}
       {drawerBooking && (
-        <div
-          className="sf-sheet-backdrop"
-          data-testid="booking-detail-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDrawerBookingId(null);
+        <BookingDetailDrawer
+          booking={drawerBooking}
+          conflicts={drawerBooking.sessions
+            .filter((s) => s.isCurrent)
+            .flatMap((s) => conflictMap.get(s.studioBooking.id) ?? [])}
+          rentalNotice={localizeRentalNotice(drawerBooking.linkedRental?.notice, locale)}
+          canManage={canManage}
+          canConfirm={canConfirm}
+          canManageProduction={canManageProduction}
+          busyId={busyId}
+          returnFocusTo={drawerTriggerRef.current}
+          onClose={() => setDrawerBookingId(null)}
+          onConfirm={(bk) => void handleConfirm(bk)}
+          onReschedule={(bk, s) => openReschedule(bk, s)}
+          onCompleteSession={(bk, sbId) => void handleCompleteSession(bk, sbId)}
+          onStartProduction={onStartProduction}
+          onCancel={(bk) => {
+            setDrawerBookingId(null);
+            setReschedTarget(null);
+            setCancelTarget(bk);
+            setCancelReason("Khách hàng yêu cầu hủy lịch");
           }}
-        >
-          <aside
-            className="sf-sheet-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="booking-drawer-title"
-            data-testid="booking-detail-drawer"
-          >
-            <div className="sf-sheet-header">
-              <div className="sf-sheet-title-group">
-                <div className="sf-schedule-title-line">
-                  <h3 id="booking-drawer-title">{drawerBooking.customerName}</h3>
-                  <StatusBadge tone={statusTone(drawerBooking.status)}>
-                    {statusLabel(drawerBooking.status)}
-                  </StatusBadge>
-                </div>
-                <span className="sf-schedule-code" translate="no">
-                  {drawerBooking.bookingCode}
-                </span>
-              </div>
-              <button
-                ref={drawerCloseBtnRef}
-                type="button"
-                className="sf-drawer-close-btn"
-                data-testid="booking-drawer-close"
-                aria-label={locale === "vi" ? "Đóng chi tiết lịch chụp" : "Close booking details"}
-                onClick={() => setDrawerBookingId(null)}
-              >
-                <SfIcon name="close" size={18} />
-              </button>
-            </div>
-
-            <div className="sf-sheet-body">
-              {/* Real backend conflicts affecting this booking */}
-              {(() => {
-                const drawerConflicts = drawerBooking.sessions
-                  .filter((s) => s.isCurrent)
-                  .flatMap((s) => conflictMap.get(s.studioBooking.id) ?? []);
-                if (drawerConflicts.length === 0) return null;
-                return (
-                  <AlertBanner
-                    tone="danger"
-                    testId="drawer-conflict-alert"
-                    message={
-                      locale === "vi"
-                        ? `Cảnh báo xung đột tài nguyên: ${drawerConflicts.join(" · ")}. Nên đổi giờ hoặc phân công lại phòng/ekip.`
-                        : `Resource conflict warning: ${drawerConflicts.join(" · ")}. Consider rescheduling or reassigning.`
-                    }
-                  />
-                );
-              })()}
-
-              {/* Package & Metadata */}
-              <div className="sf-sheet-section">
-                <h4 className="sf-sheet-section-title">
-                  {locale === "vi" ? "Thông tin gói chụp" : "Package & Details"}
-                </h4>
-                <dl className="sf-sheet-dl">
-                  <div>
-                    <dt>{locale === "vi" ? "Gói dịch vụ" : "Package"}</dt>
-                    <dd>
-                      {drawerBooking.packageSnapshot.packageName} (v
-                      {drawerBooking.packageSnapshot.versionNumber})
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{locale === "vi" ? "Giá tham khảo" : "Reference Price"}</dt>
-                    <dd className="sf-num">
-                      {(drawerBooking.packageSnapshot.referencePriceVnd ?? 0).toLocaleString(
-                        "vi-VN",
-                      )}{" "}
-                      VND
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{locale === "vi" ? "Vận hành" : "Operational"}</dt>
-                    <dd>{statusLabel(drawerBooking.operationalCompletionStatus)}</dd>
-                  </div>
-                  <div>
-                    <dt>{locale === "vi" ? "Thanh toán" : "Settlement"}</dt>
-                    <dd>{statusLabel(drawerBooking.financialSettlementStatus)}</dd>
-                  </div>
-                  <div>
-                    <dt>{locale === "vi" ? "Tạo lúc" : "Created"}</dt>
-                    <dd className="sf-num">
-                      {formatTenantDisplayDateTime(drawerBooking.createdAt)}
-                    </dd>
-                  </div>
-                </dl>
-                {localizeRentalNotice(drawerBooking.linkedRental?.notice, locale) && (
-                  <p className="sf-muted" style={{ fontSize: "var(--sf-text-xs)", marginTop: "0.5rem" }}>
-                    {localizeRentalNotice(drawerBooking.linkedRental?.notice, locale)}
-                  </p>
-                )}
-              </div>
-
-              {/* Sessions & Crew */}
-              <div className="sf-sheet-section">
-                <h4 className="sf-sheet-section-title">
-                  {locale === "vi" ? "Buổi chụp & phân công" : "Sessions & Crew"}
-                </h4>
-                <div className="sf-stack" style={{ gap: "0.65rem" }}>
-                  {drawerBooking.sessions
-                    .filter((s) => s.isCurrent)
-                    .map((s) => {
-                      const sb = s.studioBooking;
-                      return (
-                        <div key={s.id} className="sf-sheet-session-card">
-                          <div className="sf-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                            <span className="sf-time-chip">
-                              <SfIcon name="clock" size={14} />
-                              <span>
-                                S{s.sessionSequence} · {formatTenantShortDate(sb.startsAt)}{" "}
-                                {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
-                              </span>
-                            </span>
-                            <StatusBadge tone={statusTone(sb.status)} dot={false}>
-                              {statusLabel(sb.status)}
-                            </StatusBadge>
-                          </div>
-
-                          {sb.assignments.length > 0 ? (
-                            <div className="sf-sheet-crew-chips">
-                              {sb.assignments.map((a) => (
-                                <span key={a.id} className="sf-sheet-crew-pill">
-                                  {a.resourceName}{" "}
-                                  <span className="sf-muted">({a.resourceCode})</span>
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
-                              {locale === "vi"
-                                ? "Chưa phân công phòng / ekip."
-                                : "No room or crew assigned yet."}
-                            </span>
-                          )}
-
-                          <div className="sf-row" style={{ gap: "0.45rem", marginTop: "0.25rem" }}>
-                            {sb.status === "confirmed" && canConfirm && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                data-testid={`drawer-reschedule-${drawerBooking.bookingCode}`}
-                                onClick={() => openReschedule(drawerBooking, s)}
-                              >
-                                {locale === "vi" ? "Đổi giờ" : "Reschedule"}
-                              </Button>
-                            )}
-                            {sb.status === "confirmed" && canManage && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                icon="checkCircle"
-                                data-testid={`drawer-complete-${drawerBooking.bookingCode}`}
-                                disabled={busyId === `complete-${sb.id}`}
-                                onClick={() => void handleCompleteSession(drawerBooking, sb.id)}
-                              >
-                                {locale === "vi" ? "Hoàn thành buổi chụp" : "Complete Session"}
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-            </div>
-
-            <div className="sf-sheet-footer">
-              {drawerBooking.status === "draft" && canConfirm && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  data-testid={`drawer-confirm-${drawerBooking.bookingCode}`}
-                  disabled={busyId === `confirm-${drawerBooking.id}`}
-                  onClick={() => void handleConfirm(drawerBooking)}
-                >
-                  {locale === "vi" ? "Xác nhận lịch" : "Confirm Booking"}
-                </Button>
-              )}
-              {(drawerBooking.status === "confirmed" ||
-                drawerBooking.status === "in_production") &&
-                drawerBooking.sessions.some(
-                  (s) => s.isCurrent && s.studioBooking.status === "completed",
-                ) &&
-                canManageProduction &&
-                onStartProduction && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    icon="arrowRight"
-                    data-testid={`drawer-production-${drawerBooking.bookingCode}`}
-                    onClick={() => {
-                      setDrawerBookingId(null);
-                      onStartProduction(drawerBooking.id);
-                    }}
-                  >
-                    {t("btnStartProduction")}
-                  </Button>
-                )}
-              {(drawerBooking.status === "draft" || drawerBooking.status === "confirmed") &&
-                canManage && (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    data-testid={`drawer-cancel-${drawerBooking.bookingCode}`}
-                    onClick={() => {
-                      setDrawerBookingId(null);
-                      setReschedTarget(null);
-                      setCancelTarget(drawerBooking);
-                      setCancelReason("Khách hàng yêu cầu hủy lịch");
-                    }}
-                  >
-                    {locale === "vi" ? "Hủy lịch" : "Cancel Booking"}
-                  </Button>
-                )}
-            </div>
-          </aside>
-        </div>
+        />
       )}
     </section>
   );

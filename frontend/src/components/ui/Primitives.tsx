@@ -209,6 +209,7 @@ export function AlertBanner({
     <div
       className={`sf-banner sf-banner-${tone}`}
       role={isError ? "alert" : "status"}
+      aria-live={isError ? "assertive" : "polite"}
       data-testid={testId}
     >
       <div className="sf-banner-content">
