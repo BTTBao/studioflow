@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type {
   ServiceBookingDTO,
   ServiceBookingSessionDTO,
+  ServiceBookingStatus,
   StudioAvailabilityCalendarDTO,
   StudioResourceDTO,
   StudioResourceType,
@@ -14,6 +15,7 @@ import {
 } from "../../utils/dates";
 import { SfIcon } from "../ui/Icons";
 import { Button, EmptyState, StatusBadge, statusTone } from "../ui/Primitives";
+import { CalendarEventCard, eventStatusClass } from "./CalendarEventCard";
 
 export type CalendarViewMode = "week" | "day" | "month";
 
@@ -59,7 +61,9 @@ interface BookingCalendarPanelProps {
   onResourceTypeFilterChange: (next: "all" | StudioResourceType) => void;
   resourceIdFilter: string;
   onResourceIdFilterChange: (next: string) => void;
-  onSelectBooking: (booking: ServiceBookingDTO) => void;
+  statusFilter: "all" | ServiceBookingStatus;
+  onStatusFilterChange: (next: "all" | ServiceBookingStatus) => void;
+  onSelectBooking: (booking: ServiceBookingDTO, triggerEl?: HTMLElement | null) => void;
   onCreateClick?: () => void;
   canManage: boolean;
 }
@@ -166,6 +170,19 @@ const RESOURCE_TYPE_OPTIONS: Array<{
   { value: "equipment", labelVi: "Thiết bị", labelEn: "Equipment" },
 ];
 
+const STATUS_SELECT_OPTIONS: Array<{
+  value: "all" | ServiceBookingStatus;
+  labelVi: string;
+  labelEn: string;
+}> = [
+  { value: "all", labelVi: "Mọi trạng thái", labelEn: "All statuses" },
+  { value: "draft", labelVi: "Nháp", labelEn: "Draft" },
+  { value: "confirmed", labelVi: "Đã xác nhận", labelEn: "Confirmed" },
+  { value: "in_production", labelVi: "Đang xử lý ảnh", labelEn: "In Production" },
+  { value: "completed", labelVi: "Hoàn thành", labelEn: "Completed" },
+  { value: "cancelled", labelVi: "Đã hủy", labelEn: "Cancelled" },
+];
+
 interface PositionedEvent<T> {
   item: T;
   colIndex: number;
@@ -175,7 +192,9 @@ interface PositionedEvent<T> {
 function layoutOverlappingBlocks<T extends { startMinutes: number; endMinutes: number }>(
   items: T[],
 ): Array<PositionedEvent<T>> {
-  const sorted = [...items].sort((a, b) => a.startMinutes - b.startMinutes || b.endMinutes - a.endMinutes);
+  const sorted = [...items].sort(
+    (a, b) => a.startMinutes - b.startMinutes || b.endMinutes - a.endMinutes,
+  );
   const positioned: Array<PositionedEvent<T>> = [];
   let cluster: Array<{ item: T; col: number }> = [];
   let clusterEnd = -1;
@@ -211,7 +230,7 @@ function layoutOverlappingBlocks<T extends { startMinutes: number; endMinutes: n
   return positioned;
 }
 
-function localizeAvailabilityLabel(rawLabel: string, locale: "vi" | "en"): string {
+export function localizeAvailabilityLabel(rawLabel: string, locale: "vi" | "en"): string {
   if (locale === "en") return rawLabel;
   const lower = rawLabel.toLowerCase();
   if (lower.includes("maintenance")) return "Lịch bận (Bảo trì)";
@@ -259,6 +278,8 @@ export function BookingCalendarPanel({
   onResourceTypeFilterChange,
   resourceIdFilter,
   onResourceIdFilterChange,
+  statusFilter,
+  onStatusFilterChange,
   onSelectBooking,
   onCreateClick,
   canManage,
@@ -271,6 +292,7 @@ export function BookingCalendarPanel({
     [],
   );
   const nowMinutes = nowParts.hour * 60 + nowParts.minute;
+  const nowTimeText = `${pad2(nowParts.hour)}:${pad2(nowParts.minute)}`;
 
   const weekDays = useMemo(() => {
     const mon = getWeekStartMonday(anchorDate);
@@ -344,7 +366,7 @@ export function BookingCalendarPanel({
         const dateKey = `${sp.year}-${pad2(sp.month)}-${pad2(sp.day)}`;
         const startMin = sp.hour * 60 + sp.minute;
         const sameDay = sp.year === ep.year && sp.month === ep.month && sp.day === ep.day;
-        const endMin = sameDay ? Math.max(startMin + 30, ep.hour * 60 + ep.minute) : 22 * 60;
+        const endMin = sameDay ? Math.max(startMin + 25, ep.hour * 60 + ep.minute) : 22 * 60;
         const conflicts = conflictMap.get(sb.id) ?? [];
         const list = byDate.get(dateKey) ?? [];
         list.push({
@@ -372,7 +394,7 @@ export function BookingCalendarPanel({
     return availability.resources.filter((r) => r.hasConflicts);
   }, [availability]);
 
-  // Compute grid hours (default 08:00 – 20:00; expand cleanly if any event sits outside)
+  // Compute grid hours (default 08:00 – 20:00; auto-expand if any event sits outside)
   const { startHour, endHour } = useMemo(() => {
     let minH = 8;
     let maxH = 20;
@@ -395,13 +417,16 @@ export function BookingCalendarPanel({
     () => Array.from({ length: endHour - startHour }, (_, i) => startHour + i),
     [endHour, startHour],
   );
-  const HOUR_HEIGHT_PX = 46;
+  const HOUR_HEIGHT_PX = 52;
   const gridTotalHeight = hours.length * HOUR_HEIGHT_PX;
 
   const filteredResourcesForSelect = useMemo(() => {
     if (resourceTypeFilter === "all") return resources;
     return resources.filter((r) => r.resourceType === resourceTypeFilter);
   }, [resources, resourceTypeFilter]);
+
+  const hasActiveFilters =
+    resourceTypeFilter !== "all" || resourceIdFilter !== "all" || statusFilter !== "all";
 
   function handlePrev() {
     if (viewMode === "day") {
@@ -452,70 +477,70 @@ export function BookingCalendarPanel({
   const mobileAgendaEvents = eventsByDate.get(anchorDateKey) ?? [];
   const mobileAgendaUnavail = unavailabilityByDate.get(anchorDateKey) ?? [];
 
-  function eventVariantClass(ev: CalendarEventItem): string {
-    const status = ev.booking.status;
-    if (status === "cancelled") return "sf-cal-event-cancelled";
-    if (status === "draft") return "sf-cal-event-draft";
-    if (status === "completed") return "sf-cal-event-completed";
-    return "sf-cal-event-confirmed";
-  }
-
   function renderTimeGridColumns(days: CalendarDateParts[]) {
     const isSingleDay = days.length === 1;
+    const includesToday = days.some((d) => toDateKey(d) === todayKey);
+    const showNowBadge =
+      includesToday && nowMinutes >= startHour * 60 && nowMinutes <= endHour * 60;
+    const nowTopPx = ((nowMinutes - startHour * 60) / 60) * HOUR_HEIGHT_PX;
+
     return (
       <div
         className={`sf-cal-grid-wrap${isSingleDay ? " sf-cal-grid-day" : ""}`}
         data-testid={isSingleDay ? "booking-calendar-day-grid" : "booking-calendar-week-grid"}
       >
-        {/* Column Headers */}
-        <div
-          className="sf-cal-header-row"
-          style={{
-            gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))`,
-          }}
-        >
-          <div className="sf-cal-gutter-head" aria-hidden="true" />
-          {days.map((d) => {
-            const dk = toDateKey(d);
-            const isToday = dk === todayKey;
-            const idx = mondayIndex(d);
-            const dayShort = locale === "vi" ? WEEKDAY_SHORT_VI[idx] : WEEKDAY_SHORT_EN[idx];
-            return (
-              <button
-                key={dk}
-                type="button"
-                className={`sf-cal-day-head${isToday ? " is-today" : ""}`}
-                onClick={() => {
-                  onAnchorDateChange(d);
-                  if (!isSingleDay) onViewModeChange("day");
-                }}
-                title={
-                  locale === "vi"
-                    ? `Xem chi tiết ngày ${pad2(d.day)}/${pad2(d.month)}`
-                    : `View ${pad2(d.day)}/${pad2(d.month)}`
-                }
-              >
-                <span className="sf-cal-day-pill">
-                  <span className="sf-cal-day-weekday">{dayShort}</span>
-                  <span className="sf-cal-day-date sf-num">
-                    {pad2(d.day)}.{pad2(d.month)}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Scrollable Time Grid Body */}
         <div className="sf-cal-body-scroll">
+          {/* Sticky Column Headers inside scroll container */}
+          <div
+            className="sf-cal-header-row sf-cal-header-sticky"
+            style={{
+              gridTemplateColumns: `58px repeat(${days.length}, minmax(0, 1fr))`,
+            }}
+          >
+            <div className="sf-cal-gutter-head" aria-hidden="true">
+              <span className="sf-cal-tz-label">ICT</span>
+            </div>
+            {days.map((d) => {
+              const dk = toDateKey(d);
+              const isToday = dk === todayKey;
+              const idx = mondayIndex(d);
+              const dayShort = locale === "vi" ? WEEKDAY_SHORT_VI[idx] : WEEKDAY_SHORT_EN[idx];
+              const dayCount = (eventsByDate.get(dk) ?? []).length;
+              return (
+                <button
+                  key={dk}
+                  type="button"
+                  className={`sf-cal-day-head${isToday ? " is-today" : ""}`}
+                  onClick={() => {
+                    onAnchorDateChange(d);
+                    if (!isSingleDay) onViewModeChange("day");
+                  }}
+                  title={
+                    locale === "vi"
+                      ? `Xem chi tiết ngày ${pad2(d.day)}/${pad2(d.month)} (${dayCount} buổi chụp)`
+                      : `View ${pad2(d.day)}/${pad2(d.month)} (${dayCount} session(s))`
+                  }
+                >
+                  <span className="sf-cal-day-pill">
+                    <span className="sf-cal-day-weekday">{dayShort}</span>
+                    <span className="sf-cal-day-date sf-num">
+                      {pad2(d.day)}.{pad2(d.month)}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Time Grid Body */}
           <div
             className="sf-cal-body-grid"
             style={{
-              gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))`,
+              gridTemplateColumns: `58px repeat(${days.length}, minmax(0, 1fr))`,
               height: `${gridTotalHeight}px`,
             }}
           >
-            {/* Hour Gutter */}
+            {/* Hour Gutter + Live Current-Time Pill */}
             <div className="sf-cal-time-gutter" aria-hidden="true">
               {hours.map((h) => (
                 <div
@@ -526,19 +551,24 @@ export function BookingCalendarPanel({
                   {pad2(h)}:00
                 </div>
               ))}
+              {showNowBadge && (
+                <span
+                  className="sf-cal-now-pill sf-num"
+                  style={{ top: `${nowTopPx}px` }}
+                >
+                  {nowTimeText}
+                </span>
+              )}
             </div>
 
             {/* Day Columns */}
-            {days.map((d) => {
+            {days.map((d, dayColIdx) => {
               const dk = toDateKey(d);
               const isToday = dk === todayKey;
               const dayEvents = eventsByDate.get(dk) ?? [];
               const dayUnavail = unavailabilityByDate.get(dk) ?? [];
               const positioned = layoutOverlappingBlocks(dayEvents);
-
-              const showNowLine =
-                isToday && nowMinutes >= startHour * 60 && nowMinutes <= endHour * 60;
-              const nowTopPx = ((nowMinutes - startHour * 60) / 60) * HOUR_HEIGHT_PX;
+              const showNowLine = isToday && showNowBadge;
 
               return (
                 <div
@@ -546,7 +576,6 @@ export function BookingCalendarPanel({
                   className={`sf-cal-day-col${isToday ? " is-today" : ""}`}
                   data-date={dk}
                 >
-                  {/* Hour background lines */}
                   {hours.map((h) => (
                     <div
                       key={h}
@@ -562,27 +591,29 @@ export function BookingCalendarPanel({
                       ((u.startMinutes - startHour * 60) / 60) * HOUR_HEIGHT_PX,
                     );
                     const heightPx = Math.max(
-                      26,
+                      24,
                       ((u.endMinutes - u.startMinutes) / 60) * HOUR_HEIGHT_PX,
                     );
                     return (
                       <div
                         key={u.id}
                         className={`sf-cal-unavail-block${u.hasConflict ? " has-conflict" : ""}`}
-                        style={{ top: `${topPx + 2}px`, height: `${heightPx - 4}px` }}
+                        style={{ top: `${topPx + 1}px`, height: `${heightPx - 2}px` }}
                         data-testid={`cal-unavail-${u.id}`}
                         title={`${u.resourceName} — ${u.label}`}
                       >
                         <div className="sf-cal-unavail-title">
-                          <SfIcon name="alert" size={12} />
+                          <SfIcon name="alert" size={11} />
                           <span>{u.resourceName}</span>
                         </div>
-                        <div className="sf-cal-unavail-meta">{u.label}</div>
+                        {heightPx >= 42 && (
+                          <div className="sf-cal-unavail-meta">{u.label}</div>
+                        )}
                       </div>
                     );
                   })}
 
-                  {/* Now indicator hairline */}
+                  {/* Live Current-Time Indicator */}
                   {showNowLine && (
                     <div
                       className="sf-cal-now-line"
@@ -591,61 +622,29 @@ export function BookingCalendarPanel({
                     />
                   )}
 
-                  {/* Real Service Booking Events */}
+                  {/* Real Service Booking Events (Reusable Progressive Event Cards) */}
                   {positioned.map(({ item: ev, colIndex, totalCols }) => {
-                    const sb = ev.session.studioBooking;
                     const topPx = Math.max(
                       0,
                       ((ev.startMinutes - startHour * 60) / 60) * HOUR_HEIGHT_PX,
                     );
                     const rawHeight = ((ev.endMinutes - ev.startMinutes) / 60) * HOUR_HEIGHT_PX;
-                    const heightPx = Math.max(44, rawHeight - 4);
-                    const widthPct = 100 / totalCols;
-                    const leftPct = colIndex * widthPct;
-                    const hasConflict = ev.conflicts.length > 0;
-                    const crewSummary = sb.assignments.map((a) => a.resourceName).join(", ");
-                    const isCompact = heightPx < 68;
+                    const heightPx = Math.max(30, rawHeight - 3);
 
                     return (
-                      <button
+                      <CalendarEventCard
                         key={ev.id}
-                        type="button"
-                        data-testid={`cal-event-${ev.booking.bookingCode}`}
-                        data-conflict={hasConflict ? "true" : "false"}
-                        className={`sf-cal-event ${eventVariantClass(ev)}${hasConflict ? " is-conflict" : ""}`}
-                        style={{
-                          top: `${topPx + 2}px`,
-                          height: `${heightPx}px`,
-                          left: `calc(${leftPct}% + 4px)`,
-                          width: `calc(${widthPct}% - 8px)`,
-                        }}
-                        onClick={() => onSelectBooking(ev.booking)}
-                      >
-                        <div className="sf-cal-event-top">
-                          <span className="sf-cal-event-time sf-num">
-                            {formatTenantTimeRange(sb.startsAt, sb.endsAt)}
-                          </span>
-                          {hasConflict && (
-                            <span
-                              className="sf-cal-conflict-pill"
-                              title={ev.conflicts.join(" · ")}
-                            >
-                              !
-                            </span>
-                          )}
-                        </div>
-                        <div className="sf-cal-event-customer">{ev.booking.customerName}</div>
-                        {!isCompact && (
-                          <div className="sf-cal-event-sub">
-                            {crewSummary || ev.booking.bookingCode}
-                          </div>
-                        )}
-                        {!isCompact && ev.booking.status === "draft" && (
-                          <span className="sf-cal-event-tag">
-                            {statusLabel(ev.booking.status)}
-                          </span>
-                        )}
-                      </button>
+                        event={ev}
+                        topPx={topPx}
+                        heightPx={heightPx}
+                        colIndex={colIndex}
+                        totalCols={totalCols}
+                        dayColumnIndex={dayColIdx}
+                        isSingleDay={isSingleDay}
+                        onSelect={(selected, triggerEl) =>
+                          onSelectBooking(selected.booking, triggerEl)
+                        }
+                      />
                     );
                   })}
                 </div>
@@ -659,12 +658,13 @@ export function BookingCalendarPanel({
 
   return (
     <div className="sf-cal-card" data-testid="booking-calendar-panel">
-      {/* Calendar Top Header & Navigation Controls */}
+      {/* Unified Single-Row Calendar Toolbar */}
       <div className="sf-cal-toolbar">
         <div className="sf-cal-toolbar-left">
           {canManage && onCreateClick && (
             <Button
               variant="primary"
+              size="sm"
               icon="plus"
               data-testid="cal-new-booking-btn"
               onClick={onCreateClick}
@@ -675,41 +675,38 @@ export function BookingCalendarPanel({
         </div>
 
         <div className="sf-cal-toolbar-center">
+          <button
+            type="button"
+            className="sf-cal-nav-arrow"
+            data-testid="cal-prev-btn"
+            aria-label={locale === "vi" ? "Khoảng thời gian trước" : "Previous period"}
+            onClick={handlePrev}
+          >
+            <SfIcon name="chevronLeft" size={16} />
+          </button>
           <h3 className="sf-cal-range-title sf-num" data-testid="cal-range-title">
             {rangeTitle}
           </h3>
+          <button
+            type="button"
+            className="sf-cal-nav-arrow"
+            data-testid="cal-next-btn"
+            aria-label={locale === "vi" ? "Khoảng thời gian sau" : "Next period"}
+            onClick={handleNext}
+          >
+            <SfIcon name="chevronRight" size={16} />
+          </button>
+          <button
+            type="button"
+            className="sf-cal-today-btn"
+            data-testid="cal-today-btn"
+            onClick={handleToday}
+          >
+            {locale === "vi" ? "Hôm nay" : "Today"}
+          </button>
         </div>
 
         <div className="sf-cal-toolbar-right">
-          <div className="sf-cal-nav-group">
-            <button
-              type="button"
-              className="sf-cal-today-btn"
-              data-testid="cal-today-btn"
-              onClick={handleToday}
-            >
-              {locale === "vi" ? "Hôm nay" : "Today"}
-            </button>
-            <button
-              type="button"
-              className="sf-cal-nav-arrow"
-              data-testid="cal-prev-btn"
-              aria-label={locale === "vi" ? "Khoảng thời gian trước" : "Previous period"}
-              onClick={handlePrev}
-            >
-              <SfIcon name="chevronLeft" size={16} />
-            </button>
-            <button
-              type="button"
-              className="sf-cal-nav-arrow"
-              data-testid="cal-next-btn"
-              aria-label={locale === "vi" ? "Khoảng thời gian sau" : "Next period"}
-              onClick={handleNext}
-            >
-              <SfIcon name="chevronRight" size={16} />
-            </button>
-          </div>
-
           <div
             className="sf-segmented sf-cal-view-switch"
             role="group"
@@ -737,7 +734,7 @@ export function BookingCalendarPanel({
         </div>
       </div>
 
-      {/* Resource Filters & Legend Strip */}
+      {/* Cohesive Resource + Status Filter Bar */}
       <div className="sf-cal-filters-bar">
         <div
           className="sf-filter-pills sf-cal-res-pills"
@@ -752,7 +749,7 @@ export function BookingCalendarPanel({
                 type="button"
                 data-testid={`cal-res-type-${opt.value}`}
                 aria-pressed={active}
-                className={`sf-filter-pill${active ? " active" : ""}`}
+                className={`sf-filter-pill sf-filter-pill-compact${active ? " active" : ""}`}
                 onClick={() => {
                   onResourceTypeFilterChange(opt.value);
                   onResourceIdFilterChange("all");
@@ -788,26 +785,62 @@ export function BookingCalendarPanel({
             </label>
           )}
 
+          <label className="sf-cal-res-select-wrap">
+            <span className="sf-sr-only">
+              {locale === "vi" ? "Lọc lịch theo trạng thái" : "Filter calendar by status"}
+            </span>
+            <select
+              name="calendarStatusFilter"
+              data-testid="cal-status-select"
+              value={statusFilter}
+              onChange={(e) =>
+                onStatusFilterChange(e.target.value as "all" | ServiceBookingStatus)
+              }
+            >
+              {STATUS_SELECT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {locale === "vi" ? opt.labelVi : opt.labelEn}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="sf-cal-clear-btn"
+              data-testid="cal-clear-filters-btn"
+              onClick={() => {
+                onResourceTypeFilterChange("all");
+                onResourceIdFilterChange("all");
+                onStatusFilterChange("all");
+              }}
+            >
+              {locale === "vi" ? "Xóa lọc" : "Reset"}
+            </button>
+          )}
+
           {availabilityLoading && (
-            <span className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }}>
+            <span className="sf-muted" style={{ fontSize: "var(--sf-text-xs)" }} aria-live="polite">
               {locale === "vi" ? "Đang đồng bộ…" : "Syncing…"}
             </span>
           )}
         </div>
       </div>
 
-      {/* Real Backend Conflict Indicator Banner */}
+      {/* Slim Real Backend Conflict Strip */}
       {visibleConflictResources.length > 0 && (
         <div
           className="sf-cal-conflict-banner"
           role="status"
+          aria-live="polite"
           data-testid="cal-conflict-banner"
         >
-          <SfIcon name="alert" size={16} />
+          <SfIcon name="alert" size={15} />
           <span>
             {locale === "vi"
-              ? `Phát hiện xung đột lịch bận trên ${visibleConflictResources.length} tài nguyên (${visibleConflictResources.map((r) => r.resource.name).join(", ")}). Nhấn vào lịch chụp có viền đỏ để kiểm tra hoặc đổi giờ.`
-              : `Unavailability conflict detected on ${visibleConflictResources.length} resource(s) (${visibleConflictResources.map((r) => r.resource.name).join(", ")}). Select highlighted events to review or reschedule.`}
+              ? `Xung đột lịch bận trên ${visibleConflictResources.map((r) => r.resource.name).join(", ")} — nhấn vào buổi chụp viền đỏ để kiểm tra hoặc đổi giờ.`
+              : `Schedule conflict on ${visibleConflictResources.map((r) => r.resource.name).join(", ")} — select highlighted bookings to review or reschedule.`}
           </span>
         </div>
       )}
@@ -871,8 +904,9 @@ export function BookingCalendarPanel({
                           <button
                             key={ev.id}
                             type="button"
-                            className={`sf-cal-month-chip ${eventVariantClass(ev)}${hasConflict ? " is-conflict" : ""}`}
-                            onClick={() => onSelectBooking(ev.booking)}
+                            className={`sf-cal-month-chip ${eventStatusClass(ev.booking.status)}${hasConflict ? " is-conflict" : ""}`}
+                            onClick={(e) => onSelectBooking(ev.booking, e.currentTarget)}
+                            title={`${ev.booking.customerName} (${formatTenantTimeRange(sb.startsAt, sb.endsAt)})`}
                           >
                             <span className="sf-num">
                               {pad2(sp.hour)}:{pad2(sp.minute)}
@@ -904,14 +938,19 @@ export function BookingCalendarPanel({
 
       {/* Mobile Compact Daily Agenda (< 768px) */}
       <div className="sf-cal-mobile-view" data-testid="booking-mobile-agenda">
-        {/* Horizontal 7-Day Week Strip */}
-        <div className="sf-mobile-day-strip" role="tablist" aria-label={locale === "vi" ? "Chọn ngày trong tuần" : "Select day of week"}>
+        <div
+          className="sf-mobile-day-strip"
+          role="tablist"
+          aria-label={locale === "vi" ? "Chọn ngày trong tuần" : "Select day of week"}
+        >
           {weekDays.map((d) => {
             const dk = toDateKey(d);
             const isSelected = dk === anchorDateKey;
             const isToday = dk === todayKey;
             const count = (eventsByDate.get(dk) ?? []).length;
-            const hasDayConflict = (eventsByDate.get(dk) ?? []).some((e) => e.conflicts.length > 0);
+            const hasDayConflict = (eventsByDate.get(dk) ?? []).some(
+              (e) => e.conflicts.length > 0,
+            );
             const idx = mondayIndex(d);
             const dayShort = locale === "vi" ? WEEKDAY_SHORT_VI[idx] : WEEKDAY_SHORT_EN[idx];
 
@@ -937,18 +976,18 @@ export function BookingCalendarPanel({
           })}
         </div>
 
-        {/* Selected Day Agenda Header */}
         <div className="sf-mobile-agenda-head">
           <strong className="sf-num">
-            {WEEKDAY_FULL_VI[mondayIndex(anchorDate)]}, {pad2(anchorDate.day)}/{pad2(anchorDate.month)}/{anchorDate.year}
+            {locale === "vi"
+              ? WEEKDAY_FULL_VI[mondayIndex(anchorDate)]
+              : WEEKDAY_FULL_EN[mondayIndex(anchorDate)]}
+            , {pad2(anchorDate.day)}/{pad2(anchorDate.month)}/{anchorDate.year}
           </strong>
           <span className="sf-muted sf-num" style={{ fontSize: "var(--sf-text-xs)" }}>
-            {mobileAgendaEvents.length}{" "}
-            {locale === "vi" ? "buổi chụp" : "session(s)"}
+            {mobileAgendaEvents.length} {locale === "vi" ? "buổi chụp" : "session(s)"}
           </span>
         </div>
 
-        {/* Unavailability Alerts for Selected Day */}
         {mobileAgendaUnavail.length > 0 && (
           <div className="sf-mobile-unavail-list">
             {mobileAgendaUnavail.map((u) => (
@@ -968,7 +1007,6 @@ export function BookingCalendarPanel({
           </div>
         )}
 
-        {/* Selected Day Sessions List */}
         {mobileAgendaEvents.length === 0 ? (
           <EmptyState
             icon="calendar"
@@ -979,7 +1017,7 @@ export function BookingCalendarPanel({
             }
             description={
               locale === "vi"
-                ? "Chọn ngày khác trên thanh tuần hoặc tạo lịch chụp mới."
+                ? "Chọn ngày khác trên thanh tuần hoặc đặt lịch chụp mới."
                 : "Pick another day above or create a new photo booking."
             }
             action={
@@ -1001,8 +1039,8 @@ export function BookingCalendarPanel({
                   <button
                     type="button"
                     data-testid={`mobile-agenda-item-${ev.booking.bookingCode}`}
-                    className={`sf-mobile-agenda-card${hasConflict ? " is-conflict" : ""}${ev.booking.status === "draft" ? " is-draft" : ""}`}
-                    onClick={() => onSelectBooking(ev.booking)}
+                    className={`sf-mobile-agenda-card ${eventStatusClass(ev.booking.status)}${hasConflict ? " is-conflict" : ""}`}
+                    onClick={(e) => onSelectBooking(ev.booking, e.currentTarget)}
                   >
                     <div className="sf-mobile-agenda-top">
                       <span className="sf-time-chip">
@@ -1037,23 +1075,30 @@ export function BookingCalendarPanel({
         )}
       </div>
 
-      {/* Subtle Footer Legend */}
-      <div className="sf-cal-legend" aria-label={locale === "vi" ? "Chú thích màu lịch" : "Calendar legend"}>
+      {/* Compact Semantic Status Legend */}
+      <div
+        className="sf-cal-legend"
+        aria-label={locale === "vi" ? "Chú thích trạng thái lịch" : "Calendar status legend"}
+      >
         <span className="sf-cal-legend-item">
-          <span className="sf-cal-swatch sf-cal-swatch-confirmed" />
-          {locale === "vi" ? "Đã xác nhận / Đang xử lý" : "Confirmed / In Production"}
+          <span className="sf-cal-swatch sf-ev-confirmed" />
+          {locale === "vi" ? "Đã xác nhận" : "Confirmed"}
         </span>
         <span className="sf-cal-legend-item">
-          <span className="sf-cal-swatch sf-cal-swatch-draft" />
-          {locale === "vi" ? "Nháp (chờ xác nhận)" : "Draft"}
+          <span className="sf-cal-swatch sf-ev-draft" />
+          {locale === "vi" ? "Nháp" : "Draft"}
         </span>
         <span className="sf-cal-legend-item">
-          <span className="sf-cal-swatch sf-cal-swatch-unavail" />
-          {locale === "vi" ? "Lịch bận phòng / ekip" : "Unavailable"}
+          <span className="sf-cal-swatch sf-ev-production" />
+          {locale === "vi" ? "Đang xử lý ảnh" : "In Production"}
+        </span>
+        <span className="sf-cal-legend-item">
+          <span className="sf-cal-swatch sf-ev-completed" />
+          {locale === "vi" ? "Hoàn thành" : "Completed"}
         </span>
         <span className="sf-cal-legend-item">
           <span className="sf-cal-swatch sf-cal-swatch-conflict" />
-          {locale === "vi" ? "Xung đột cần xử lý" : "Conflict"}
+          {locale === "vi" ? "Xung đột" : "Conflict"}
         </span>
       </div>
     </div>
